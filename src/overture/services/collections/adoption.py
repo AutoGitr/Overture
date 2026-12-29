@@ -7,18 +7,18 @@ lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.domain import CollectionKind, CollectionOrder
 lazy from overture.media_servers.plex.query import (
     decompile_plex_query,
+    labelled_conditions,
     plex_field,
     plex_field_keys,
     plex_term_key,
 )
 lazy from overture.repositories.collection_items import CollectionItemRepository
 lazy from overture.schemas.collections import (
-    CollectionAdoptionPlan,
     CollectionAdoptionRequest,
     CollectionDetail,
-    CollectionIdentity,
     CollectionLibraryCriteria,
     CollectionRuleWrite,
+    CollectionWrite,
 )
 lazy from overture.services.collection_policy.destinations import place_collection
 lazy from overture.services.collections.access import (
@@ -55,8 +55,8 @@ class CollectionAdoption:
         self._reader = reader
         self._editor = editor
 
-    async def adoption_plan(self, collection_id: int) -> CollectionAdoptionPlan:
-        """What adopting a collection made outside Overture would keep.
+    async def _kept(self, collection_id: int) -> tuple[CollectionRuleWrite, int | None]:
+        """The rule and TMDB collection that keep what a collection holds.
 
         A regular collection keeps its current members; a Plex smart collection
         keeps its filter, read back into criteria. Movies that all belong to one
@@ -97,39 +97,37 @@ class CollectionAdoption:
                 else None,
             )
         )
-        return CollectionAdoptionPlan(
-            # The sort title and summary it has on the server stay its own.
-            rule=rule.model_copy(
-                update={
-                    "sort_title_format": literal_template(row.sort_title)
-                    if row.sort_title is not None
-                    else None,
-                    "summary_format": literal_template(row.summary)
-                    if row.summary is not None
-                    else None,
-                }
-            ),
-            tmdb_collection_id=row.tmdb_collection_id or franchise,
+        # The sort title and summary it has on the server stay its own.
+        kept_rule = rule.model_copy(
+            update={
+                "sort_title_format": literal_template(row.sort_title)
+                if row.sort_title is not None
+                else None,
+                "summary_format": literal_template(row.summary)
+                if row.summary is not None
+                else None,
+            }
         )
+        return kept_rule, row.tmdb_collection_id or franchise
 
     async def adopt(
         self, collection_id: int, body: CollectionAdoptionRequest
     ) -> CollectionDetail:
-        """Give a collection made outside Overture the rule its plan keeps."""
+        """Give a collection made outside Overture the rule that keeps it as it is."""
         async with self._access.locked(collection_id):
-            plan = await self.adoption_plan(collection_id)
+            rule, tmdb_collection_id = await self._kept(collection_id)
             async with self._access.database.read_session() as session:
                 row = await self._access.require(session, collection_id)
             await self._editor.save_locked(
                 row,
-                CollectionIdentity(
+                CollectionWrite(
                     title=row.title,
                     collection_group=body.group,
-                    tmdb_collection_id=plan.tmdb_collection_id,
+                    tmdb_collection_id=tmdb_collection_id,
+                    rule=rule,
                 ),
-                rule=plan.rule,
             )
-        await self._access.updated(collection_id, titles=True)
+        self._access.updated(collection_id, titles=True)
         return await self._reader.get(collection_id)
 
     async def orphan(self, collection_id: int) -> CollectionDetail:
@@ -149,7 +147,7 @@ class CollectionAdoption:
         """
         async with self._access.locked(collection_id):
             await self.orphan_locked(collection_id)
-        await self._access.changed()
+        self._access.changed()
         return await self._reader.get(collection_id)
 
     async def orphan_locked(
@@ -173,11 +171,10 @@ class CollectionAdoption:
             if row.generated_value is not None and not set_removed:
                 raise ConflictError(MADE_BY_SET)
             if rule.smart and any(
-                self._membership.labels(
-                    part.library_id, part.media_type, criteria_of(part)
-                )
+                labelled_conditions(criteria_of(part), part.media_type)
                 for part in row.libraries
                 if part.criteria is not None
+                and self._access.servers.plex(part.library_id)
             ):
                 raise ConflictError(
                     "Its Plex filter reads labels only Overture keeps; "

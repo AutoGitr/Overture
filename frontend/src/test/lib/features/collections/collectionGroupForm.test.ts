@@ -1,13 +1,22 @@
 import { toastMessages } from "../../../helpers/notifications";
 import { waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { FilterGroupOutput, LibrarySectionRead } from "../../../../generated/rest/types.gen";
+import { DEFAULT_GROUP_POLICY } from "../../../../generated/settings";
+import type {
+  CollectionGeneratorOutput,
+  FilterGroupOutput,
+  LibrarySectionRead,
+} from "../../../../generated/rest/types.gen";
 import { queryClient } from "../../../../lib/rest/queryClient";
 import { settingsState } from "../../../../lib/stores/settingsState.svelte";
 import { CollectionGroupForm } from "../../../../lib/features/collections/collectionGroupForm.svelte";
-import type { SetGenerator } from "../../../../lib/features/collections/collectionFormShared.svelte";
 import { mockFetchRoutes, heldRoute } from "../../../helpers/fetch";
-import { appSettings, collectionCapabilities, mediaServers } from "../../../helpers/fixtures";
+import {
+  appSettings,
+  collectionCapabilities,
+  collectionGenerator,
+  mediaServers,
+} from "../../../helpers/fixtures";
 import { construct } from "../../../helpers/render";
 
 const libraries: LibrarySectionRead[] = [
@@ -17,26 +26,20 @@ const libraries: LibrarySectionRead[] = [
 ];
 const anything: FilterGroupOutput = { mode: "all", conditions: [], groups: [] };
 
-function generator(overrides: Partial<SetGenerator> = {}): SetGenerator {
-  return {
-    aliases: [],
-    criteria: anything,
-    custom_values: [],
+function generator(overrides: Partial<CollectionGeneratorOutput> = {}) {
+  return collectionGenerator({
     dimension: "custom",
-    exclude: [],
-    include: [],
-    library_ids: ["movies"],
-    smart: false,
-    strip_prefix: "",
-    strip_suffix: "",
     title_format: "{value}",
-    top: null,
+    library_ids: ["movies"],
     ...overrides,
-  };
+  });
 }
 
 /** A form for a set over *set*, once the capabilities its libraries offer have loaded. */
-async function setForm(set: SetGenerator, orderType: "custom" | "title.asc" | null = null) {
+async function setForm(
+  set: CollectionGeneratorOutput,
+  orderType: "custom" | "title.asc" | null = null,
+) {
   const form = construct(
     () =>
       new CollectionGroupForm(
@@ -44,15 +47,13 @@ async function setForm(set: SetGenerator, orderType: "custom" | "title.asc" | nu
         () => [],
       ),
   );
-  form.reset({ generator: set, order_type: orderType });
+  form.reset({ ...DEFAULT_GROUP_POLICY, generator: set, order_type: orderType });
   await waitFor(() => expect(form.capabilities).toBeDefined());
   return form;
 }
 
 beforeEach(() => {
-  settingsState.load(
-    appSettings({ media_servers: mediaServers("plex", "jellyfin"), collections_supported: true }),
-  );
+  settingsState.load(appSettings({ media_servers: mediaServers("plex", "jellyfin") }));
   mockFetchRoutes({
     "/api/collections/defaults": {},
     "/api/collections/capabilities": collectionCapabilities(),
@@ -117,7 +118,7 @@ describe("CollectionGroupForm", () => {
 describe("a group without a set", () => {
   it("has nothing to switch, split or span", async () => {
     const form = await setForm(generator());
-    form.reset({ generator: null });
+    form.reset(DEFAULT_GROUP_POLICY);
     form.switchKind(true);
     form.setLibrary("movies", true);
     form.chooseDimension(form.dimensions[0]!);
@@ -139,16 +140,20 @@ describe("a group without a set", () => {
   });
 });
 
-it("drops a custom value's movie criteria from a set of shows, which nothing requests", async () => {
-  mockFetchRoutes({
-    "/api/collections/defaults": {},
-    "/api/collections/capabilities": collectionCapabilities({ arr: false }),
-  });
+it("drops a custom value's movie criteria from a set of shows", async () => {
   const value = { name: "Heroes", criteria: { movie: anything, show: anything } };
   const form = await setForm(generator({ library_ids: ["shows"], custom_values: [value] }));
   form.dropUnoffered();
   expect(form.generator?.custom_values[0]?.criteria).toEqual({ show: anything });
+});
+
+it("names only the configured of Radarr and Sonarr", async () => {
+  const form = await setForm(generator({ library_ids: ["movies", "shows"] }));
   expect(form.arr).toBeNull();
+  settingsState.load(appSettings({ radarr_configured: true }));
+  expect(form.arr).toBe("Radarr");
+  settingsState.load(appSettings({ radarr_configured: true, sonarr_configured: true }));
+  expect(form.arr).toBe("Radarr and Sonarr");
 });
 
 it("offers nothing to split by until its libraries' capabilities load", () => {

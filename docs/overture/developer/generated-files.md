@@ -15,19 +15,12 @@ description: What is generated, from what, and the command that regenerates it.
   writes the tables of
   [Collection capabilities](../reference/collections.mdx) from the criteria,
   orders, lists and sets in code.
-- **Media server specs.** `scripts/provider_specs.py` pins the Plex, Jellyfin
-  and Emby API specs by version and digest. A changed upstream spec fails
+- **Provider specs.** `scripts/provider_specs.py` pins the Plex, Jellyfin, Emby
+  and Mediux API specs by version and digest. A changed upstream spec fails
   until you review it and update the pin.
 - **OvertureDB contract.** Edit it in `../OvertureDB/schema/`, then copy it
   here with `uv run python -m scripts.catalog_contract ../OvertureDB`. CI
   fails while the copy differs.
-- **Preset schema and vocabulary.** `preset.schema.json` and
-  `preset-vocabulary.json` in the contract are generated from Overture's
-  collection models. After changing a criteria field, operator, source, set
-  dimension or the portable file models, run
-  `uv run python -m scripts.preset_contract ../OvertureDB`, then copy the
-  contract back with `scripts.catalog_contract`. CI in both repositories fails
-  while they differ, or while an OvertureDB preset is one Overture cannot add.
 - **Database migrations.** After changing a model in `src/overture/db/models/`,
   run `uv run alembic revision --autogenerate -m "<summary>"` and review it;
   see [Database migrations](architecture.md#database-migrations).

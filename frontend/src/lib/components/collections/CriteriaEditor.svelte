@@ -7,17 +7,13 @@
   import X from "@lucide/svelte/icons/x";
   import { createQuery } from "@tanstack/svelte-query";
   import { listSavedFiltersOptions } from "../../../generated/rest/@tanstack/svelte-query.gen";
-  import type {
-    CollectionFieldRead,
-    CollectionSourceRead,
-    FilterGroupOutput,
-    MediaType,
-  } from "../../../generated/rest/types.gen";
+  import type { FilterGroupOutput } from "../../../generated/rest/types.gen";
   import { criteriaClipboard, type Copied } from "../../stores/criteriaClipboard.svelte";
   import {
     emptyGroup,
     fieldCondition,
     groupFits,
+    type CriteriaTarget,
   } from "../../utils/collections/collectionCriteria";
   import CriteriaCondition from "./CriteriaCondition.svelte";
   import CriteriaEditor from "./CriteriaEditor.svelte";
@@ -26,24 +22,14 @@
 
   let {
     group: edited,
-    fields,
-    sources,
-    mediaType,
-    libraryId,
-    scope,
+    target,
     label,
     depth = 0,
     onremove = null,
     onduplicate = null,
   }: {
     group: InPlace<FilterGroupOutput>;
-    fields: CollectionFieldRead[];
-    sources: CollectionSourceRead[];
-    mediaType: MediaType;
-    /** The library whose values are suggested; null for every library of the media type. */
-    libraryId: string | null;
-    /** What the criteria test, as a message names it, such as "Movies on Plex". */
-    scope: string;
+    target: CriteriaTarget;
     /** Names the group for assistive technology, such as "Criteria". */
     label: string;
     depth?: number;
@@ -52,12 +38,13 @@
     onduplicate?: (() => void) | null;
   } = $props();
   let group = $derived(edited.current);
+  let { fields, mediaType } = $derived(target);
 
   /** Nesting stops here, as adding a group does. */
   const MAX_DEPTH = 3;
   let copied = $derived(criteriaClipboard.copied);
   let pasteBlocker = $derived.by(() => {
-    if (!criteriaClipboard.fits({ fields, sources, mediaType })) {
+    if (!criteriaClipboard.fits(target)) {
       return `These criteria cannot test the copied ${copied?.kind}`;
     }
     if (copied?.kind === "group" && depth >= MAX_DEPTH) return "Groups nest only this deep";
@@ -72,11 +59,7 @@
       ? (saved.data ?? []).filter(
           (entry) =>
             entry.media_types.includes(mediaType) &&
-            groupFits(
-              entry.criteria,
-              { fields, sources, mediaType },
-              entry.media_type ?? mediaType,
-            ),
+            groupFits(entry.criteria, target, entry.media_type ?? mediaType),
         )
       : [],
   );
@@ -136,11 +119,7 @@
   {#each group.conditions as condition, index (condition)}
     <CriteriaCondition
       bind:condition={() => condition, (value) => (group.conditions[index] = value)}
-      {fields}
-      {sources}
-      {mediaType}
-      {libraryId}
-      {scope}
+      {target}
       label="{label} condition {index + 1}"
       onduplicate={() => group.conditions.splice(index + 1, 0, $state.snapshot(condition))}
       oncopy={() => criteriaClipboard.copyCondition(mediaType, condition)}
@@ -150,11 +129,7 @@
   {#each group.groups as nested, index (nested)}
     <CriteriaEditor
       group={inPlace(() => nested)}
-      {fields}
-      {sources}
-      {mediaType}
-      {libraryId}
-      {scope}
+      {target}
       label="{label} group {index + 1}"
       depth={depth + 1}
       onremove={() => group.groups.splice(index, 1)}

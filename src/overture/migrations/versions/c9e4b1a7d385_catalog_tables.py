@@ -214,7 +214,3 @@ def _rename(old: int, new: int) -> None:
 
 def upgrade() -> None:
     _rename(0, 1)
-
-
-def downgrade() -> None:
-    _rename(1, 0)

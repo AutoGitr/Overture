@@ -10,7 +10,7 @@ lazy from fastapi.testclient import TestClient
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
 lazy from overture.main import create_app
-lazy from overture.runtime import build_runtime
+lazy from overture.runtime import RuntimeServices
 lazy from overture.services.auth.credentials import CSRF_COOKIE, CSRF_HEADER
 
 HTML_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
@@ -43,8 +43,8 @@ def frontend_app(
     tmp_path: Path,
 ) -> FastAPI:
     """Create a FastAPI app instance with a mock frontend build directory."""
-    runtime = build_runtime(
-        app_settings=app_config,
+    runtime = RuntimeServices(
+        app_config,
         database=database,
         config_dir=tmp_path / "app_config",
     )
@@ -134,8 +134,8 @@ def test_frontend_without_assets_directory_starts_and_returns_404_for_assets(
     dist = tmp_path / "dist_no_assets"
     dist.mkdir()
     (dist / "index.html").write_text("<html><body>Shell</body></html>")
-    runtime = build_runtime(
-        app_settings=app_config,
+    runtime = RuntimeServices(
+        app_config,
         database=database,
         config_dir=tmp_path / "app_config",
     )
@@ -301,8 +301,8 @@ def test_missing_frontend_directory_returns_404(
 ) -> None:
     """When frontend build directory is missing, routes return 404."""
     nonexistent_dir = tmp_path / "does_not_exist"
-    runtime = build_runtime(
-        app_settings=app_config,
+    runtime = RuntimeServices(
+        app_config,
         database=database,
         config_dir=tmp_path / "app_config",
     )

@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { InPlace } from "../../utils/draft.svelte";
   import type { SettingsDraft } from "../../stores/settingsState.svelte";
+  import CheckRow from "../ui/CheckRow.svelte";
 
   let {
     draft: edited,
@@ -17,27 +18,22 @@
 </script>
 
 <div class="options-col">
-  <label class="form-row justify-between">
-    <span>Enable OvertureDB</span>
-    <input type="checkbox" bind:checked={enabled} {disabled} />
-  </label>
-  <span class="hint"
-    >Downloads the OvertureDB catalog each day, so its art, themes and No theme flags are on offer.</span
-  >
-  <label class="form-row justify-between">
-    <span>Trust OvertureDB's No theme flag</span>
-    <input type="checkbox" bind:checked={draft.overturedb_no_theme} disabled={!enabled} />
-  </label>
-  <span class="hint"
-    >A title OvertureDB marks as having no theme music counts as complete, and theme runs skip it.</span
-  >
-  <label class="form-row justify-between">
-    <span>Browse OvertureDB in the sidebar</span>
-    <input type="checkbox" bind:checked={draft.overturedb_browse} disabled={!enabled} />
-  </label>
-  <span class="hint"
-    >Lists the whole catalog beside your library, with filters for what each entry lacks, so gaps
-    and mismatches are easy to spot. Edit an entry to save a draft, then contribute it to
-    OvertureDB.</span
-  >
+  <CheckRow
+    label="Enable OvertureDB"
+    hint="Downloads the OvertureDB catalog each day, so its art, themes and No theme flags are on offer."
+    bind:checked={enabled}
+    {disabled}
+  />
+  <CheckRow
+    label="Trust OvertureDB's No theme flag"
+    hint="A title OvertureDB marks as having no theme music counts as complete, and theme runs skip it."
+    bind:checked={draft.overturedb_no_theme}
+    disabled={!enabled}
+  />
+  <CheckRow
+    label="Browse OvertureDB in the sidebar"
+    hint="Lists the whole catalog beside your library, with filters for what each entry lacks, so gaps and mismatches are easy to spot. Edit an entry to save a draft, then contribute it to OvertureDB."
+    bind:checked={draft.overturedb_browse}
+    disabled={!enabled}
+  />
 </div>

@@ -19,12 +19,8 @@ import { epoch, expect, logIn, test } from "./fixtures";
 const SERVERS = mediaServers("plex", "jellyfin", "emby");
 const [PLEX, JELLYFIN, EMBY] = SERVERS;
 
-test.beforeEach(async ({ page }) => {
-  await page.route("**/api/settings", async (route) =>
-    route.fulfill({
-      json: appSettings({ workflow: "art", auto_match_art: false, media_servers: SERVERS }),
-    }),
-  );
+test.use({
+  settings: appSettings({ workflow: "art", auto_match_art: false, media_servers: SERVERS }),
 });
 
 test("a sync log about several servers offers a filter for each, above its lines", async ({
@@ -41,7 +37,7 @@ test("a sync log about several servers offers a filter for each, above its lines
     realtime.emit({
       epoch,
       sequence: index + 1,
-      event: index ? "sync.progress" : "sync.started",
+      event: "job",
       data: syncEvent(index ? "progress" : "started", {
         log,
         log_outcomes: Object.fromEntries(lines.slice(0, index + 1).map((l) => [l.outcome, 1])),
@@ -122,11 +118,6 @@ test("a collection's criteria name each library's server, edged in its colour", 
     library_ids: libraries.map((library) => library.id),
     rule,
   });
-  await page.route("**/api/settings", async (route) =>
-    route.fulfill({
-      json: appSettings({ media_servers: SERVERS, collections_supported: true }),
-    }),
-  );
   await page.route("**/api/library/libraries{,?*}", async (route) =>
     route.fulfill({ json: libraries }),
   );
@@ -156,7 +147,7 @@ test("the sync panel looks as it should", async ({ page, realtime }, testInfo) =
   realtime.emit({
     epoch,
     sequence: 1,
-    event: "sync.started",
+    event: "job",
     data: syncEvent("started", {
       log: logEntry("Added", "Alien", "created in Movies with 3 titles", undefined, PLEX),
       log_servers: { [String(PLEX!.id)]: { Added: 1 } },

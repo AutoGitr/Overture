@@ -14,19 +14,12 @@ lazy from overture.routers.parameters import (
     ImageSizeQuery,
     ImageVersionQuery,
     ItemIdPath,
-    SeasonIdPath,
-)
-lazy from overture.routers.responses import SERVER_CANNOT
-lazy from overture.schemas.common import (
-    MonitoredResponse,
-    MonitorUpdate,
-    Status,
-    StatusResponse,
+    SeasonIdQuery,
 )
 lazy from overture.schemas.library import (
-    BulkItemOperation,
-    BulkItemOperationResult,
     FolderRootsResponse,
+    ItemIds,
+    ItemsMonitored,
     LibrarySectionRead,
     MediaItemListResponse,
     MediaItemRead,
@@ -47,26 +40,16 @@ async def proxy_item_provider_art(
     item_id: ItemIdPath,
     library: LibraryDep,
     art_type: Annotated[
-        ArtType, Query(alias="type", description="An item slot")
+        ArtType, Query(alias="type", description="Which artwork slot")
     ] = ArtType.POSTER,
+    season_id: SeasonIdQuery = None,
     size: ImageSizeQuery = None,
     _cache_key: ImageCacheKeyQuery = None,
 ) -> Response:
-    """Proxy the current poster or background from the media server for an item."""
+    """Proxy the art the media server shows for an item or one of its seasons."""
     return bytes_response(
-        await library.proxy_item_provider_art(item_id, art_type, size)
+        await library.proxy_item_provider_art(item_id, art_type, season_id, size)
     )
-
-
-@router.get("/seasons/{season_id}/provider-art", response_class=Response)
-async def proxy_season_provider_art(
-    season_id: SeasonIdPath,
-    library: LibraryDep,
-    size: ImageSizeQuery = None,
-    _cache_key: ImageCacheKeyQuery = None,
-) -> Response:
-    """Proxy the current poster from the media server for a season."""
-    return bytes_response(await library.proxy_season_provider_art(season_id, size))
 
 
 @router.get("/libraries")
@@ -103,27 +86,21 @@ async def get_item_record(item_id: ItemIdPath, library: LibraryDep) -> DatabaseR
     return await library.item_record(item_id)
 
 
-@router.patch("/items/{item_id}/monitored")
-async def set_monitored(
-    item_id: ItemIdPath, body: MonitorUpdate, library: LibraryDep
-) -> MonitoredResponse:
-    """Set whether an item is monitored."""
-    return await library.set_monitored(item_id, monitored=body.monitored)
+@router.patch("/items")
+async def set_items_monitored(
+    body: ItemsMonitored, library: LibraryDep
+) -> ItemsMonitored:
+    """Set whether titles are monitored; answers with those there are."""
+    return await library.set_monitored(body)
 
 
-@router.delete("/items/{item_id}")
-async def delete_item(item_id: ItemIdPath, library: LibraryDep) -> StatusResponse:
-    """Delete an item completely from the database."""
-    await library.delete_item(item_id)
-    return StatusResponse(status=Status.DELETED)
+@router.post("/items/removal")
+async def remove_items(body: ItemIds, library: LibraryDep) -> ItemIds:
+    """Remove titles from Overture alone; answers with those there were.
 
-
-@router.post("/items/bulk-operation", responses=SERVER_CANNOT)
-async def bulk_operate_items(
-    body: BulkItemOperation, library: LibraryDep
-) -> BulkItemOperationResult:
-    """Change item records in bulk without changing local or media server files."""
-    return await library.bulk_operate_items(body)
+    Local files and the media servers' own titles are kept.
+    """
+    return await library.remove_items(body)
 
 
 @router.get("/items/{item_id}/seasons")
@@ -132,32 +109,19 @@ async def get_seasons(item_id: ItemIdPath, library: LibraryDep) -> list[SeasonRe
     return await library.get_seasons(item_id)
 
 
-@router.get("/seasons/{season_id}/local-image", response_class=Response)
-async def serve_local_season_image(
-    season_id: SeasonIdPath,
-    library: LibraryDep,
-    size: ImageSizeQuery = None,
-    version: ImageVersionQuery = None,
-) -> Response:
-    """Serve a show season poster from disk."""
-    return file_response(
-        await library.serve_local_season_image(
-            season_id=season_id, size=size, version=version
-        )
-    )
-
-
 @router.get("/items/{item_id}/local-image/{art_type}", response_class=Response)
 async def serve_local_image(
     item_id: ItemIdPath,
     art_type: ArtTypePath,
     library: LibraryDep,
+    *,
+    season_id: SeasonIdQuery = None,
     size: ImageSizeQuery = None,
     version: ImageVersionQuery = None,
 ) -> Response:
-    """Serve a locally stored poster or background for a movie or show."""
+    """Serve the art stored locally for an item or one of its seasons."""
     return file_response(
         await library.serve_local_image(
-            item_id=item_id, art_type=art_type, size=size, version=version
+            item_id, art_type, season_id=season_id, size=size, version=version
         )
     )

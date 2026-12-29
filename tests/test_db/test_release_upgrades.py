@@ -1,4 +1,4 @@
-"""Every release's database upgrades to the current schema, keeping every row valid.
+"""Every release's database upgrades, keeping every row valid, and Overture starts.
 
 The databases under ``tests/fixtures/databases/`` were written by each release's
 own code (``scripts/release_database.py``), so they hold what Overture stores
@@ -12,14 +12,15 @@ lazy from pathlib import Path
 lazy import pytest
 lazy from sqlmodel import CheckConstraint, select
 
+lazy from overture.config import Settings
 lazy from overture.db import metadata
-lazy from overture.db.ledger import settled_status
-lazy from overture.db.models.asset import Asset
 lazy from overture.db.session import Database
 lazy from overture.db.tables import table_models
+lazy from overture.runtime import RuntimeServices
+lazy from overture.runtime_paths import database_path
 lazy from overture.utils.threads import owned_thread
+lazy from overture.version import APP_VERSION
 lazy from scripts.release_database import VARIANTS, write
-lazy from scripts.release_metadata import project_version
 
 
 def _release(path: Path) -> tuple[tuple[int, ...], str]:
@@ -37,10 +38,10 @@ RELEASES = sorted(
 def test_every_release_has_each_database_and_the_current_one_too() -> None:
     written = {_release(path) for path in RELEASES}
     versions = {version for version, _ in written}
-    current = tuple(int(part) for part in project_version().split("."))
+    current = tuple(int(part) for part in APP_VERSION.split("."))
     assert current in versions, (
-        "Run `uv run python -m scripts.release_database --version "
-        f"{project_version()}`; scripts/release.sh does it for each release"
+        "Run `uv run python -m scripts.release_database`; "
+        "scripts/release.sh does it for each release"
     )
     assert written == {
         (version, variant) for version in versions for variant in VARIANTS
@@ -63,10 +64,9 @@ def _restore(release: Path, path: Path) -> None:
         connection.executescript(release.read_text(encoding="utf-8"))
 
 
-#: What an upgrade may forget: past runs and the queue, which the next run
-#: fills again, and the notification rules of releases that named runs otherwise.
+#: What an upgrade may forget: past runs, and the notification rules of releases
+#: that named runs otherwise.
 FORGOTTEN = {
-    "download_jobs",
     "job_log_lines",
     "job_results",
     "job_runs",
@@ -108,13 +108,23 @@ def _broken_checks(path: Path) -> list[str]:
         ]
 
 
+def _make_startable(path: Path) -> None:
+    """Replace what no release stores: placeholders for a time and a run's summary."""
+    with closing(sqlite3.connect(path)) as connection:
+        connection.executescript(
+            "PRAGMA foreign_keys = ON;"
+            "UPDATE saved_schedules SET cron_expression = '0 0 * * *';"
+            "DELETE FROM job_runs;"
+        )
+
+
 @pytest.mark.parametrize(
     "release", RELEASES, ids=lambda path: path.name.removesuffix(".sql")
 )
-async def test_a_release_database_upgrades_and_every_row_stays_valid(
-    release: Path, tmp_path: Path
+async def test_a_release_database_upgrades_keeps_its_rows_and_starts(
+    release: Path, tmp_path: Path, app_config: Settings
 ) -> None:
-    path = tmp_path / "overture.db"
+    path = database_path(tmp_path)
     await owned_thread(_restore, release, path)
     before = await owned_thread(_row_counts, path)
     database = Database(f"sqlite+aiosqlite:///{path}")
@@ -126,13 +136,6 @@ async def test_a_release_database_upgrades_and_every_row_stays_valid(
             for model in table_models():
                 # Loading builds every row as the current models read it.
                 (await session.exec(select(model))).unique().all()
-            # Every status the upgrade stored is the one the ledger's rule gives.
-            drifted = [
-                asset.id
-                for asset in (await session.exec(select(Asset))).unique().all()
-                if asset.status is not settled_status(asset)
-            ]
-            assert drifted == []
     finally:
         await database.close()
     after = await owned_thread(_row_counts, path)
@@ -142,3 +145,10 @@ async def test_a_release_database_upgrades_and_every_row_stays_valid(
         if name not in FORGOTTEN and after[name] < count
     ] == []
     assert await owned_thread(_broken_checks, path) == []
+
+    await owned_thread(_make_startable, path)
+    runtime = RuntimeServices(app_config, config_dir=tmp_path)
+    try:
+        await runtime.start()
+    finally:
+        await runtime.stop()

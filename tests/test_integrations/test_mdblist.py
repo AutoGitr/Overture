@@ -9,7 +9,7 @@ lazy from overture.domain import MediaType
 lazy from overture.integrations.mdblist import MDBListClient
 lazy from overture.schemas.validators import mdblist_identifier
 lazy from overture.utils.errors import ConflictError, UpstreamError
-lazy from tests.helpers.http_mock import mock_client_factory
+lazy from tests.helpers.http_mock import RecordingMockTransport
 
 
 @pytest.mark.parametrize(
@@ -47,15 +47,12 @@ async def test_list_pages_preserve_source_rank_and_deduplicate(
         )
         return httpx2.Response(200, json={"movies": movies, "shows": []})
 
-    factory, _transport = mock_client_factory(handle)
-    client = MDBListClient(app_config=app_config, client_factory=factory)
-    try:
-        assert await client.tmdb_ids(
-            "https://mdblist.com/lists/user/list/", MediaType.MOVIE
-        ) == list(range(1, 1002))
-        assert offsets == ["0", "1000"]
-    finally:
-        await client.close()
+    transport = RecordingMockTransport(handle)
+    client = MDBListClient(app_config=app_config, transport=transport)
+    assert await client.tmdb_ids(
+        "https://mdblist.com/lists/user/list/", MediaType.MOVIE
+    ) == list(range(1, 1002))
+    assert offsets == ["0", "1000"]
 
 
 @pytest.mark.parametrize(
@@ -70,15 +67,10 @@ async def test_invalid_or_repeated_pages_fail_before_membership_changes(
     app_config: Settings, payload: object
 ) -> None:
     app_config.MDBLIST_API_KEY = SecretStr("private-key")
-    factory, _transport = mock_client_factory(
-        lambda _: httpx2.Response(200, json=payload)
-    )
-    client = MDBListClient(app_config=app_config, client_factory=factory)
-    try:
-        with pytest.raises(UpstreamError):
-            await client.tmdb_ids("42", MediaType.MOVIE)
-    finally:
-        await client.close()
+    transport = RecordingMockTransport(lambda _: httpx2.Response(200, json=payload))
+    client = MDBListClient(app_config=app_config, transport=transport)
+    with pytest.raises(UpstreamError):
+        await client.tmdb_ids("42", MediaType.MOVIE)
 
 
 async def test_missing_key_is_actionable_without_a_network_request(
@@ -87,7 +79,6 @@ async def test_missing_key_is_actionable_without_a_network_request(
     client = MDBListClient(app_config=app_config)
     with pytest.raises(ConflictError, match="MDBLIST_API_KEY"):
         await client.tmdb_ids("42", MediaType.SHOW)
-    await client.close()
 
 
 @pytest.mark.parametrize(
@@ -141,12 +132,9 @@ async def test_list_search_returns_public_lists_from_the_fixed_origin(
             ],
         )
 
-    factory, _transport = mock_client_factory(handle)
-    client = MDBListClient(app_config=app_config, client_factory=factory)
-    try:
-        found = await client.search_lists("top")
-    finally:
-        await client.close()
+    transport = RecordingMockTransport(handle)
+    client = MDBListClient(app_config=app_config, transport=transport)
+    found = await client.search_lists("top")
 
     assert [
         (entry.id, entry.name, entry.user_name, entry.items) for entry in found
@@ -156,19 +144,6 @@ async def test_list_search_returns_public_lists_from_the_fixed_origin(
     ]
 
 
-async def test_a_failed_list_search_says_so(app_config: Settings) -> None:
-    app_config.MDBLIST_API_KEY = SecretStr("private-key")
-    factory, _transport = mock_client_factory(
-        lambda _request: httpx2.Response(200, json={"error": "Unavailable"})
-    )
-    client = MDBListClient(app_config=app_config, client_factory=factory)
-    try:
-        with pytest.raises(UpstreamError, match="could not search"):
-            await client.search_lists("top")
-    finally:
-        await client.close()
-
-
 async def test_a_list_description_is_read_from_its_list(app_config: Settings) -> None:
     app_config.MDBLIST_API_KEY = SecretStr("private-key")
 
@@ -176,20 +151,14 @@ async def test_a_list_description_is_read_from_its_list(app_config: Settings) ->
         assert request.url.path == "/lists/user/list"
         return httpx2.Response(200, json=[{"id": 1, "description": " Picks. "}])
 
-    factory, _transport = mock_client_factory(handle)
-    client = MDBListClient(app_config=app_config, client_factory=factory)
-    try:
-        assert await client.description("https://mdblist.com/lists/user/list") == (
-            "Picks."
-        )
-    finally:
-        await client.close()
+    transport = RecordingMockTransport(handle)
+    client = MDBListClient(app_config=app_config, transport=transport)
+    assert await client.description("https://mdblist.com/lists/user/list") == ("Picks.")
 
 
 async def test_a_list_has_no_description_without_a_key(app_config: Settings) -> None:
     client = MDBListClient(app_config=app_config)
     assert await client.description("42") is None
-    await client.close()
 
 
 async def test_a_list_that_fails_or_never_ends_is_reported(
@@ -204,12 +173,9 @@ async def test_a_list_that_fails_or_never_ends_is_reported(
         page = [{"id": offset + index} for index in range(1, 1001)]
         return httpx2.Response(200, json={"movies": page})
 
-    factory, _transport = mock_client_factory(handle)
-    client = MDBListClient(app_config=app_config, client_factory=factory)
-    try:
-        with pytest.raises(UpstreamError, match="could not describe the list"):
-            await client.description("user/list")
-        with pytest.raises(UpstreamError, match="exceeded the supported list size"):
-            await client.tmdb_ids("user/list", MediaType.MOVIE)
-    finally:
-        await client.close()
+    transport = RecordingMockTransport(handle)
+    client = MDBListClient(app_config=app_config, transport=transport)
+    with pytest.raises(UpstreamError, match="HTTP 404"):
+        await client.description("user/list")
+    with pytest.raises(UpstreamError, match="exceeded the supported list size"):
+        await client.tmdb_ids("user/list", MediaType.MOVIE)

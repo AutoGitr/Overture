@@ -111,6 +111,14 @@ async def test_a_file_that_changes_while_it_is_read_is_unreadable(
     assert await inspector.art.inspect(poster, poster.parent, None) is UNREADABLE
 
 
+async def test_an_unchanged_file_is_not_read_again(
+    inspector: Inspector, poster: Path
+) -> None:
+    known = await inspector.art.inspect(poster, poster.parent, None)
+    assert isinstance(known, FileFacts)
+    assert await inspector.art.inspect(poster, poster.parent, known) is known
+
+
 async def test_a_touched_file_of_the_same_bytes_keeps_its_fingerprint(
     inspector: Inspector, poster: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

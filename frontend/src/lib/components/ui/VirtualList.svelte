@@ -3,7 +3,6 @@
   import { onMount, tick, untrack } from "svelte";
 
   let {
-    width = "100%",
     rows,
     itemSize,
     scrollOffset = 0,
@@ -13,7 +12,6 @@
     onVisibleRangeChange,
     row,
   }: {
-    width?: string | number;
     /** Every row, or what reads them: only the mounted ones are. */
     rows: { length: number; slice: (start: number, end: number) => T[] };
     itemSize: number;
@@ -37,7 +35,6 @@
   let viewportHeight = $state(0);
 
   let itemCount = $derived(rows.length);
-  let widthStyle = $derived(typeof width === "number" ? `${width}px` : width);
   let innerHeight = $derived(itemCount * itemSize);
   let visibleCount = $derived(Math.ceil(viewportHeight / itemSize));
   let maxOffset = $derived(Math.max(0, innerHeight - viewportHeight));
@@ -98,7 +95,6 @@
   bind:this={viewport}
   bind:clientHeight={viewportHeight}
   class="virtual-list-wrapper"
-  style:width={widthStyle}
   onscroll={handleScroll}
 >
   <div class="virtual-list-inner" style:height={`${innerHeight}px`}>

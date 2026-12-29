@@ -35,9 +35,3 @@ def upgrade() -> None:
     op.execute("UPDATE media_collections SET unsynced_members = unsynced")
     with op.batch_alter_table("media_collections") as batch:
         batch.alter_column("unsynced_members", server_default=None)
-
-
-def downgrade() -> None:
-    """Drop the mark; an unsynced collection then keeps its members again."""
-    with op.batch_alter_table("media_collections") as batch:
-        batch.drop_column("unsynced_members")

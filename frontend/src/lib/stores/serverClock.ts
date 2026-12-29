@@ -32,7 +32,6 @@ class ServerClock {
    */
   restart(serverTime: string): void {
     const offset = offsetOf(serverTime);
-    if (offset === null) return;
     this.offset = offset;
     this.notify?.();
   }
@@ -40,7 +39,7 @@ class ServerClock {
   /** Take a timestamp the server has sent, if it says its clock reads later. */
   observe(serverTime: string): void {
     const offset = offsetOf(serverTime);
-    if (offset === null || offset <= this.offset) return;
+    if (offset <= this.offset) return;
     this.offset = offset;
     this.notify?.();
   }
@@ -57,9 +56,8 @@ class ServerClock {
   }
 }
 
-function offsetOf(serverTime: string): number | null {
-  const server = Date.parse(serverTime);
-  return Number.isNaN(server) ? null : server - performance.now();
+function offsetOf(serverTime: string): number {
+  return Date.parse(serverTime) - performance.now();
 }
 
 export const serverClock = new ServerClock();

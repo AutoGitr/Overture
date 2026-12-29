@@ -3,12 +3,12 @@
   import type {
     ArtStyle,
     AutoArtSource,
+    CollectionDefaults,
     CollectionFiltering,
     CollectionMode,
     CollectionOrder,
     SyncMode,
   } from "../../../generated/rest/types.gen";
-  import type { PolicyData } from "../../features/collections/collectionFormShared.svelte";
 
   /**
    * Where settings are edited. Global defaults always hold a value; groups and
@@ -83,30 +83,24 @@
     plex = false,
     orders = [],
     sortHint,
-    sync = true,
+    smart = false,
     arr = null,
-    memberLabels = false,
-    filtering = true,
     children,
     requests,
   }: {
-    policy: InPlace<PolicyData>;
+    policy: InPlace<Partial<CollectionDefaults>>;
     level: PolicyLevel;
     /** What Default resolves to here, named in each Default option. */
-    defaults?: PolicyData;
-    /** Show the visibility choices only Plex offers. */
+    defaults?: Partial<CollectionDefaults>;
+    /** Show what only Plex offers: visibility, and labels on members. */
     plex?: boolean;
     /** The orders the server offers collections of this media type. */
     orders?: CollectionOrder[];
     sortHint?: string;
-    /** Show the choices that apply when Overture syncs criteria. */
-    sync?: boolean;
+    /** Plex evaluates the collection, or those the group's set makes. */
+    smart?: boolean;
     /** The Arr server that takes requests and tags, when one is set up. */
     arr?: string | null;
-    /** The server takes labels Overture puts on members. */
-    memberLabels?: boolean;
-    /** Offer per-user filtering, which only Plex smart collections apply. */
-    filtering?: boolean;
     /** Fields placed right after Sort, under Display. */
     children?: Snippet;
     /** Fields placed last in the Radarr and Sonarr section. */
@@ -116,6 +110,8 @@
 
   const id = $props.id();
   let inherits = $derived(level !== "global");
+  /** Overture syncs its members; a group can hold such collections beside a smart set's. */
+  let sync = $derived(level !== "collection" || !smart);
   let themesWanted = $derived((policy.themes ?? defaults?.themes) !== false);
   let sorts = $derived(sortedOrders(orders).map((order) => [order, ORDER_LABELS[order]] as const));
 </script>
@@ -223,7 +219,7 @@
       ? "Picks the OvertureDB theme after a sync when none is chosen."
       : "Off while Theme is Not needed, which chooses no theme automatically."}
   />
-  {#if inherits && memberLabels}
+  {#if inherits && plex}
     <FieldRow
       label="Member label"
       for="{id}-member-label"
@@ -285,7 +281,7 @@
     inherited={defaults?.collection_mode}
     options={MODES}
   />
-  {#if filtering}
+  {#if smart || level === "global"}
     <InheritedSelect
       label="Collection filtering"
       {inherits}

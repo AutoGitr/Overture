@@ -1,8 +1,9 @@
 """How long the paths that scale with a library take, and how much they hold.
 
-Run by hand, never in CI: ``uv run python -m scripts.benchmarks`` saves each
-run and compares it with the one before. Every workload is one the capacity
-budgets in ``tests/test_release/test_capacity.py`` hold, at a larger library.
+Run by hand, never in CI; "Measuring speed and size" in
+``docs/overture/developer/contributing.md`` says how to save and compare runs. Every
+workload is one the capacity budgets in ``tests/test_release/test_capacity.py``
+hold, at a larger library.
 ``OVERTURE_BENCHMARK_SCALE`` multiplies every size, such as ``0.1`` for a quick
 look.
 
@@ -20,8 +21,6 @@ lazy import tracemalloc
 lazy from collections.abc import Awaitable, Callable
 lazy from pathlib import Path
 lazy from typing import Any, Protocol
-
-lazy import pytest
 
 lazy from overture.config import Settings
 lazy from scripts.contracts import BUILD_ENVIRONMENT
@@ -167,14 +166,10 @@ def test_rule_resolution(benchmark: Benchmark, tmp_path: Path) -> None:
 def test_catalog_import(
     benchmark: Benchmark,
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    app_config: Settings,
 ) -> None:
     count = _size(10_000)
     with asyncio.Runner() as runner:
-        scenario, _ = runner.run(
-            scenarios.catalog_import(tmp_path, app_config, monkeypatch, count)
-        )
+        scenario = runner.run(scenarios.catalog_import(tmp_path, count))
         try:
             _time(benchmark, runner, scenario)
         finally:
@@ -205,7 +200,12 @@ def test_startup(benchmark: Benchmark) -> None:
     command = [
         sys.executable,
         "-c",
-        "from overture.main import create_app; create_app()",
+        (
+            "from overture.config import Settings;"
+            " from overture.main import create_app;"
+            " from overture.runtime import RuntimeServices;"
+            " create_app(RuntimeServices(Settings()))"
+        ),
     ]
     benchmark.pedantic(
         lambda: subprocess.run(command, env=environment, check=True),  # ruff: ignore[subprocess-without-shell-equals-true] -- this interpreter, fixed arguments

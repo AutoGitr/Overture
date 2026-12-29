@@ -1,7 +1,6 @@
 """Library service reads, writes and local images against an isolated database."""
 
 lazy import asyncio
-lazy import os
 lazy from datetime import UTC, datetime
 lazy from pathlib import Path
 lazy from typing import Any, cast
@@ -14,11 +13,6 @@ lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.config import Settings
 lazy from overture.db.ledger import select_art
-lazy from overture.db.models.catalog import (
-    CatalogItem,
-    CatalogItemSeason,
-)
-lazy from overture.db.models.download_job import DownloadJob
 lazy from overture.db.models.media_collection import (
     MediaCollection,
     MediaCollectionMember,
@@ -33,49 +27,46 @@ lazy from overture.domain import (
     ArtType,
     AspectRatioTolerance,
     ImageSize,
-    JobStatus,
-    JobType,
     MediaType,
     MetadataIssue,
     ServerAsset,
     ServerType,
 )
-lazy from overture.integrations.proxy import ProxyClientManager
-lazy from overture.media_servers.adapters import ProviderImageRequest, ServerSection
+lazy from overture.media_servers.adapters import ServerSection
 lazy from overture.repositories.libraries import LibraryRepository
 lazy from overture.schemas.common import Status, StatusResponse
-lazy from overture.schemas.library import BulkItemOperation, MediaItemListResponse
+lazy from overture.schemas.library import ItemIds, MediaItemListResponse
 lazy from overture.services import library as library_module
-lazy from overture.services.art.service import ArtService
-lazy from overture.services.downloads.queue import DownloadQueue
+lazy from overture.services.downloads.queue import DownloadQueue, JobTarget
 lazy from overture.services.downloads.youtube import YouTubeResolver
 lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.library import LibraryService
 lazy from overture.services.records import database_record
-lazy from overture.services.removal import AssetRemover
-lazy from overture.services.served import Keep, ServedBytes, ServedFile
+lazy from overture.services.served import Keep, ServedFile
+lazy from overture.services.servers.images import RemoteImages
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.services.storage.image_cache import ImageCache
 lazy from overture.services.storage.media_files import PathTraversalError
-lazy from overture.services.themes import ThemesService
 lazy from overture.utils.art_urls import PublicArtUrl
 lazy from overture.utils.assets import season_poster_candidates
 lazy from overture.utils.errors import InvalidRequestError, NotFoundError
 lazy from overture.utils.hashing import compute_file_hash
-lazy from overture.utils.phash import PHASH_HEX_LENGTH
 lazy from overture.utils.time import utc_now
 lazy from overture.utils.types import JsonValue
-lazy from tests.helpers.factories import seed_asset, seed_theme
+lazy from tests.helpers.factories import (
+    catalog_entry,
+    png_header,
+    seed_asset,
+    seed_theme,
+)
 lazy from tests.helpers.media_servers import TEST_SERVER, TEST_SERVER_ID, served_item
 lazy from tests.helpers.publishers import NullEventPublisher
 lazy from tests.helpers.runtime_helpers import (
     NoopProviderRegistry,
     RecordingPublisher,
-    database_for,
     make_downloads,
-    make_local_assets,
     make_runtime,
-    one_session,
+    static_images,
     unused,
 )
 
@@ -88,14 +79,12 @@ async def _listed(
     return MediaItemListResponse.model_validate_json(response.content)
 
 
-def _library_service(
-    *, database: Database, app_config: Settings, config_dir: Path
+@pytest.fixture
+def library_service(
+    tmp_path: Path, *, app_config: Settings, database: Database
 ) -> LibraryService:
     return make_runtime(
-        config_dir=config_dir,
-        database=database,
-        app_config=app_config,
-        asset_storage=AssetStorage(app_config=app_config),
+        config_dir=tmp_path, database=database, app_config=app_config
     ).library
 
 
@@ -122,18 +111,12 @@ _HELD = "https://image.tmdb.org/t/p/original/held.jpg"
     ],
 )
 async def test_library_reports_how_each_selection_agrees_with_the_catalog(
+    library_service: LibraryService,
     db_session: AsyncSession,
-    tmp_path: Path,
-    app_config: Settings,
     poster: str | None,
     theme: str | None,
     selections: tuple[str, str],
 ) -> None:
-    service = _library_service(
-        config_dir=tmp_path,
-        database=database_for(one_session(db_session)),
-        app_config=app_config,
-    )
     item = seed_theme(
         MediaItem(id=1, media_type=MediaType.MOVIE, title="Heat", tmdb_id=949), theme
     )
@@ -141,8 +124,7 @@ async def test_library_reports_how_each_selection_agrees_with_the_catalog(
     db_session.add_all(
         [
             item,
-            CatalogItem(
-                media_type=MediaType.MOVIE,
+            catalog_entry(
                 tmdb_id=949,
                 poster_url=_HELD,
                 youtube_id_themerrdb="heldTheme01",
@@ -151,7 +133,7 @@ async def test_library_reports_how_each_selection_agrees_with_the_catalog(
     )
     await db_session.commit()
 
-    result = await _listed(service)
+    result = await _listed(library_service)
     held = result.items[0].catalog_selections
     assert held is not None
     poster_agrees, theme_agrees = selections
@@ -180,19 +162,13 @@ async def test_library_reports_how_each_selection_agrees_with_the_catalog(
     ],
 )
 async def test_library_reports_whether_catalog_ids_agree(
+    library_service: LibraryService,
     db_session: AsyncSession,
-    tmp_path: Path,
-    app_config: Settings,
     tmdb_id: int | None,
     tvdb_id: int | None,
     imdb_id: str | None,
     agreement: str | None,
 ) -> None:
-    service = _library_service(
-        config_dir=tmp_path,
-        database=database_for(one_session(db_session)),
-        app_config=app_config,
-    )
     db_session.add(
         MediaItem(
             id=1,
@@ -204,7 +180,7 @@ async def test_library_reports_whether_catalog_ids_agree(
         )
     )
     db_session.add(
-        CatalogItem(
+        catalog_entry(
             media_type=MediaType.SHOW,
             tmdb_id=10,
             tvdb_id=20,
@@ -213,8 +189,8 @@ async def test_library_reports_whether_catalog_ids_agree(
     )
     await db_session.commit()
 
-    result = await _listed(service)
-    detail = await service.get_item(1)
+    result = await _listed(library_service)
+    detail = await library_service.get_item(1)
     assert (MetadataIssue.ID_MISMATCH in result.items[0].metadata_issues) is (
         agreement == "mismatching"
     )
@@ -226,18 +202,12 @@ async def test_library_reports_whether_catalog_ids_agree(
     [(95, 120, 95), (None, 120, 120), (None, None, None)],
 )
 async def test_a_theme_is_as_long_as_its_local_file_else_its_video(
+    library_service: LibraryService,
     db_session: AsyncSession,
-    tmp_path: Path,
-    app_config: Settings,
     file_duration: int | None,
     youtube_duration: int | None,
     expected: int | None,
 ) -> None:
-    service = _library_service(
-        config_dir=tmp_path,
-        database=database_for(one_session(db_session)),
-        app_config=app_config,
-    )
     db_session.add(
         seed_theme(
             MediaItem(
@@ -253,20 +223,12 @@ async def test_a_theme_is_as_long_as_its_local_file_else_its_video(
     )
     await db_session.commit()
 
-    assert (await service.get_item(1)).assets.theme.duration == expected
+    assert (await library_service.get_item(1)).assets.theme.duration == expected
 
 
 async def test_library_reads_use_cached_theme_state_without_filesystem_access(
-    db_session: AsyncSession,
-    tmp_path: Path,
-    *,
-    app_config: Settings,
+    library_service: LibraryService, db_session: AsyncSession, tmp_path: Path
 ) -> None:
-    library_service = _library_service(
-        config_dir=tmp_path,
-        database=database_for(one_session(db_session)),
-        app_config=app_config,
-    )
     db_session.add(
         seed_theme(
             MediaItem(
@@ -298,16 +260,8 @@ async def test_library_reads_use_cached_theme_state_without_filesystem_access(
 
 
 async def test_list_items_reports_asset_state_and_filters_by_type(
-    db_session: AsyncSession,
-    tmp_path: Path,
-    *,
-    app_config: Settings,
+    library_service: LibraryService, db_session: AsyncSession, tmp_path: Path
 ) -> None:
-    library_service = _library_service(
-        config_dir=tmp_path,
-        database=database_for(one_session(db_session)),
-        app_config=app_config,
-    )
     complete_folder = tmp_path / "Complete Movie"
     complete_folder.mkdir()
     (complete_folder / "theme.mp3").write_bytes(b"theme")
@@ -372,9 +326,7 @@ async def test_list_items_reports_asset_state_and_filters_by_type(
     seed_theme(missing_hash, "missingHash1", title="Selected Theme", duration=90)
 
     db_session.add(
-        CatalogItem(
-            id=1,
-            media_type=MediaType.MOVIE,
+        catalog_entry(
             tmdb_id=1,
             poster_url="https://db.test/poster.jpg",
             background_url="https://db.test/background.jpg",
@@ -409,16 +361,8 @@ async def test_list_items_reports_asset_state_and_filters_by_type(
 
 
 async def test_list_items_reports_where_selected_artwork_comes_from(
-    db_session: AsyncSession,
-    tmp_path: Path,
-    *,
-    app_config: Settings,
+    library_service: LibraryService, db_session: AsyncSession
 ) -> None:
-    library_service = _library_service(
-        config_dir=tmp_path,
-        database=database_for(one_session(db_session)),
-        app_config=app_config,
-    )
     catalog_poster = "https://theposterdb.com/api/assets/1"
     item = MediaItem(id=1, media_type=MediaType.MOVIE, title="Movie", tmdb_id=1)
     unlisted = MediaItem(id=2, media_type=MediaType.MOVIE, title="Unlisted")
@@ -432,8 +376,7 @@ async def test_list_items_reports_where_selected_artwork_comes_from(
     )
     select_art(unlisted, ServerAsset.POSTER, PublicArtUrl(catalog_poster))
     db_session.add(
-        CatalogItem(
-            media_type=MediaType.MOVIE,
+        catalog_entry(
             tmdb_id=1,
             poster_url=catalog_poster,
             background_url="https://assets.fanart.tv/fanart/movies/1/other.jpg",
@@ -451,16 +394,8 @@ async def test_list_items_reports_where_selected_artwork_comes_from(
 
 
 async def test_list_items_marks_tv_overturedb_complete_only_with_local_seasons(
-    tmp_path: Path,
-    db_session: AsyncSession,
-    *,
-    app_config: Settings,
+    library_service: LibraryService, db_session: AsyncSession
 ) -> None:
-    library_service = _library_service(
-        config_dir=tmp_path,
-        database=database_for(one_session(db_session)),
-        app_config=app_config,
-    )
     complete_show = MediaItem(
         id=10,
         media_type=MediaType.SHOW,
@@ -505,34 +440,27 @@ async def test_list_items_marks_tv_overturedb_complete_only_with_local_seasons(
                 season_num=1,
                 episode_count=5,
             ),
-            CatalogItem(
-                id=1000,
+            catalog_entry(
                 media_type=MediaType.SHOW,
                 tvdb_id=100,
                 poster_url="https://db.test/show-poster.jpg",
                 background_url="https://db.test/show-bg.jpg",
                 youtube_id_overturedb="showTheme01",
+                seasons={1: "https://db.test/show-s1.jpg"},
             ),
-            CatalogItem(
-                id=1001,
+            catalog_entry(
                 media_type=MediaType.SHOW,
                 tvdb_id=101,
                 poster_url="https://db.test/missing-poster.jpg",
                 background_url="https://db.test/missing-bg.jpg",
                 youtube_id_overturedb="showTheme02",
             ),
-            CatalogItem(
-                id=1002,
+            catalog_entry(
                 media_type=MediaType.SHOW,
                 tvdb_id=102,
                 poster_url="https://db.test/no-local-poster.jpg",
                 background_url="https://db.test/no-local-bg.jpg",
                 youtube_id_overturedb="showTheme03",
-            ),
-            CatalogItemSeason(
-                catalog_item_id=1000,
-                season_num=1,
-                poster_url="https://db.test/show-s1.jpg",
             ),
         ]
     )
@@ -548,40 +476,9 @@ async def test_list_items_marks_tv_overturedb_complete_only_with_local_seasons(
     }
 
 
-async def test_set_monitored_sets_the_flag_and_rejects_unknown_items(
-    tmp_path: Path,
-    db_session: AsyncSession,
-    *,
-    app_config: Settings,
-) -> None:
-    item = MediaItem(id=1, media_type=MediaType.MOVIE, title="Movie", monitored=True)
-    db_session.add(item)
-    await db_session.commit()
-
-    database = database_for(one_session(db_session))
-    runtime = make_runtime(
-        config_dir=tmp_path, app_config=app_config, database=database
-    )
-
-    assert (await runtime.library.set_monitored(1, monitored=False)).monitored is False
-    assert (await runtime.library.set_monitored(1, monitored=False)).monitored is False
-    assert (await runtime.library.set_monitored(1, monitored=True)).monitored is True
-
-    with pytest.raises(NotFoundError):
-        await runtime.library.set_monitored(404, monitored=True)
-
-
 async def test_get_seasons_hides_empty_rows(
-    tmp_path: Path,
-    db_session: AsyncSession,
-    *,
-    app_config: Settings,
+    library_service: LibraryService, db_session: AsyncSession
 ) -> None:
-    library_service = _library_service(
-        config_dir=tmp_path,
-        database=database_for(one_session(db_session)),
-        app_config=app_config,
-    )
     db_session.add(
         MediaItem(id=1, media_type=MediaType.SHOW, title="Show", folder_path="/tv/Show")
     )
@@ -596,17 +493,9 @@ async def test_get_seasons_hides_empty_rows(
 
 
 async def test_show_rows_report_season_poster_completeness(
-    tmp_path: Path,
-    db_session: AsyncSession,
-    *,
-    app_config: Settings,
+    library_service: LibraryService, db_session: AsyncSession
 ) -> None:
     """Season-poster state is read from the artwork tables on every request."""
-    library_service = _library_service(
-        config_dir=tmp_path,
-        database=database_for(one_session(db_session)),
-        app_config=app_config,
-    )
     arted = MediaItem(id=1, media_type=MediaType.SHOW, title="Arted Show")
     unarted = MediaItem(id=2, media_type=MediaType.SHOW, title="Unarted Show")
     db_session.add_all([arted, unarted])
@@ -643,16 +532,8 @@ async def test_show_rows_report_season_poster_completeness(
 
 
 async def test_show_rows_name_their_season_posters_sources_and_narrowest_width(
-    tmp_path: Path,
-    db_session: AsyncSession,
-    *,
-    app_config: Settings,
+    library_service: LibraryService, db_session: AsyncSession
 ) -> None:
-    library_service = _library_service(
-        config_dir=tmp_path,
-        database=database_for(one_session(db_session)),
-        app_config=app_config,
-    )
     db_session.add(MediaItem(id=1, media_type=MediaType.SHOW, title="Show"))
     first = Season(id=10, media_item_id=1, season_num=1, episode_count=3)
     second = Season(id=11, media_item_id=1, season_num=2, episode_count=3)
@@ -693,19 +574,12 @@ async def test_show_rows_name_their_season_posters_sources_and_narrowest_width(
     ],
 )
 async def test_items_report_incorrect_aspect_ratio_for_the_tolerance_setting(
-    tmp_path: Path,
+    library_service: LibraryService,
     db_session: AsyncSession,
     tolerance: AspectRatioTolerance,
     expected: set[str],
-    *,
-    app_config: Settings,
 ) -> None:
     """Posters, backgrounds and season posters share the backend ratio rule."""
-    library_service = _library_service(
-        config_dir=tmp_path,
-        database=database_for(one_session(db_session)),
-        app_config=app_config,
-    )
     db_session.add(AppSettings(id=1, aspect_ratio_tolerance=tolerance))
     good = MediaItem(id=1, media_type=MediaType.MOVIE, title="Good")
     square = MediaItem(id=2, media_type=MediaType.MOVIE, title="Square Poster")
@@ -830,22 +704,15 @@ def _response_image(response: ServedFile) -> tuple[str | None, tuple[int, int]]:
 
 
 async def test_local_image_display_is_downscaled_to_avif_and_served_from_cache(
-    tmp_path: Path,
-    db_session: AsyncSession,
-    *,
-    app_config: Settings,
+    library_service: LibraryService, tmp_path: Path, db_session: AsyncSession
 ) -> None:
-    library_service = _library_service(
-        config_dir=tmp_path,
-        database=database_for(one_session(db_session)),
-        app_config=app_config,
-    )
     folder = tmp_path / "Movie"
     file_hash = await _poster_movie(db_session, folder, width=1000)
 
     response = await library_service.serve_local_image(
-        item_id=1,
-        art_type=ArtType.POSTER,
+        1,
+        ArtType.POSTER,
+        season_id=None,
         size=ImageSize.DISPLAY,
         version=file_hash,
     )
@@ -861,8 +728,9 @@ async def test_local_image_display_is_downscaled_to_avif_and_served_from_cache(
     # Once cached, serving never touches the media folder again.
     (folder / "poster.jpg").unlink()
     cached_original = await library_service.serve_local_image(
-        item_id=1,
-        art_type=ArtType.POSTER,
+        1,
+        ArtType.POSTER,
+        season_id=None,
         size=None,
         version=file_hash,
     )
@@ -873,16 +741,8 @@ async def test_local_image_display_is_downscaled_to_avif_and_served_from_cache(
 
 
 async def test_local_image_is_not_cached_for_another_version_or_a_changed_file(
-    tmp_path: Path,
-    db_session: AsyncSession,
-    *,
-    app_config: Settings,
+    library_service: LibraryService, tmp_path: Path, db_session: AsyncSession
 ) -> None:
-    library_service = _library_service(
-        config_dir=tmp_path,
-        database=database_for(one_session(db_session)),
-        app_config=app_config,
-    )
     folder = tmp_path / "Movie"
     file_hash = await _poster_movie(db_session, folder)
 
@@ -891,8 +751,9 @@ async def test_local_image_is_not_cached_for_another_version_or_a_changed_file(
     _write_jpeg(folder / "poster.jpg", 640, 960, color="blue")
     with pytest.raises(NotFoundError):
         await library_service.serve_local_image(
-            item_id=1,
-            art_type=ArtType.POSTER,
+            1,
+            ArtType.POSTER,
+            season_id=None,
             size=ImageSize.DISPLAY,
             version=file_hash,
         )
@@ -900,8 +761,9 @@ async def test_local_image_is_not_cached_for_another_version_or_a_changed_file(
     # Restore matching file and request with an older version query parameter.
     _write_jpeg(folder / "poster.jpg", 600, 900, color="red")
     stale_url = await library_service.serve_local_image(
-        item_id=1,
-        art_type=ArtType.POSTER,
+        1,
+        ArtType.POSTER,
+        season_id=None,
         size=ImageSize.DISPLAY,
         version="old",
     )
@@ -909,24 +771,17 @@ async def test_local_image_is_not_cached_for_another_version_or_a_changed_file(
 
 
 async def test_local_image_serves_cached_original_without_size_and_avif_thumb_with_size(
-    tmp_path: Path,
-    db_session: AsyncSession,
-    *,
-    app_config: Settings,
+    library_service: LibraryService, tmp_path: Path, db_session: AsyncSession
 ) -> None:
-    library_service = _library_service(
-        config_dir=tmp_path,
-        database=database_for(one_session(db_session)),
-        app_config=app_config,
-    )
     file_hash = await _poster_movie(db_session, tmp_path / "Movie")
 
     original = await library_service.serve_local_image(
-        item_id=1, art_type=ArtType.POSTER, size=None, version=file_hash
+        1, ArtType.POSTER, season_id=None, size=None, version=file_hash
     )
     display = await library_service.serve_local_image(
-        item_id=1,
-        art_type=ArtType.POSTER,
+        1,
+        ArtType.POSTER,
+        season_id=None,
         size=ImageSize.DISPLAY,
         version=file_hash,
     )
@@ -942,40 +797,22 @@ async def test_local_image_serves_cached_original_without_size_and_avif_thumb_wi
     assert display.keep is Keep.FOREVER
 
 
-async def test_local_image_rejects_season_artwork_for_an_item(
-    tmp_path: Path,
-    db_session: AsyncSession,
-    *,
-    app_config: Settings,
+async def test_a_season_poster_is_found_by_its_season_only(
+    library_service: LibraryService, tmp_path: Path, db_session: AsyncSession
 ) -> None:
-    library_service = _library_service(
-        config_dir=tmp_path,
-        database=database_for(one_session(db_session)),
-        app_config=app_config,
-    )
     folder = tmp_path / "Movie"
     await _poster_movie(db_session, folder)
 
-    with pytest.raises(InvalidRequestError):
-        await library_service.serve_local_image(
-            item_id=1,
-            art_type=ArtType.SEASON_POSTER,
-            size=None,
-            version=None,
-        )
+    for season_id in (None, 404):
+        with pytest.raises(NotFoundError):
+            await library_service.serve_local_image(
+                1, ArtType.SEASON_POSTER, season_id=season_id, size=None, version=None
+            )
 
 
 async def test_local_image_rejects_an_unreadable_file_when_sized(
-    tmp_path: Path,
-    db_session: AsyncSession,
-    *,
-    app_config: Settings,
+    library_service: LibraryService, tmp_path: Path, db_session: AsyncSession
 ) -> None:
-    library_service = _library_service(
-        config_dir=tmp_path,
-        database=database_for(one_session(db_session)),
-        app_config=app_config,
-    )
     folder = tmp_path / "Movie"
     file_hash = await _poster_movie(db_session, folder)
     cached_original = (
@@ -986,24 +823,17 @@ async def test_local_image_rejects_an_unreadable_file_when_sized(
 
     with pytest.raises(InvalidRequestError):
         await library_service.serve_local_image(
-            item_id=1,
-            art_type=ArtType.POSTER,
+            1,
+            ArtType.POSTER,
+            season_id=None,
             size=ImageSize.DISPLAY,
             version=file_hash,
         )
 
 
 async def test_local_season_poster_is_downscaled_and_cached_while_current(
-    tmp_path: Path,
-    db_session: AsyncSession,
-    *,
-    app_config: Settings,
+    library_service: LibraryService, tmp_path: Path, db_session: AsyncSession
 ) -> None:
-    library_service = _library_service(
-        config_dir=tmp_path,
-        database=database_for(one_session(db_session)),
-        app_config=app_config,
-    )
     show_folder = tmp_path / "Show"
     season_folder = show_folder / "Season 1"
     season_folder.mkdir(parents=True)
@@ -1026,8 +856,12 @@ async def test_local_season_poster_is_downscaled_and_cached_while_current(
     file_hash = _record_file(season, ArtType.SEASON_POSTER, poster)
     await db_session.commit()
 
-    response = await library_service.serve_local_season_image(
-        season_id=10, size=ImageSize.DISPLAY, version=file_hash
+    response = await library_service.serve_local_image(
+        1,
+        ArtType.SEASON_POSTER,
+        season_id=10,
+        size=ImageSize.DISPLAY,
+        version=file_hash,
     )
 
     assert response.media_type == "image/avif"
@@ -1035,68 +869,9 @@ async def test_local_season_poster_is_downscaled_and_cached_while_current(
     assert response.keep is Keep.FOREVER
 
 
-@pytest.mark.parametrize("readable", [True, False])
-async def test_refresh_imports_unchanged_recorded_file_when_cache_is_cold(
-    tmp_path: Path,
-    database: Database,
-    *,
-    app_config: Settings,
-    readable: bool,
-) -> None:
-    folder = tmp_path / "Movie"
-    poster = folder / "poster.jpg"
-    _write_jpeg(poster, 600, 900)
-    file_stat = poster.stat()
-    file_hash = compute_file_hash(poster)
-    assert file_hash is not None
-    async with database.write_session() as session:
-        item = MediaItem(
-            id=1, media_type=MediaType.MOVIE, title="Movie", folder_path=str(folder)
-        )
-        seed_asset(
-            item,
-            ArtType.POSTER,
-            file_hash=file_hash,
-            fingerprint="0" * PHASH_HEX_LENGTH,
-            width=600,
-            height=900,
-            file_mtime_ns=file_stat.st_mtime_ns,
-            file_size=file_stat.st_size,
-        )
-        session.add(item)
-
-    image_cache = ImageCache(
-        tmp_path / "cache", tmp_path / "uploads", workers=ImageWorkers(1)
-    )
-    local_assets = make_local_assets(
-        app_config=app_config, database=database, image_cache=image_cache
-    )
-    assert not image_cache.has_original(file_hash)
-    assert not image_cache.has_thumb(file_hash)
-    if not readable:
-        # Bytes that are no image, with the stat the record holds.
-        poster.write_bytes(b"x" * file_stat.st_size)
-        os.utime(poster, ns=(file_stat.st_atime_ns, file_stat.st_mtime_ns))
-
-    changed = await local_assets.refresh(1, kinds={ServerAsset.POSTER})
-
-    # A file the cache cannot take back is read again, and recorded as it is.
-    assert changed is not readable
-    assert image_cache.has_original(file_hash) is readable
-    assert image_cache.has_thumb(file_hash) is readable
-
-
 async def test_catalog_themerrdb_separation_and_completeness(
-    tmp_path: Path,
-    db_session: AsyncSession,
-    *,
-    app_config: Settings,
+    library_service: LibraryService, db_session: AsyncSession
 ) -> None:
-    library_service = _library_service(
-        config_dir=tmp_path,
-        database=database_for(one_session(db_session)),
-        app_config=app_config,
-    )
     # Item with only themerrdb:
     # catalog_complete should be False, themerrdb True
     item1 = MediaItem(
@@ -1112,15 +887,13 @@ async def test_catalog_themerrdb_separation_and_completeness(
 
     db_session.add_all(
         [
-            CatalogItem(
-                media_type=MediaType.MOVIE,
+            catalog_entry(
                 tmdb_id=100,
                 poster_url="https://db.test/p1.jpg",
                 background_url="https://db.test/b1.jpg",
                 youtube_id_themerrdb="themerrYtId",
             ),
-            CatalogItem(
-                media_type=MediaType.MOVIE,
+            catalog_entry(
                 tmdb_id=200,
                 poster_url="https://db.test/p2.jpg",
                 background_url="https://db.test/b2.jpg",
@@ -1143,16 +916,8 @@ async def test_catalog_themerrdb_separation_and_completeness(
 
 
 async def test_another_titles_entry_flags_ids_but_makes_no_title_complete(
-    tmp_path: Path,
-    db_session: AsyncSession,
-    *,
-    app_config: Settings,
+    library_service: LibraryService, db_session: AsyncSession
 ) -> None:
-    library_service = _library_service(
-        config_dir=tmp_path,
-        database=database_for(one_session(db_session)),
-        app_config=app_config,
-    )
     # The server gave The Matrix the IMDb ID of Reloaded, which OvertureDB has.
     db_session.add(
         MediaItem(
@@ -1165,8 +930,7 @@ async def test_another_titles_entry_flags_ids_but_makes_no_title_complete(
     )
     await db_session.flush()
     db_session.add(
-        CatalogItem(
-            media_type=MediaType.MOVIE,
+        catalog_entry(
             tmdb_id=604,
             imdb_id="tt0234215",
             poster_url="https://db.test/p.jpg",
@@ -1186,36 +950,10 @@ async def test_another_titles_entry_flags_ids_but_makes_no_title_complete(
     assert detail.catalog_ids == "mismatching"
     # Its detail opens no entry: an edit there would be another title's.
     assert detail.catalog_entry_key is None
+    assert detail.youtube_id_overturedb is None
 
 
-async def test_bulk_set_monitored(
-    tmp_path: Path,
-    db_session: AsyncSession,
-    *,
-    app_config: Settings,
-) -> None:
-    runtime = make_runtime(
-        config_dir=tmp_path,
-        database=database_for(one_session(db_session)),
-        app_config=app_config,
-        asset_storage=AssetStorage(app_config=app_config),
-    )
-    item1 = MediaItem(id=31, media_type=MediaType.MOVIE, title="M1", monitored=True)
-    item2 = MediaItem(id=32, media_type=MediaType.MOVIE, title="M2", monitored=True)
-    item3 = MediaItem(id=33, media_type=MediaType.MOVIE, title="M3", monitored=False)
-    db_session.add_all([item1, item2, item3])
-    await db_session.commit()
-
-    res = await runtime.library.bulk_operate_items(
-        BulkItemOperation(item_ids=[31, 32], operation="unmonitor")
-    )
-    assert res.item_ids == [31, 32]
-
-    reads = (await _listed(runtime.library, MediaType.MOVIE)).items
-    by_id = {item.id: item.monitored for item in reads}
-    assert by_id[31] is False
-    assert by_id[32] is False
-    assert by_id[33] is False
+IMAGE = png_header(2, 3)
 
 
 class ArtServer:
@@ -1224,29 +962,16 @@ class ArtServer:
     def __init__(self) -> None:
         self.art_requests: list[tuple[str, ArtType, ImageSize | None]] = []
 
-    async def build_provider_art_request(
+    async def item_image_url(
         self, server_item_id: str, art_type: ArtType, size: ImageSize | None
-    ) -> ProviderImageRequest:
+    ) -> str:
         self.art_requests.append((server_item_id, art_type, size))
-        return ProviderImageRequest(
-            url=f"http://plex.local/{server_item_id}", headers={}
-        )
+        return f"https://plex.test/{server_item_id}"
 
 
-@pytest.fixture
-def proxied(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """Answer every proxied image request; record the URLs proxied."""
-    urls: list[str] = []
-
-    async def proxy(request: ProviderImageRequest, **_kwargs: object) -> ServedBytes:
-        urls.append(request.url)
-        return ServedBytes(b"image", "image/jpeg")
-
-    monkeypatch.setattr(library_module, "proxy_provider_image", proxy)
-    return urls
-
-
-def _service(database: Database, server: ArtServer) -> LibraryService:
+def _service(
+    database: Database, server: ArtServer, images: RemoteImages | None = None
+) -> LibraryService:
     return LibraryService(
         database=database,
         downloads=cast("DownloadQueue", None),
@@ -1254,10 +979,7 @@ def _service(database: Database, server: ArtServer) -> LibraryService:
         asset_storage=cast("AssetStorage", None),
         image_cache=unused(ImageCache),
         provider_registry=NoopProviderRegistry(server),
-        proxy_clients=cast("ProxyClientManager", None),
-        art=unused(ArtService),
-        themes=unused(ThemesService),
-        remover=unused(AssetRemover),
+        images=images or unused(RemoteImages),
     )
 
 
@@ -1353,36 +1075,36 @@ async def test_libraries_list_movies_first_then_by_title(database: Database) -> 
 
 
 async def test_item_provider_art_is_proxied_by_its_server_id(
-    database: Database, proxied: list[str]
+    database: Database,
 ) -> None:
-    server = ArtServer()
+    server, images = ArtServer(), static_images(IMAGE)
     await _add_items(
         database,
         served_item(id=1, media_type=MediaType.MOVIE, title="A", server_item_id="s1"),
         MediaItem(id=2, media_type=MediaType.MOVIE, title="B"),
     )
-    library = _service(database, server)
+    library = _service(database, server, images)
 
     response = await library.proxy_item_provider_art(
-        1, ArtType.POSTER, ImageSize.DISPLAY
+        1, ArtType.POSTER, None, ImageSize.DISPLAY
     )
 
-    assert response.content == b"image"
+    assert response.content == IMAGE
     assert server.art_requests == [("s1", ArtType.POSTER, ImageSize.DISPLAY)]
-    assert proxied == ["http://plex.local/s1"]
+    assert images.requested_urls == ["https://plex.test/s1"]
     for item_id, art_type, kind in (
         (1, ArtType.SEASON_POSTER, InvalidRequestError),
         (2, ArtType.POSTER, NotFoundError),
         (404, ArtType.POSTER, NotFoundError),
     ):
         with pytest.raises(kind):
-            await library.proxy_item_provider_art(item_id, art_type, None)
+            await library.proxy_item_provider_art(item_id, art_type, None, None)
 
 
 async def test_season_provider_art_is_proxied_by_the_season_server_id(
-    database: Database, proxied: list[str]
+    database: Database,
 ) -> None:
-    server = ArtServer()
+    server, images = ArtServer(), static_images(IMAGE)
     await _add_items(
         database,
         served_item(id=1, media_type=MediaType.SHOW, title="A", server_item_id="s1"),
@@ -1391,33 +1113,23 @@ async def test_season_provider_art_is_proxied_by_the_season_server_id(
         session.add(Season(id=10, media_item_id=1, season_num=2))
         await session.flush()
         session.add(SeasonCopy(season_id=10, server_id=1, server_item_id="s1-2"))
-    library = _service(database, server)
+    library = _service(database, server, images)
 
-    await library.proxy_season_provider_art(10, None)
+    await library.proxy_item_provider_art(1, ArtType.SEASON_POSTER, 10, None)
 
     assert server.art_requests == [("s1-2", ArtType.SEASON_POSTER, None)]
-    assert proxied == ["http://plex.local/s1-2"]
+    assert images.requested_urls == ["https://plex.test/s1-2"]
     with pytest.raises(NotFoundError):
-        await library.proxy_season_provider_art(11, None)
+        await library.proxy_item_provider_art(1, ArtType.SEASON_POSTER, 11, None)
 
 
-async def test_an_item_record_names_its_copies_and_leaves_out_its_jobs(
+async def test_an_item_record_names_its_copies(
     database: Database,
 ) -> None:
     async with database.write_session() as session:
         session.add(
             served_item(
                 id=1, media_type=MediaType.MOVIE, title="Film", server_item_id="m1"
-            )
-        )
-        await session.flush()
-        session.add(
-            DownloadJob(
-                media_item_id=1,
-                job_type=JobType.THEME,
-                target_url="yt",
-                status=JobStatus.DONE,
-                created_at=utc_now(),
             )
         )
 
@@ -1484,15 +1196,11 @@ def test_record_rows_name_the_asset_and_server_a_delivery_is_on() -> None:
 
 
 async def test_the_list_is_built_once_until_a_write_commits(
+    library_service: LibraryService,
     db_session: AsyncSession,
-    tmp_path: Path,
-    app_config: Settings,
+    database: Database,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    database = database_for(one_session(db_session))
-    service = _library_service(
-        config_dir=tmp_path, database=database, app_config=app_config
-    )
     db_session.add(MediaItem(id=1, media_type=MediaType.MOVIE, title="Heat"))
     await db_session.commit()
     built = 0
@@ -1506,15 +1214,17 @@ async def test_the_list_is_built_once_until_a_write_commits(
     monkeypatch.setattr(library_module, "list_library_summaries", counted)
 
     # Reloads arriving together share one build, and a later one reuses it.
-    first, second = await asyncio.gather(_listed(service), _listed(service))
-    assert [item.title for item in (await _listed(service)).items] == ["Heat"]
+    first, second = await asyncio.gather(
+        _listed(library_service), _listed(library_service)
+    )
+    assert [item.title for item in (await _listed(library_service)).items] == ["Heat"]
     assert first == second
     assert built == 1
 
     async with database.write_session() as session:
         session.add(MediaItem(id=2, media_type=MediaType.MOVIE, title="Ronin"))
 
-    assert [item.title for item in (await _listed(service)).items] == [
+    assert [item.title for item in (await _listed(library_service)).items] == [
         "Heat",
         "Ronin",
     ]
@@ -1537,8 +1247,7 @@ async def test_a_deleted_title_goes_with_its_downloads_and_its_files_stay(
             publisher,
             provider_registry=NoopProviderRegistry(),
             asset_storage=AssetStorage(app_config=app_config),
-            image_workers=unused(ImageWorkers),
-            image_clients=unused(ProxyClientManager),
+            images=unused(RemoteImages),
             youtube_resolver=unused(YouTubeResolver),
             app_config=app_config,
             database=database,
@@ -1554,54 +1263,39 @@ async def test_a_deleted_title_goes_with_its_downloads_and_its_files_stay(
                 server_item_id="srv-1",
             )
         )
-        await session.flush()
-        session.add(
-            DownloadJob(
-                id="job-7",
-                job_type=JobType.THEME,
-                media_item_id=1,
-                created_at=utc_now(),
-                target_url="abcDEF123_4",
-            )
+        queued = runtime.downloads.queue_job(
+            session,
+            JobTarget(ServerAsset.THEME, "abcDEF123_4", media_item_id=1),
+            "Movie",
         )
 
-    await runtime.library.delete_item(1)
+    await runtime.library.remove_items(ItemIds(item_ids=[1]))
 
     async with database.read_session() as session:
         assert await session.get(MediaItem, 1) is None
-        job = await session.get(DownloadJob, "job-7")
-    assert job is None or job.status is JobStatus.CANCELLED
+    assert queued.download.ended.done()
     assert (folder / "poster.jpg").read_bytes() == b"poster"
-    assert "library.item.removed" in publisher.names()
-    with pytest.raises(NotFoundError):
-        await runtime.library.delete_item(1)
+    assert publisher.payloads("library.items.removed") == [{"item_ids": [1]}]
 
 
 async def test_local_image_rejects_a_file_that_is_no_image(
-    tmp_path: Path, db_session: AsyncSession, *, app_config: Settings
+    library_service: LibraryService, tmp_path: Path, db_session: AsyncSession
 ) -> None:
-    service = _library_service(
-        config_dir=tmp_path,
-        database=database_for(one_session(db_session)),
-        app_config=app_config,
-    )
     folder = tmp_path / "Movie"
     file_hash = await _poster_movie(db_session, folder)
     (folder / "poster.jpg").write_bytes(b"not an image")
 
-    with pytest.raises(InvalidRequestError, match="Unreadable image file"):
-        await service.serve_local_image(
-            item_id=1, art_type=ArtType.POSTER, size=None, version=file_hash
+    with pytest.raises(InvalidRequestError, match="Unreadable image"):
+        await library_service.serve_local_image(
+            1, ArtType.POSTER, season_id=None, size=None, version=file_hash
         )
 
 
-@pytest.mark.parametrize("gone", ["season", "file"])
 async def test_a_season_poster_that_went_while_it_was_read_is_not_found(
-    gone: str,
+    library_service: LibraryService,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     *,
-    app_config: Settings,
     database: Database,
 ) -> None:
     folder = tmp_path / "Show"
@@ -1616,25 +1310,13 @@ async def test_a_season_poster_that_went_while_it_was_read_is_not_found(
         season = Season(id=5, media_item_id=1, season_num=1)
         file_hash = _record_file(season, ArtType.SEASON_POSTER, poster)
         session.add(season)
-    service = _library_service(
-        config_dir=tmp_path, database=database, app_config=app_config
-    )
-    cached_image = library_module.cached_image
-
-    async def vanishing(*args: Any, **options: Any) -> Any:
-        if gone == "season":
-            async with database.write_session() as session:
-                await session.delete(await session.get_one(Season, 5))
-        return await cached_image(*args, **options)
 
     async def unreadable(*_args: object) -> None:
         raise FileNotFoundError
 
-    monkeypatch.setattr(library_module, "cached_image", vanishing)
-    if gone == "file":
-        monkeypatch.setattr(ImageCache, "import_original", unreadable)
+    monkeypatch.setattr(ImageCache, "import_original", unreadable)
 
     with pytest.raises(NotFoundError):
-        await service.serve_local_season_image(
-            season_id=5, size=None, version=file_hash
+        await library_service.serve_local_image(
+            1, ArtType.SEASON_POSTER, season_id=5, size=None, version=file_hash
         )

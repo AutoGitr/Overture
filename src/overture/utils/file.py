@@ -18,15 +18,11 @@ lazy from typing import BinaryIO
 
 def process_owner() -> str:
     """Name the user and group this process writes files as, for permission errors."""
-    if os.name == "nt":
-        return "the current Windows user"
     return f"UID={os.getuid()} GID={os.getgid()}"
 
 
 def sync_directory(path: Path) -> None:
     """Persist a completed rename on filesystems that support directory fsync."""
-    if os.name == "nt":
-        return
     descriptor = os.open(path, os.O_RDONLY)
     try:
         os.fsync(descriptor)

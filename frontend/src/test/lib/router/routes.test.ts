@@ -10,19 +10,18 @@ import {
   sidebarGroup,
   searchText,
   goToItem,
-  goToItemArt,
-  goToItemThemes,
-  goToItemView,
   goToLibrary,
-  goToSeason,
-  seasonView,
+  replaceWithItem,
+  itemHref,
+  collectionHref,
+  routedCollectionView,
   navigate,
   navigationCount,
   route,
   routedCollectionId,
   routedItem,
   routedItemId,
-  routedItemView,
+  routedSlot,
   goToNewCollection,
   routedGroup,
   goToGroup,
@@ -96,21 +95,28 @@ describe("route helpers", () => {
     await expectPath("/collections/3-alien");
   });
 
-  it("open each detail tab of a stored item", async () => {
-    await goToItem(show);
-    await expectPath("/shows/7-firefly");
+  it.each([
+    [undefined, "/shows/7-firefly"],
+    ["poster", "/shows/7-firefly/art/poster"],
+    ["background", "/shows/7-firefly/art/background"],
+    ["seasons", "/shows/7-firefly/art/seasons"],
+    ["season:0", "/shows/7-firefly/art/seasons/0"],
+    ["theme", "/shows/7-firefly/themes"],
+  ] as const)("open an item on the slot %s", async (slot, pathname) => {
+    await goToItem(show, slot);
+    await expectPath(pathname);
+    if (slot) expect(itemHref(show, slot)).toBe(pathname);
+  });
 
-    goToItemArt(show);
-    await expectPath("/shows/7-firefly/art/poster");
-
-    goToItemArt(movie, { subtab: "background" });
-    await expectPath("/movies/42-the-matrix/art/background");
-
-    goToItemThemes(show);
-    await expectPath("/shows/7-firefly/themes");
-
-    goToItemThemes(movie);
-    await expectPath("/movies/42-the-matrix/themes");
+  it.each([
+    [undefined, "/collections/12-star-wars"],
+    ["background", "/collections/12-star-wars/art/background"],
+    ["theme", "/collections/12-star-wars/themes"],
+  ] as const)("open a collection on %s", async (view, pathname) => {
+    goToCollection({ id: 12, title: "Star Wars" }, view);
+    await expectPath(pathname);
+    expect(routedCollectionView()).toBe(view ?? "configure");
+    expect(collectionHref({ id: 12, title: "Star Wars" }, view ?? "configure")).toBe(pathname);
   });
 
   it("open a TMDB title that is not stored yet by its TMDB ID", async () => {
@@ -119,65 +125,30 @@ describe("route helpers", () => {
     await expectPath("/movies/tmdb-603-the-matrix");
   });
 
-  it("drill into a season by its number and back out to the season grid", async () => {
-    goToSeason(show, { season_num: 0 });
-    await expectPath("/shows/7-firefly/art/seasons/0");
-
-    goToItemView(show, seasonView(null));
-    await expectPath("/shows/7-firefly/art/seasons");
-
-    goToSeason(movie, { season_num: 2 });
-    await expectPath("/movies/42-the-matrix/art/seasons/2");
-  });
-
-  it.each([
-    [{ mode: "themes", artSubTab: "poster", drillSeasonNum: null }, "/shows/7-firefly/themes"],
-    [
-      { mode: "art", artSubTab: "background", drillSeasonNum: null },
-      "/shows/7-firefly/art/background",
-    ],
-    [{ mode: "art", artSubTab: "seasons", drillSeasonNum: 3 }, "/shows/7-firefly/art/seasons/3"],
-  ] as const)("show an item in the view %o", async (view, pathname) => {
-    goToItemView(show, view);
-
-    await expectPath(pathname);
-  });
-
   it("replace the current history entry when asked", async () => {
     const replaceState = vi.spyOn(history, "replaceState");
     const pushState = vi.spyOn(history, "pushState");
 
-    await goToItem(movie, { replace: true });
-    await expectPath("/movies/42-the-matrix");
+    replaceWithItem(movie, "poster");
+    await expectPath("/movies/42-the-matrix/art/poster");
 
     expect(replaceState).toHaveBeenCalled();
     expect(pushState).not.toHaveBeenCalled();
   });
 
   it.each([
-    ["/shows/7-firefly", "art", { mode: "art", artSubTab: "poster", drillSeasonNum: null }],
-    ["/shows/7-firefly", "themes", { mode: "themes", artSubTab: "poster", drillSeasonNum: null }],
-    [
-      "/shows/7-firefly/themes",
-      "art",
-      { mode: "themes", artSubTab: "poster", drillSeasonNum: null },
-    ],
-    ["/shows/7-firefly/art", "art", { mode: "art", artSubTab: "poster", drillSeasonNum: null }],
-    [
-      "/shows/7-firefly/art/background",
-      "themes",
-      { mode: "art", artSubTab: "background", drillSeasonNum: null },
-    ],
-    [
-      "/shows/7-firefly/art/seasons/3",
-      "art",
-      { mode: "art", artSubTab: "seasons", drillSeasonNum: 3 },
-    ],
-  ] as const)("read the view of %s with the %s workflow", async (pathname, workflow, view) => {
+    ["/shows/7-firefly", "art", "poster"],
+    ["/shows/7-firefly", "themes", "theme"],
+    ["/shows/7-firefly/themes", "art", "theme"],
+    ["/shows/7-firefly/art", "themes", "poster"],
+    ["/shows/7-firefly/art/background", "themes", "background"],
+    ["/shows/7-firefly/art/seasons", "art", "seasons"],
+    ["/shows/7-firefly/art/seasons/3", "art", "season:3"],
+  ] as const)("read the slot of %s with the %s workflow", async (pathname, workflow, slot) => {
     settingsState.load(appSettings({ workflow }));
     await navigate(pathname as "/shows");
 
-    expect(routedItemView()).toEqual(view);
+    expect(routedSlot()).toBe(slot);
     expect(routedItem()).toEqual({ kind: "item", id: 7 });
     expect(routedItemId()).toBe(7);
   });
@@ -202,7 +173,12 @@ describe("route helpers", () => {
 
     goToNewCollection(10);
     await vi.waitFor(() => expect(route.search).toEqual({ tmdb_id: 10 }));
-    expect(routedNewCollectionForm()).not.toBe(first);
+    const second = routedNewCollectionForm();
+    expect(second).not.toBe(first);
+
+    // The same address again is a fresh form too.
+    goToNewCollection(10);
+    await vi.waitFor(() => expect(routedNewCollectionForm()).not.toBe(second));
   });
 
   it("reads the group a URL opens, and none elsewhere", async () => {
@@ -240,19 +216,16 @@ describe("catalog routes", () => {
       await expectPath(`${base}/tmdb-10`);
       expect(routedCatalogEntry()).toEqual(entry);
       expect(routedItem()).toBeNull();
-      goToCatalogEntry(entry, { mode: "themes", artSubTab: "poster", drillSeasonNum: null });
+      goToCatalogEntry(entry, "theme");
       await expectPath(`${base}/tmdb-10/themes`);
-      goToCatalogEntry(entry, { mode: "art", artSubTab: "background", drillSeasonNum: null });
+      goToCatalogEntry(entry, "background");
       await expectPath(`${base}/tmdb-10/art/background`);
     },
   );
   it("drills into catalog season zero and accepts TVDB identities", async () => {
-    goToCatalogEntry(
-      { media_type: "show", entry_key: "tvdb-81189" },
-      { mode: "art", artSubTab: "seasons", drillSeasonNum: 0 },
-    );
+    goToCatalogEntry({ media_type: "show", entry_key: "tvdb-81189" }, "season:0");
     await expectPath("/overturedb/shows/tvdb-81189/art/seasons/0");
-    expect(routedItemView().drillSeasonNum).toBe(0);
+    expect(routedSlot()).toBe("season:0");
     expect(routedCatalogEntry()?.entry_key).toBe("tvdb-81189");
   });
   it.each([12, 345, 6789])("round-trips database collection ID %s", async (id) => {

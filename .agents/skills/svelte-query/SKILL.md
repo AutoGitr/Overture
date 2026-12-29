@@ -100,20 +100,20 @@ const result = await saveArtRequest.mutateAsync({ path: { item_id, art_type }, b
     Never refetch an entity the server announces.
   - A response that holds the new value is written with
     `setQueryData(generatedOptions(args).queryKey, value)`, or with the matching
-    helper in `src/lib/rest/cache.ts` (`upsertLibraryItem`, `patchCollection`).
+    helper in `src/lib/rest/cache.ts` (`upsertLibraryItem`).
   - Anything else is marked stale with `invalidateTags([...])`.
 
 ## Live updates
 
-- `src/lib/realtime/cache.ts` (`applyRestCachePolicy`) applies every WebSocket
-  event that changes cached data. A new event of that kind is registered in the
-  backend's `ws/events.py` and handled there; components never subscribe to
-  events to patch the cache themselves.
+- `HANDLERS` in `src/lib/realtime/events.ts` says what each WebSocket event
+  changes: the store that follows it, then the cached answers. A new event is
+  registered in the backend's `ws/events.py` and handled there; components never
+  subscribe to events to patch the cache themselves.
 - Events that carry the entity write it into the cache. Those that cannot (an
   item event says nothing about its seasons) invalidate what they leave out, such
   as `invalidateSeasons(itemId)`.
-- On reconnect, `invalidateReconnectData()` and `refreshRemovedDownloadTargets()`
-  catch up on what was missed, once per target.
+- On reconnect, `invalidateReconnectData()` re-reads what may have changed
+  meanwhile.
 
 ## Cache reads and writes
 

@@ -7,7 +7,3 @@ export function errorMessage(error: unknown, fallback: string): string {
   if (typeof error === "string" && error) return error;
   return fallback;
 }
-
-export function isAbortError(error: unknown): boolean {
-  return error instanceof Error && error.name === "AbortError";
-}

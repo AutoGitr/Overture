@@ -16,8 +16,6 @@ lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.config import Settings
 lazy from overture.db.ledger import ContentFacts, record_content, select_art
-lazy from overture.db.models.catalog import CatalogItem
-lazy from overture.db.models.download_job import DownloadJob
 lazy from overture.db.models.settings import AppSettings
 lazy from overture.db.session import Database
 lazy from overture.domain import (
@@ -27,17 +25,15 @@ lazy from overture.domain import (
     ArtType,
     CurrentSelection,
     JobOutcome,
-    JobStatus,
-    JobType,
     MediaType,
     ServerAsset,
     ThemeRunSource,
 )
-lazy from overture.schemas.art import ArtCandidate, ArtMatchResponse
+lazy from overture.schemas.art import ArtCandidate
 lazy from overture.schemas.asset_runs import ArtRunRequest, ThemeRunRequest
 lazy from overture.schemas.themes import ThemeSearchResult
-lazy from overture.services.art.collection_art import CollectionArtService
-lazy from overture.services.art.matcher import ArtMatchOutcome, ImageComparison
+lazy from overture.services.art.match import ArtMatch, ArtReference
+lazy from overture.services.art.matcher import ImageComparison
 lazy from overture.services.asset_runs import run as asset_run
 lazy from overture.services.asset_runs.plan import (
     KEPT_IN_PLACE,
@@ -53,21 +49,19 @@ lazy from tests.helpers.asset_run_helpers import (
     CATALOG_BYTES,
     Context,
     art_matcher,
-    as_job_context,
     disable_catalog,
     enable_catalog,
     fast_fingerprints,
-    make_run_downloads,
+    make_asset_runs,
     no_tags,
     progress_logs,
+    record_downloads,
     write_existing_asset,
 )
-lazy from tests.helpers.factories import seed_theme
+lazy from tests.helpers.factories import catalog_entry, seed_theme
 lazy from tests.helpers.media_servers import served_item
 lazy from tests.helpers.runtime_helpers import (
     make_local_assets,
-    quiet_candidates,
-    unused,
 )
 
 CATALOG_URL = "https://public.test/image.jpg"
@@ -171,7 +165,7 @@ def kept(
 def assert_run(
     context: Context,
     expected: dict[str, Expected],
-    queued: dict[str, str | None],
+    queued: list[JobTarget],
     target: str,
 ) -> None:
     """Compare a run's log, queued downloads and counters with *expected*."""
@@ -187,12 +181,16 @@ def assert_run(
     )
     for title, result in expected.items():
         name = target.format(title=title)
-        lines = [line for line in logs if f" {name} - " in line]
+        lines = [
+            line
+            for line in logs
+            if f" {name} - " in line and not line.startswith("Downloaded ")
+        ]
         wanted = (
             [] if result.planned else [f"{result.outcome} {name} - {result.reason}"]
         )
         assert lines == wanted, title
-    assert queued == {
+    assert {f"Case {target.media_item_id:03d}": target.source for target in queued} == {
         title: result.queued
         for title, result in expected.items()
         if result.queued is not None
@@ -302,10 +300,14 @@ def asked_art(
     for source in sources:
         if source is ArtRunSource.LOCAL_ART_MATCHING:
             if case.local_match:
+                compared = replaced or "; compared with the saved URL's image"
                 return Expected(
-                    JobOutcome.QUEUED, f"d=3 from Fake{replaced}", queued=LOCAL_URL
+                    JobOutcome.QUEUED, f"d=3 from Fake{compared}", queued=LOCAL_URL
                 )
-            empty.append("Local art matching: no similar artwork")
+            empty.append(
+                "Local art matching: no local file, media-server image or saved URL "
+                "to compare against"
+            )
         elif offer is None:
             empty.append(miss)
         elif on_disk and case.saved == offer:
@@ -369,67 +371,52 @@ async def test_art_source_matrix(
             )
         if case.catalog != "absent":
             db_session.add(
-                CatalogItem(
-                    id=number,
-                    media_type=MediaType.MOVIE,
+                catalog_entry(
                     tmdb_id=number,
                     poster_url=CATALOG_URL if case.catalog == "served" else None,
                 )
             )
     await db_session.commit()
 
-    queued: dict[str, str | None] = {}
-
-    async def queue(target: JobTarget, **_kwargs: Any) -> bool:
-        queued[f"Case {target.media_item_id:03d}"] = target.target_url
-        return True
-
-    async def compare(
-        url: str, *, content_hash: str | None, **_: object
-    ) -> ImageComparison:
-        same = url == CATALOG_URL and content_hash == compute_bytes_hash(CATALOG_BYTES)
+    async def compare(url: str, reference: ArtReference) -> ImageComparison:
+        same = url == CATALOG_URL and reference.content_hash == compute_bytes_hash(
+            CATALOG_BYTES
+        )
         return ImageComparison(distance=0 if same else 30, identical=same)
 
     async def match_item_art(
         item_id: int, art_type: ArtType, *_args: Any, **_kwargs: Any
-    ) -> ArtMatchOutcome:
+    ) -> ArtMatch:
         case = cases[item_id]
         if not case.local_match:
-            return ArtMatchOutcome(ArtMatchResponse(reason="no similar artwork"))
+            return ArtMatch(None)
         match = ArtCandidate(url=LOCAL_URL, source="Fake", art_type=art_type, hamming=3)
-        return ArtMatchOutcome(
-            ArtMatchResponse(
-                matches=[match],
-                total_compared=1,
-                reference="local_file" if case.disk != "none" else None,
-            )
-        )
+        name = "the local file" if case.disk != "none" else "the saved URL's image"
+        return ArtMatch(ArtReference(name, "0"), [match], compared=1)
 
-    monkeypatch.setattr(asset_run, "queue_download", queue)
+    queued = record_downloads(monkeypatch)
     matcher = art_matcher(app_config=app_config, database=database)
     monkeypatch.setattr(matcher, "compare", compare)
     monkeypatch.setattr(matcher, "match_item_art", match_item_art)
     context = Context(database)
-    await asset_run.run_art(
-        as_job_context(context),
+    await context.run(
+        make_asset_runs(
+            art_matcher=matcher,
+            local_assets=make_local_assets(
+                app_config=app_config,
+                database=database,
+                asset_storage=storage,
+                image_workers=fast_fingerprints(monkeypatch, app_config=app_config),
+            ),
+            app_config=app_config,
+            database=database,
+        ).run,
         ArtRunRequest(
             source_order=list(order),
             art_types=[ArtType.POSTER],
             threshold=10,
             skip_recent_val=1,
         ),
-        **make_run_downloads(app_config=app_config, database=database),
-        art_matcher=matcher,
-        art=unused(CollectionArtService),
-        candidates=quiet_candidates(app_config=app_config, database=database),
-        local_assets=make_local_assets(
-            app_config=app_config,
-            database=database,
-            asset_storage=storage,
-            image_workers=fast_fingerprints(monkeypatch, app_config=app_config),
-        ),
-        app_config=app_config,
-        database=database,
     )
 
     assert_run(context, expected, queued, "{title} (poster)")
@@ -626,54 +613,28 @@ async def test_theme_source_matrix(
         )
         if case.overturedb != "absent" or case.themerrdb != "none":
             db_session.add(
-                CatalogItem(
-                    id=number,
-                    media_type=MediaType.MOVIE,
+                catalog_entry(
                     tmdb_id=number,
                     youtube_id_overturedb=ids["overturedb"],
                     youtube_id_themerrdb=ids["themerrdb"],
                 )
             )
     await db_session.commit()
-    db_session.add_all(
-        DownloadJob(
-            media_item_id=number,
-            job_type=JobType.THEME,
-            target_url=theme_ids(number, case)[source],
-            status=JobStatus.FAILED,
-            created_at=utc_now(),
-        )
-        for number, case in cases.items()
-        for source, state in (
-            ("overturedb", case.overturedb),
-            ("themerrdb", case.themerrdb),
-        )
-        if state == "failed"
-    )
-    await db_session.commit()
-
-    queued: dict[str, str | None] = {}
-
-    async def queue(target: JobTarget, **_kwargs: Any) -> bool:
-        queued[f"Case {target.media_item_id:03d}"] = target.target_url
-        return True
-
-    monkeypatch.setattr(asset_run, "queue_download", queue)
+    queued = record_downloads(monkeypatch)
     monkeypatch.setattr(
         "overture.services.local_assets.theme.ffprobe_theme_metadata", no_tags
     )
     context = Context(database)
-    await asset_run.run_themes(
-        as_job_context(context),
+    await context.run(
+        make_asset_runs(
+            youtube_resolver=cast("Any", FakeSearch(cases)),
+            app_config=app_config,
+            database=database,
+        ).run,
         ThemeRunRequest(
             source_order=list(order),
             skip_recent_val=1,
         ),
-        **make_run_downloads(app_config=app_config, database=database),
-        youtube_resolver=cast("Any", FakeSearch(cases)),
-        app_config=app_config,
-        local_assets=make_local_assets(app_config=app_config, database=database),
-        database=database,
     )
 
     assert_run(context, expected, queued, "{title} (theme)")

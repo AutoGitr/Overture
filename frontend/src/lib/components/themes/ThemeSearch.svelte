@@ -2,12 +2,14 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { untrack } from "svelte";
   import { searchYoutubeOptions } from "../../../generated/rest/@tanstack/svelte-query.gen";
-  import type { ThemeSearchResult } from "../../../generated/rest/types.gen";
   import { settingsState } from "../../stores/settingsState.svelte";
   import {
+    candidateResults,
     extractYouTubeId,
     isYouTubeUrl,
-    type ThemeSearchResultItem,
+    themeResults,
+    type ThemeCandidates,
+    type ThemeResult,
   } from "../../utils/themes/themeSearch";
   import DataStatus from "../ui/DataStatus.svelte";
   import PendingButton from "../ui/PendingButton.svelte";
@@ -24,9 +26,7 @@
   let {
     label,
     initialQuery,
-    videoIds,
-    present,
-    currentYoutubeId = null,
+    candidates,
     busyVideoId = null,
     busy = false,
     selectLabel,
@@ -34,15 +34,11 @@
   }: {
     label: string;
     initialQuery: string;
-    /** Videos shown with their metadata whatever is searched for. */
-    videoIds: string[];
-    /** Turn the fetched videos into the grid's results. */
-    present: (results: ThemeSearchResult[]) => ThemeSearchResultItem[];
-    currentYoutubeId?: string | null;
+    candidates: ThemeCandidates;
     busyVideoId?: string | null;
     /** A selection is under way, so no other can start. */
     busy?: boolean;
-    selectLabel?: (video: ThemeSearchResultItem) => string;
+    selectLabel?: (video: ThemeResult) => string;
     /** Select a video; resolves whether it was selected. */
     onselect: (youtubeId: string) => Promise<boolean>;
   } = $props();
@@ -57,6 +53,7 @@
     ...searchYoutubeOptions({ query: { query: submitted, limit: RESULT_LIMIT } }),
     enabled: submitted !== "",
   }));
+  let videoIds = $derived(candidateResults(candidates).map((video) => video.id));
   // Fetched apart from the search, so a candidate arriving later never
   // repeats the search itself.
   const known = createQuery(() => ({
@@ -64,7 +61,7 @@
     enabled: videoIds.length > 0,
   }));
   let results = $derived(
-    present([...(known.data?.results ?? []), ...(search.data?.results ?? [])]),
+    themeResults(candidates, [...(known.data?.results ?? []), ...(search.data?.results ?? [])]),
   );
 
   async function submit() {
@@ -107,7 +104,6 @@
 {#if results.length > 0}
   <ThemeResultGrid
     {results}
-    {currentYoutubeId}
     {busyVideoId}
     disabled={busy}
     {selectLabel}

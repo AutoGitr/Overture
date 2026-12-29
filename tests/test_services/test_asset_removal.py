@@ -4,6 +4,7 @@ lazy from collections.abc import Collection
 lazy from pathlib import Path
 lazy from types import SimpleNamespace
 lazy from typing import Any, override
+lazy from unittest.mock import Mock
 
 lazy import pytest
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
@@ -14,16 +15,10 @@ lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.media_item_copy import SeasonCopy
 lazy from overture.db.models.season import Season
 lazy from overture.db.session import Database
-lazy from overture.domain import ArtType, MediaType, ServerAsset
+lazy from overture.domain import ArtType, DeliveryChannel, MediaType, ServerAsset
 lazy from overture.media_servers.adapters import ServerTheme
-lazy from overture.media_servers.collections import (
-    CollectionSupport,
-    FolderThemes,
-    NoCollectionThemes,
-)
+lazy from overture.media_servers.collections import UploadThemes
 lazy from overture.media_servers.errors import MediaServerError
-lazy from overture.media_servers.plex.client import PlexClient
-lazy from overture.media_servers.plex.provider import PlexCollectionThemes
 lazy from overture.runtime import RuntimeServices
 lazy from overture.schemas.removal import AssetRemoval, RemovalTarget
 lazy from overture.services.removal import AssetRemover
@@ -49,7 +44,6 @@ lazy from tests.helpers.runtime_helpers import (
     database_for,
     make_runtime,
     one_session,
-    unused,
 )
 
 
@@ -386,34 +380,34 @@ async def test_a_season_poster_is_deleted_from_the_servers_season(
     ("themes", "file", "on_server"),
     [
         (
-            [PlexCollectionThemes(unused(PlexClient))],
+            [Mock(spec=UploadThemes)],
             "Plex keeps collection themes itself: delete it from the server",
             None,
         ),
         (
-            [FolderThemes()],
+            [DeliveryChannel.FILE],
             None,
             "Jellyfin plays the theme from the collection's folder: delete the file",
         ),
         (
-            [NoCollectionThemes()],
+            [None],
             "Emby keeps no collection themes",
             "Emby keeps no collection themes",
         ),
-        ([FolderThemes(), PlexCollectionThemes(unused(PlexClient))], None, None),
+        ([DeliveryChannel.FILE, Mock(spec=UploadThemes)], None, None),
     ],
 )
 async def test_where_collection_themes_go_follows_the_servers(
     *,
     app_config: Settings,
     database: Database,
-    themes: list[CollectionSupport],
+    themes: list[object],
     file: str | None,
     on_server: str | None,
 ) -> None:
     class Registry(NoopProviderRegistry):
         @override
-        def collection_providers(self) -> list[Any]:
+        def providers(self) -> list[Any]:
             return [
                 SimpleNamespace(collections=SimpleNamespace(themes=each))
                 for each in themes
@@ -503,11 +497,11 @@ async def test_a_server_that_keeps_no_theme_uploads_is_left_alone(
 ) -> None:
     class Registry(NoopProviderRegistry):
         @override
-        def collection_providers(self) -> list[Any]:
-            uploads = PlexCollectionThemes(unused(PlexClient))
+        def providers(self) -> list[Any]:
+            uploads = Mock(spec=UploadThemes)
             return [SimpleNamespace(collections=SimpleNamespace(themes=uploads))]
 
-    folders = SimpleNamespace(collections=SimpleNamespace(themes=FolderThemes()))
+    folders = SimpleNamespace(collections=SimpleNamespace(themes=DeliveryChannel.FILE))
     remover = AssetRemover(
         asset_storage=AssetStorage(app_config=app_config),
         provider_registry=Registry(folders),

@@ -79,16 +79,3 @@ def upgrade() -> None:
             batch.create_check_constraint(
                 f"ck_{table}_{column}", _known(column, values)
             )
-
-
-def downgrade() -> None:
-    """Return each column to plain text; the dropped rows were unreadable."""
-    for table, column, name, values in _COLUMNS:
-        with op.batch_alter_table(table) as batch:
-            batch.drop_constraint(f"ck_{table}_{column}", type_="check")
-            batch.alter_column(
-                column,
-                type_=auto_string(),
-                existing_type=sa.Enum(*values, name=name, native_enum=False),
-                existing_nullable=False,
-            )

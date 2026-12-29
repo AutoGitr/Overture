@@ -59,14 +59,3 @@ def upgrade() -> None:
         batch.create_foreign_key(
             _LOG_SERVER, "media_servers", ["server_id"], ["id"], ondelete="SET NULL"
         )
-
-
-def downgrade() -> None:
-    with op.batch_alter_table("job_log_lines") as batch:
-        batch.drop_constraint(_LOG_SERVER, type_="foreignkey")
-    with op.batch_alter_table("download_jobs") as batch:
-        batch.drop_constraint("ck_download_jobs_season", type_="check")
-        batch.drop_constraint("ck_download_jobs_owner", type_="check")
-    for table in ("media_collections", "media_items"):
-        with op.batch_alter_table(table) as batch:
-            batch.alter_column("created_at", existing_type=sa.DateTime(), nullable=True)

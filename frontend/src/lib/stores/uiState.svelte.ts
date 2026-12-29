@@ -1,10 +1,12 @@
 import { goToCatalog, goToCollectionsList, goToLibrary, routeScope } from "../router/routes";
 import { tmdbSearchBy, type SidebarSearchField } from "../utils/sidebar/sidebarSearches";
-import type {
-  CollectionListing,
-  SidebarMode,
-  SidebarSource,
-  SidebarTab,
+import {
+  sortScope,
+  type CollectionListing,
+  type FilterScope,
+  type SidebarMode,
+  type SidebarSource,
+  type SidebarTab,
 } from "../utils/sidebar/sidebarShared";
 import { choice, readJson, writeJson } from "../utils/storage";
 import type { CollectionPosterStyle } from "../../generated/rest/types.gen";
@@ -83,6 +85,11 @@ class UiState {
     return this.tmdbSearchBy !== null;
   }
 
+  /** The list the sidebar shows, whose filters, search and sort apply. */
+  get listScope(): FilterScope {
+    return this.searchingTmdb ? "tmdb" : sortScope(this.sidebarSource, this.sidebarMode);
+  }
+
   /** Which top-level tab (movies/shows) is active, derived from the URL. */
   get sidebarTab(): SidebarTab {
     return routeScope().tab;
@@ -123,8 +130,7 @@ class UiState {
   goToSection(source: SidebarSource, tab: SidebarTab, mode: SidebarMode) {
     this.mobileShowDetail = false;
     const collections =
-      mode === "collections" &&
-      (source === "overturedb" || settingsState.current.collections_supported);
+      mode === "collections" && (source === "overturedb" || settingsState.hasServers);
     this.#startSearch(`${source}:${tab}:${collections ? "collections" : "items"}`);
     if (source === "overturedb") goToCatalog(tab, collections ? "collections" : "items");
     else if (collections) goToCollectionsList();

@@ -7,15 +7,6 @@ import { YOUTUBE_ID_PATTERN } from "../../../generated/settings";
 
 const YOUTUBE_ID = new RegExp(YOUTUBE_ID_PATTERN);
 
-type ThemeResultBadge = {
-  label: string;
-  variant: "success" | "accent" | "warning";
-};
-
-export type ThemeSearchResultItem = {
-  badges: ThemeResultBadge[];
-} & ThemeSearchResult;
-
 export function buildThemeSearchQuery(
   item: Pick<MediaItemRead, "title" | "year">,
   format: string,
@@ -48,10 +39,6 @@ export function youtubeEmbedUrl(videoId: string): string {
   return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(videoId)}`;
 }
 
-export function youtubeShortUrl(videoId: string): string {
-  return `https://youtu.be/${encodeURIComponent(videoId)}`;
-}
-
 export function isYouTubeUrl(value: string): boolean {
   return /(?:youtube\.com\/watch|youtu\.be\/|youtube\.com\/shorts\/)/.test(value);
 }
@@ -62,122 +49,64 @@ export function extractYouTubeId(value: string): string | null {
   return candidate !== undefined && YOUTUBE_ID.test(candidate) ? candidate : null;
 }
 
-/** Return unique non-empty YouTube IDs in order, trimming surrounding whitespace. */
-export function themeCandidateVideoIds(...ids: (string | null | undefined)[]): string[] {
-  const unique: string[] = [];
-  const seen = new Set<string>();
-  for (const raw of ids) {
-    const id = raw?.trim();
-    if (!id || seen.has(id)) {
-      continue;
-    }
+/** What names a theme as the subject's own: its current one, or a database's pick for it. */
+export type ThemeSource = "current" | "overturedb" | "themerrdb";
 
-    seen.add(id);
-    unique.push(id);
-  }
-  return unique;
-}
-
-export type MergeThemeResultsParams = {
-  /** The title or collection the theme is for. */
-  title: string | null;
+/** The themes known of a title or collection, whatever is searched for. */
+export type ThemeCandidates = {
+  title: string;
   /** Its theme asset, when one is stored. */
   theme: Pick<AssetRead, "youtube_id" | "youtube_title" | "youtube_duration"> | null;
-  overtureDbId?: string | null;
-  themerrDbId?: string | null;
-  searchResults?: ThemeSearchResult[];
+  overturedb: string | null;
+  themerrdb: string | null;
 };
 
-/** A search result's fields that say something, which replace a pick's guesses. */
-function knownFields(result: ThemeSearchResult): Partial<ThemeSearchResultItem> {
-  const fields: Partial<ThemeSearchResultItem> = {};
-  if (result.title) fields.title = result.title;
-  if (result.channel) fields.channel = result.channel;
-  if (result.duration != null) fields.duration = result.duration;
-  if (result.thumbnail) fields.thumbnail = result.thumbnail;
-  if (result.url) fields.url = result.url;
-  return fields;
+export type ThemeResult = ThemeSearchResult & { sources: ThemeSource[] };
+
+/** The candidates, each once: the current theme first, then each database's pick. */
+export function candidateResults({
+  title,
+  theme,
+  overturedb,
+  themerrdb,
+}: ThemeCandidates): ThemeResult[] {
+  const results: ThemeResult[] = [];
+  const add = (source: ThemeSource, id: string | null | undefined, stored: typeof theme) => {
+    const listed = results.find((result) => result.id === id);
+    if (listed) listed.sources.push(source);
+    else if (id) {
+      results.push({
+        id,
+        title: stored?.youtube_title ?? `${title} Theme`,
+        channel: null,
+        duration: stored?.youtube_duration ?? null,
+        sources: [source],
+      });
+    }
+  };
+  add("current", theme?.youtube_id, theme);
+  add("overturedb", overturedb, null);
+  add("themerrdb", themerrdb, null);
+  return results;
 }
 
-export function mergeThemeResults({
-  title: subject,
-  theme,
-  overtureDbId,
-  themerrDbId,
-  searchResults = [],
-}: MergeThemeResultsParams): ThemeSearchResultItem[] {
-  const list: ThemeSearchResultItem[] = [];
-  const byId = new Map<string, ThemeSearchResultItem>();
+/** What is known of a video, with what YouTube *found* of it where it says something. */
+function withFound(known: ThemeResult | undefined, found: ThemeSearchResult): ThemeResult {
+  if (!known) return { ...found, sources: [] };
+  return {
+    ...known,
+    title: found.title || known.title,
+    channel: found.channel ?? known.channel,
+    duration: found.duration ?? known.duration,
+  };
+}
 
-  function addOrUpdateBadge(
-    id: string,
-    badge: ThemeResultBadge,
-    defaultTitle: string,
-    defaultDuration: number | null = null,
-  ) {
-    const existing = byId.get(id);
-    if (existing) {
-      existing.badges.push(badge);
-    } else {
-      const newItem: ThemeSearchResultItem = {
-        id,
-        title: defaultTitle,
-        duration: defaultDuration,
-        channel: null,
-        thumbnail: null,
-        url: youtubeShortUrl(id),
-        badges: [badge],
-      };
-      byId.set(id, newItem);
-      list.push(newItem);
-    }
-  }
-
-  // The current theme first, then each database's pick, each once with every
-  // badge that names it.
-  const titled = (fallback: string) => (subject ? `${subject} Theme` : fallback);
-  const picks = [
-    {
-      id: theme?.youtube_id,
-      badge: { label: "Currently selected", variant: "success" },
-      title: theme?.youtube_title?.trim() || titled("Current theme"),
-      duration: theme?.youtube_duration ?? null,
-    },
-    {
-      id: overtureDbId,
-      badge: { label: "OvertureDB", variant: "accent" },
-      title: titled("OvertureDB theme"),
-      duration: null,
-    },
-    {
-      id: themerrDbId,
-      badge: { label: "ThemerrDB", variant: "warning" },
-      title: titled("ThemerrDB theme"),
-      duration: null,
-    },
-  ] satisfies {
-    id: string | null | undefined;
-    badge: ThemeResultBadge;
-    title: string;
-    duration: number | null;
-  }[];
-  for (const pick of picks) {
-    const id = pick.id?.trim();
-    if (id) addOrUpdateBadge(id, pick.badge, pick.title, pick.duration);
-  }
-
-  // YouTube's results, which fill in what a pick of the same video lacks.
-  for (const result of searchResults) {
-    if (!result.id) continue;
-    const existing = byId.get(result.id);
-    if (existing) {
-      Object.assign(existing, knownFields(result));
-    } else {
-      const item: ThemeSearchResultItem = { ...result, badges: [] };
-      byId.set(result.id, item);
-      list.push(item);
-    }
-  }
-
-  return list;
+/** The candidates and then the videos *found*, each once. */
+export function themeResults(
+  candidates: ThemeCandidates,
+  found: ThemeSearchResult[],
+): ThemeResult[] {
+  const results = new Map(candidateResults(candidates).map((result) => [result.id, result]));
+  for (const video of found) results.set(video.id, withFound(results.get(video.id), video));
+  return [...results.values()];
 }

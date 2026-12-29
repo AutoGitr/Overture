@@ -41,11 +41,3 @@ def upgrade() -> None:
             batch.add_column(
                 sa.Column("generated_title_only", sa.Boolean(), nullable=True)
             )
-
-
-def downgrade() -> None:
-    for table in _OVERRIDES:
-        with op.batch_alter_table(table) as batch:
-            batch.drop_column("generated_title_only")
-    with op.batch_alter_table("app_settings") as batch:
-        batch.drop_column("collection_generated_title_only")

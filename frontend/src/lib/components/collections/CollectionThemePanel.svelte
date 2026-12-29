@@ -1,13 +1,9 @@
 <script lang="ts">
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
-  import type { CollectionDetail, ThemeSearchResult } from "../../../generated/rest/types.gen";
+  import type { CollectionDetail } from "../../../generated/rest/types.gen";
   import { isDelivered } from "../../utils/artwork/assetDeliveries";
   import type { CollectionActions } from "../../features/collections/collectionActions.svelte";
-  import {
-    buildCollectionThemeSearchQuery,
-    mergeThemeResults,
-    themeCandidateVideoIds,
-  } from "../../utils/themes/themeSearch";
+  import { buildCollectionThemeSearchQuery } from "../../utils/themes/themeSearch";
   import ThemeSearch from "../themes/ThemeSearch.svelte";
 
   let {
@@ -36,29 +32,21 @@
       <ThemeSearch
         label="Search collection themes"
         initialQuery={buildCollectionThemeSearchQuery(coll.title)}
-        videoIds={themeCandidateVideoIds(
-          coll.assets.theme.youtube_id,
-          coll.youtube_id_overturedb,
-          coll.youtube_id_themerrdb,
-        )}
-        present={(results: ThemeSearchResult[]) =>
-          mergeThemeResults({
-            title: coll.title,
-            theme: coll.assets.theme,
-            overtureDbId: coll.youtube_id_overturedb,
-            themerrDbId: coll.youtube_id_themerrdb,
-            searchResults: results,
-          })}
-        currentYoutubeId={coll.assets.theme.youtube_id}
+        candidates={{
+          title: coll.title,
+          theme: coll.assets.theme,
+          overturedb: coll.youtube_id_overturedb,
+          themerrdb: coll.youtube_id_themerrdb,
+        }}
         busyVideoId={actions.uploadingVideoId}
         busy={actions.uploading}
         onselect={async (videoId) => actions.selectTheme(videoId)}
-        selectLabel={(video) => {
-          const theme = coll.assets.theme;
-          if (theme.youtube_id === video.id && isDelivered(theme)) return "Assigned";
-          if (theme.youtube_id === video.id) return "Requeue";
-          return "Select";
-        }}
+        selectLabel={(video) =>
+          video.sources.includes("current")
+            ? isDelivered(coll.assets.theme)
+              ? "Assigned"
+              : "Requeue"
+            : "Select"}
       />
     {/key}
   </div>

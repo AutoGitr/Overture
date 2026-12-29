@@ -2,6 +2,8 @@
 
 lazy from typing import Protocol
 
+lazy from overture.utils.present import present
+
 
 class _Row(Protocol):
     @property
@@ -14,6 +16,4 @@ def stored_id(row: _Row) -> int:
     Raises:
         ValueError: When *row* is not stored yet.
     """
-    if row.id is None:
-        raise ValueError(f"The {type(row).__name__} is not stored yet")
-    return row.id
+    return present(row.id, f"The {type(row).__name__}'s ID")

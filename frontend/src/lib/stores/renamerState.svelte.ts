@@ -1,9 +1,8 @@
 /** State for the Asset Renamer scan job. */
 import { ASSET_LABELS } from "../../generated/settings";
-import type { AssetDeleteResult, AssetRenameResult } from "../../generated/rest/types.gen";
-import type { AssetIssue } from "../../generated/ws";
+import type { AssetIssue } from "../../generated/rest/types.gen";
 
-import { CollectingJobState, type Selectable } from "./collectingJobState.svelte";
+import { CollectingJobState } from "./collectingJobState.svelte";
 
 export const FALSE_POSITIVE_LABEL = "Possible false positive";
 
@@ -25,8 +24,6 @@ function issueStatus(issue: AssetIssue): keyof typeof ISSUE_STATUSES {
   return issue.potential_false_positive ? "false_positive" : "ready";
 }
 
-export type SelectableAssetIssue = Selectable<AssetIssue>;
-
 class RenamerState extends CollectingJobState<AssetIssue> {
   constructor() {
     super({
@@ -45,19 +42,6 @@ class RenamerState extends CollectingJobState<AssetIssue> {
       // without a second look. A conflict can still be chosen, to delete it.
       preselect: (issue) => !issue.potential_false_positive && !issue.conflict,
       actionable: (issue) => !issue.renamed && !issue.deleted,
-    });
-  }
-
-  /** Show what a rename or delete did to each issue it was asked to fix. */
-  applyRenameResults(results: (AssetRenameResult | AssetDeleteResult)[]) {
-    const byPath = new Map(results.map((result) => [result.current_path, result]));
-    this.items = this.items.map((issue) => {
-      const result = byPath.get(issue.current_path);
-      if (!result) return issue;
-      if (result.status === "renamed") return { ...issue, renamed: true, rename_error: null };
-      if (result.status === "deleted") return { ...issue, deleted: true, rename_error: null };
-      if (result.status === "conflict") return { ...issue, conflict: true };
-      return { ...issue, rename_error: result.reason ?? "Failed" };
     });
   }
 }

@@ -26,7 +26,6 @@ lazy from overture.domain import (
     ArtGeneration,
     ArtStyle,
     FilterField,
-    MediaType,
 )
 lazy from overture.routers.auth import READS_ONLY, media_server_router
 lazy from overture.routers.parameters import (
@@ -50,7 +49,6 @@ lazy from overture.schemas.art_sets import (
     ArtSetResponse,
     ArtSetsResponse,
 )
-lazy from overture.schemas.assets import AssetRead
 lazy from overture.schemas.catalog import ContributionIssue
 lazy from overture.schemas.collection_presets import (
     CollectionPresetFile,
@@ -67,14 +65,11 @@ lazy from overture.schemas.collection_presets import (
 lazy from overture.schemas.collections import (
     COLLECTION_LIBRARIES_MAX,
     ArrTagRead,
-    BulkCollectionMonitorUpdate,
     BulkCollectionOperation,
     BulkCollectionOperationResult,
-    CollectionAdoptionPlan,
     CollectionAdoptionRequest,
     CollectionArrOptions,
     CollectionCapabilities,
-    CollectionCreate,
     CollectionDefaults,
     CollectionDeleteTarget,
     CollectionDetail,
@@ -93,8 +88,7 @@ lazy from overture.schemas.collections import (
     CollectionRequestResult,
     CollectionSetEntry,
     CollectionSetPreview,
-    CollectionUpdate,
-    DeleteCollectionThemeResponse,
+    CollectionWrite,
     KindRecommendation,
     LibraryId,
     MdblistListRead,
@@ -102,13 +96,10 @@ lazy from overture.schemas.collections import (
     SetCollectionThemeResponse,
 )
 lazy from overture.schemas.common import (
-    BulkMonitorResponse,
-    MonitoredResponse,
-    MonitorUpdate,
+    Monitored,
     StatusResponse,
 )
 lazy from overture.schemas.records import DatabaseRecord
-lazy from overture.schemas.removal import AssetRemoval
 lazy from overture.schemas.validators import GROUP_NAME_LENGTH, GROUP_NAME_PATTERN
 lazy from overture.web.served import bytes_response, file_response
 
@@ -132,7 +123,7 @@ type GroupPath = Annotated[
 
 @router.get("")
 async def list_collections(reader: CollectionReaderDep) -> list[CollectionRead]:
-    """Return the collections the last sync listed."""
+    """Return every collection."""
     return await reader.listed()
 
 
@@ -263,16 +254,12 @@ async def save_collection_group_policy(
     return await groups.save_policy(name, body, new_set=new_set)
 
 
-@router.get("/tags/radarr", responses=SERVICE_RESPONSES)
-async def list_radarr_tags(arr: CollectionArrDep) -> list[ArrTagRead]:
-    """Return available Radarr tags when Radarr is configured."""
-    return await arr.tags(MediaType.MOVIE)
-
-
-@router.get("/tags/sonarr", responses=SERVICE_RESPONSES)
-async def list_sonarr_tags(arr: CollectionArrDep) -> list[ArrTagRead]:
-    """Return available Sonarr tags when Sonarr is configured."""
-    return await arr.tags(MediaType.SHOW)
+@router.get("/arr-tags", responses=SERVICE_RESPONSES)
+async def list_arr_tags(
+    arr: CollectionArrDep, media_type: MediaTypeQuery
+) -> list[ArrTagRead]:
+    """List the tags Radarr has for movies, or Sonarr for shows."""
+    return await arr.tags(media_type)
 
 
 @router.get("/presets")
@@ -385,15 +372,6 @@ async def request_collection_missing(
     return await arr.request_missing(collection_id, body)
 
 
-@router.get("/{collection_id}/theme")
-async def get_collection_theme(
-    collection_id: CollectionIdPath,
-    themes: CollectionThemesDep,
-) -> AssetRead:
-    """Return the current theme status for a collection."""
-    return await themes.status(collection_id)
-
-
 @router.put("/{collection_id}/theme")
 async def set_collection_theme(
     collection_id: CollectionIdPath,
@@ -404,34 +382,14 @@ async def set_collection_theme(
     return await themes.queue(collection_id, body)
 
 
-@router.delete("/{collection_id}/theme")
-async def remove_collection_theme(
-    collection_id: CollectionIdPath,
-    removal: Annotated[AssetRemoval, Query()],
-    themes: CollectionThemesDep,
-) -> DeleteCollectionThemeResponse:
-    """Forget a collection's theme, delete the server's copy or its file."""
-    return await themes.remove(collection_id, removal)
-
-
 @router.patch("/{collection_id}/monitored")
 async def set_collection_monitored(
     collection_id: CollectionIdPath,
-    body: MonitorUpdate,
+    body: Monitored,
     editor: CollectionEditorDep,
-) -> MonitoredResponse:
+) -> Monitored:
     """Set whether a collection is monitored."""
     return await editor.set_monitored(collection_id, monitored=body.monitored)
-
-
-@router.patch("/bulk-monitored")
-async def bulk_set_collection_monitored(
-    body: BulkCollectionMonitorUpdate, editor: CollectionEditorDep
-) -> BulkMonitorResponse:
-    """Set the monitored flag for multiple collections at once."""
-    return await editor.bulk_set_monitored(
-        body.collection_ids, monitored=body.monitored
-    )
 
 
 @router.get("/{collection_id}/local-image/{art_type}", response_class=Response)
@@ -460,7 +418,7 @@ async def proxy_collection_image(
 
 @router.post("")
 async def create_collection(
-    body: CollectionCreate, editor: CollectionEditorDep
+    body: CollectionWrite, editor: CollectionEditorDep
 ) -> CollectionDetail:
     """Save a new collection; a sync puts it on the media server."""
     return await editor.create(body)
@@ -469,7 +427,7 @@ async def create_collection(
 @router.put("/{collection_id}")
 async def update_collection(
     collection_id: CollectionIdPath,
-    body: CollectionUpdate,
+    body: CollectionWrite,
     editor: CollectionEditorDep,
 ) -> CollectionDetail:
     """Save the collection's options and criteria; a sync sends them."""
@@ -498,15 +456,6 @@ async def set_collection_members(
     return await editor.set_members(collection_id, body)
 
 
-@router.get("/{collection_id}/adopt")
-async def plan_collection_adoption(
-    collection_id: CollectionIdPath,
-    adoption: CollectionAdoptionDep,
-) -> CollectionAdoptionPlan:
-    """Show the rule adopting a collection would save, changing nothing."""
-    return await adoption.adoption_plan(collection_id)
-
-
 @router.post("/{collection_id}/adopt")
 async def adopt_collection(
     collection_id: CollectionIdPath,
@@ -524,27 +473,6 @@ async def orphan_collection(
 ) -> CollectionDetail:
     """Stop managing a collection; the server keeps it, listed as unmanaged."""
     return await adoption.orphan(collection_id)
-
-
-@router.delete("/{collection_id}/art")
-async def remove_all_collection_art(
-    collection_id: CollectionIdPath,
-    removal: Annotated[AssetRemoval, Query()],
-    art: CollectionArtDep,
-) -> StatusResponse:
-    """Forget both of a collection's art slots, or delete the server's images."""
-    return await art.remove(collection_id, None, removal)
-
-
-@router.delete("/{collection_id}/art/{art_type}")
-async def remove_collection_art(
-    collection_id: CollectionIdPath,
-    art_type: ArtTypePath,
-    removal: Annotated[AssetRemoval, Query()],
-    art: CollectionArtDep,
-) -> StatusResponse:
-    """Forget a collection's art slot, or delete the server's image."""
-    return await art.remove(collection_id, art_type, removal)
 
 
 @router.get("/{collection_id}/art-sets")
@@ -630,4 +558,4 @@ async def match_collection_art(
     ] = MATCH_THRESHOLD_DEFAULT,
 ) -> ArtMatchResponse:
     """Rank collection art using the shared perceptual hash matcher."""
-    return await art.match(collection_id, art_type, threshold)
+    return (await art.match(collection_id, art_type, threshold)).response(threshold)

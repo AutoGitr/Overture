@@ -15,7 +15,6 @@ lazy from pydantic import ValidationError
 
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
-lazy from overture.dependencies import get_auth
 lazy from overture.services.auth.oidc import (
     TRANSACTION_COOKIE,
     OIDCError,
@@ -373,7 +372,7 @@ def test_routes_issue_oidc_cookies_and_disable_password_login(
         oidc_config, database, password_verifier=unexpected_password_verification
     )
     auth.oidc = oidc
-    test_app.dependency_overrides[get_auth] = lambda: auth
+    test_app.state.runtime.auth = auth
     client.base_url = httpx2.URL(oidc_config.APP_URL)
     password_login = client.post("/api/auth/login", json={"password": "password"})
     assert password_login.status_code == 404
@@ -420,7 +419,7 @@ def test_oidc_disabled_and_rate_limit(
     assert client.get("/api/auth/oidc/login").status_code == 404
     auth = AuthService(oidc_config, database)
     auth.oidc = oidc
-    test_app.dependency_overrides[get_auth] = lambda: auth
+    test_app.state.runtime.auth = auth
     for _ in range(5):
         assert (
             client.get("/api/auth/oidc/login", follow_redirects=False).status_code
@@ -460,7 +459,6 @@ def test_public_config_contains_only_presentation(client: TestClient) -> None:
     response = client.get("/api/auth/config")
     assert response.json() == {
         "auth_mode": "password",
-        "oidc_enabled": False,
         "display_name": "Sign in with SSO",
         "auto_login": False,
     }
@@ -504,7 +502,7 @@ def test_logout_invalidates_pending_attempt(
 ) -> None:
     auth = AuthService(oidc_config, database)
     auth.oidc = oidc
-    test_app.dependency_overrides[get_auth] = lambda: auth
+    test_app.state.runtime.auth = auth
     client.base_url = httpx2.URL(oidc_config.APP_URL)
     login = client.get("/api/auth/oidc/login", follow_redirects=False)
     binding = client.cookies[TRANSACTION_COOKIE]
@@ -539,7 +537,7 @@ def test_callback_errors_clear_cookies_and_expose_only_fixed_codes(
 ) -> None:
     auth = AuthService(oidc_config, database)
     auth.oidc = oidc
-    test_app.dependency_overrides[get_auth] = lambda: auth
+    test_app.state.runtime.auth = auth
     client.base_url = httpx2.URL(oidc_config.APP_URL)
     client.get("/api/auth/oidc/login", follow_redirects=False)
     response = client.get(

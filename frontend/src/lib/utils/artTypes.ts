@@ -1,16 +1,37 @@
 /** The artwork slots and the theme, as the UI names and colours them. */
-import type { ServerAsset } from "../../generated/rest/types.gen";
+import type { ArtType, ServerAsset } from "../../generated/rest/types.gen";
 import { ITEM_ART_TYPES, SEASON_ART_TYPES } from "../../generated/settings";
 import { isOneOf } from "./guards";
 
-/** Which of a title's assets a view works on: its artwork or its theme. */
-export type AssetMode = "art" | "themes";
+/**
+ * What of a title, collection or catalog entry is open: its art, where a show
+ * has its seasons as a whole or one season's poster, or its theme.
+ */
+export type Slot = "poster" | "background" | "seasons" | `season:${number}` | "theme";
 
-export const ASSET_BADGES: Record<ServerAsset, string> = {
-  poster: "badge-art",
-  background: "badge-art",
-  season_poster: "badge-art",
-  theme: "badge-theme",
+/** The slot of a title's *artType*, where a show's seasons are chosen by number. */
+export function artSlot(artType: ArtType, seasonNum: number | null = null): Slot {
+  if (seasonNum !== null) return `season:${seasonNum}`;
+  return artType === "season_poster" ? "seasons" : artType;
+}
+
+/** The number of the season whose poster *slot* is. */
+export function slotSeason(slot: Slot): number | null {
+  return slot.startsWith("season:") ? Number(slot.slice("season:".length)) : null;
+}
+
+/** The artwork *slot* shows; the theme stands beside the poster. */
+export function slotArtType(slot: Slot): ArtType {
+  if (slot === "theme") return "poster";
+  return slot === "poster" || slot === "background" ? slot : "season_poster";
+}
+
+/** The kind of asset each is, which colours it. */
+export const ASSET_TONES: Record<ServerAsset, "art" | "theme"> = {
+  poster: "art",
+  background: "art",
+  season_poster: "art",
+  theme: "theme",
 };
 
 /** Why season artwork is unavailable to a scope without shows. */

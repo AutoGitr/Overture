@@ -1,300 +1,169 @@
-"""Owned subprocess pipes, cancellation, cleanup and the environment children get."""
+"""Running programs: bounded output, clean-up after them, their environment."""
 
 lazy import asyncio
+lazy import json
 lazy import os
 lazy import signal
-lazy from types import SimpleNamespace
-lazy from typing import cast
-lazy from unittest.mock import AsyncMock, Mock
+lazy import sys
+lazy from collections.abc import Callable
+lazy from pathlib import Path
+lazy from unittest.mock import Mock
 
 lazy import pytest
+lazy import uvloop
 
 lazy from overture.services import image_workers
 lazy from overture.utils import process
 lazy from overture.utils.errors import OvertureError
+lazy from overture.utils.process import ProcessResult, run_process
+
+type LoopFactory = Callable[[], asyncio.AbstractEventLoop]
 
 
-@pytest.fixture
-async def child(monkeypatch: pytest.MonkeyPatch) -> Mock:
-    proc = Mock(spec=asyncio.subprocess.Process)
-    proc.pid = 123
-    proc.returncode = 0
-    proc.stdout = asyncio.StreamReader()
-    proc.stderr = asyncio.StreamReader()
-    proc.wait = AsyncMock(return_value=0)
-    monkeypatch.setattr(
-        process.asyncio, "create_subprocess_exec", AsyncMock(return_value=proc)
+@pytest.fixture(
+    params=[asyncio.new_event_loop, uvloop.new_event_loop], ids=["asyncio", "uvloop"]
+)
+def loop_factory(request: pytest.FixtureRequest) -> LoopFactory:
+    """The event loop of the standard library, and the one Overture is served with."""
+    return request.param
+
+
+def _python(code: str) -> list[str]:
+    return [sys.executable, "-c", code]
+
+
+def _touching(marker: Path, *, after: float) -> str:
+    return (
+        f"import pathlib, time; time.sleep({after}); "
+        f"pathlib.Path({str(marker)!r}).touch(); time.sleep(20)"
     )
-    monkeypatch.setattr(process, "os", SimpleNamespace(name="nt", environ={}))
-    monkeypatch.setattr(process, "WindowsJob", Mock())
-    return proc
 
 
-@pytest.mark.parametrize("capture", [False, True])
-async def test_capture_drains_both_pipes_and_keeps_a_bounded_error_tail(
-    child: Mock, monkeypatch: pytest.MonkeyPatch, capture: bool
+async def test_output_comes_whole_and_errors_as_a_bounded_tail(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(process, "_TAIL_BYTES", 8)
-    child.stdout.feed_data(b"output")
-    child.stdout.feed_eof()
-    child.stderr.feed_data(b"discarded-error\xff")
-    child.stderr.feed_eof()
+    code = """if True:
+        import sys
+        sys.stdout.write("x" * 200_000)
+        sys.stderr.buffer.write(b"y" * 200_000 + b"d-error\\xff")
+        sys.exit(3)
+    """
 
-    result = await process.run_process(
-        ["tool", "--version"], deadline=1, capture=capture
+    result = await run_process(_python(code), deadline=10)
+
+    assert result == ProcessResult(3, b"x" * 200_000, "d-error\ufffd")
+
+
+async def test_each_line_is_delivered_though_deliveries_fail() -> None:
+    lines: list[str] = []
+
+    async def on_line(line: str) -> None:
+        lines.append(line)
+        raise ValueError("progress unavailable")
+
+    result = await run_process(
+        _python("print(' 10% '); print('20%')"), deadline=10, on_line=on_line
     )
 
-    assert result == process.ProcessResult(
-        0, b"output" if capture else b"", "d-error\ufffd"
-    )
-    child.wait.assert_awaited()
-
-
-async def test_the_error_tail_holds_only_what_the_program_wrote_as_errors(
-    child: Mock,
-) -> None:
-    child.stderr.feed_data(b"ERROR: the real cause")
-    child.stderr.feed_eof()
-    child.stdout.feed_data(b"progress " * 4096)
-    child.stdout.feed_eof()
-
-    result = await process.run_process(["tool"], deadline=1, capture=False)
-
-    assert result.error_tail == "ERROR: the real cause"
+    assert (result, lines) == (ProcessResult(0, b"", ""), ["10%", "20%"])
 
 
 @pytest.mark.parametrize(
-    ("data", "capture", "message"),
-    [
-        (b"12345", True, "output exceeds"),
-        (b"12345\n", False, "line exceeds"),
-        (b"12345", False, "line exceeds"),
-    ],
+    ("by_line", "message"), [(False, "output exceeds"), (True, "line exceeds")]
 )
-async def test_output_limits_fail_the_operation_and_reap_the_child(
-    child: Mock,
-    monkeypatch: pytest.MonkeyPatch,
-    data: bytes,
-    capture: bool,
-    message: str,
+async def test_too_much_output_ends_the_program(
+    monkeypatch: pytest.MonkeyPatch, by_line: bool, message: str
 ) -> None:
     monkeypatch.setattr(process, "_MAX_OUTPUT", 4)
     monkeypatch.setattr(process, "_MAX_LINE", 4)
-    child.stdout.feed_data(data)
-    child.stdout.feed_eof()
-    child.stderr.feed_eof()
-    on_line = AsyncMock()
+    code = "import time; print('12345678901', flush=True); time.sleep(20)"
 
-    with pytest.raises(OvertureError, match=message):
-        await process.run_process(
-            ["tool"], deadline=1, capture=capture, on_line=on_line
+    async def on_line(_line: str) -> None:
+        """Take the line."""
+
+    async with asyncio.timeout(10):
+        with pytest.raises(OvertureError, match=message):
+            await run_process(
+                _python(code), deadline=20, on_line=on_line if by_line else None
+            )
+
+
+def test_a_program_over_its_deadline_ends_with_what_it_started(
+    tmp_path: Path, loop_factory: LoopFactory
+) -> None:
+    marker = tmp_path / "survived"
+    child = _touching(marker, after=0.6)
+    parent = (
+        "import subprocess, sys, time; "
+        f"subprocess.Popen([sys.executable, '-c', {child!r}]); time.sleep(20)"
+    )
+
+    async def scenario() -> None:
+        with pytest.raises(TimeoutError):
+            await run_process(_python(parent), deadline=0.25)
+        await asyncio.sleep(0.5)
+
+    with asyncio.Runner(loop_factory=loop_factory) as runner:
+        runner.run(scenario())
+
+    assert not marker.exists()
+
+
+async def test_what_a_finished_program_started_ends_too(tmp_path: Path) -> None:
+    marker = tmp_path / "survived"
+    child = _touching(marker, after=0.2)
+    parent = (
+        f"import subprocess, sys; subprocess.Popen([sys.executable, '-c', {child!r}],"
+        " stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)"
+    )
+
+    result = await run_process(_python(parent), deadline=10)
+    await asyncio.sleep(0.35)
+
+    assert result.returncode == 0
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize("passes", [1, 200])
+def test_cancelling_ends_the_program_while_it_starts_and_while_it_runs(
+    tmp_path: Path, loop_factory: LoopFactory, passes: int
+) -> None:
+    marker = tmp_path / "survived"
+
+    async def scenario() -> None:
+        running = asyncio.create_task(
+            run_process(_python(_touching(marker, after=0.3)), deadline=20)
         )
-
-    child.wait.assert_awaited()
-
-
-async def test_missing_pipe_is_an_error_and_still_reaps_the_child(child: Mock) -> None:
-    child.stdout = None
-    child.stderr.feed_eof()
-    with pytest.raises(OSError, match="pipe unavailable"):
-        await process.run_process(["tool"], deadline=1)
-    child.wait.assert_awaited()
-
-
-async def test_slow_progress_is_coalesced_and_callback_failure_does_not_stop_pipes(
-    child: Mock, caplog: pytest.LogCaptureFixture
-) -> None:
-    delivered: list[str] = []
-    called = asyncio.Event()
-
-    async def on_line(line: str) -> None:
-        delivered.append(line)
-        called.set()
-        raise ValueError("progress unavailable")
-
-    child.stdout.feed_data(b"old\n latest \n")
-    child.stderr.feed_eof()
-    task = asyncio.create_task(
-        process.run_process(["tool"], deadline=2, on_line=on_line)
-    )
-    try:
-        async with asyncio.timeout(2):
-            await called.wait()
-        child.stdout.feed_eof()
-        result = await task
-    finally:
-        task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
-
-    assert delivered == ["latest"]
-    assert result.stdout == b"old\n latest \n"
-    assert "Subprocess progress delivery failed" in caplog.text
-
-
-async def test_deadline_kills_and_reaps_a_running_child(child: Mock) -> None:
-    child.returncode = None
-    with pytest.raises(TimeoutError):
-        await process.run_process(["tool"], deadline=0)
-    child.kill.assert_called_once_with()
-    child.wait.assert_awaited_once()
-
-
-async def test_cancellation_during_spawn_waits_for_ownership_before_cleanup(
-    child: Mock, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    entered = asyncio.Event()
-    release = asyncio.Event()
-
-    async def spawn(*_args: str, **_kwargs: object) -> Mock:
-        entered.set()
-        await release.wait()
-        return child
-
-    monkeypatch.setattr(process.asyncio, "create_subprocess_exec", spawn)
-    task = asyncio.create_task(process.run_process(["tool"], deadline=1))
-    try:
-        async with asyncio.timeout(2):
-            await entered.wait()
-            task.cancel()
+        for _ in range(passes):
             await asyncio.sleep(0)
-            assert not task.done()
-            release.set()
-            with pytest.raises(asyncio.CancelledError):
-                await task
-    finally:
-        release.set()
-        task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
-    child.wait.assert_awaited_once()
+        running.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await running
+        assert asyncio.all_tasks() == {asyncio.current_task()}
+        await asyncio.sleep(0.5)
 
+    with asyncio.Runner(loop_factory=loop_factory) as runner:
+        runner.run(scenario())
 
-async def test_failed_windows_job_acquisition_uses_taskkill(
-    child: Mock, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    child.returncode = None
-    killer = Mock(wait=AsyncMock())
-    spawn = AsyncMock(side_effect=[child, killer])
-    monkeypatch.setattr(process.asyncio, "create_subprocess_exec", spawn)
-    monkeypatch.setattr(
-        process, "WindowsJob", Mock(side_effect=OSError("job unavailable"))
-    )
-
-    with pytest.raises(OSError, match="job unavailable"):
-        await process.run_process(["tool"], deadline=1)
-
-    assert spawn.call_args_list[1].args == ("taskkill", "/PID", "123", "/T", "/F")
-    killer.wait.assert_awaited_once()
-    child.kill.assert_called_once_with()
-    child.wait.assert_awaited_once()
-
-
-@pytest.mark.parametrize("already_exited", [False, True])
-async def test_posix_cleanup_kills_the_process_group(
-    child: Mock, monkeypatch: pytest.MonkeyPatch, already_exited: bool
-) -> None:
-    killpg = Mock(side_effect=ProcessLookupError if already_exited else None)
-    monkeypatch.setattr(
-        process, "os", SimpleNamespace(name="posix", killpg=killpg, environ={})
-    )
-    monkeypatch.setattr(process, "signal", SimpleNamespace(SIGKILL=9))
-    child.stdout.feed_eof()
-    child.stderr.feed_eof()
-
-    await process.run_process(["tool"], deadline=1)
-
-    killpg.assert_called_once_with(123, 9)
-    child.kill.assert_not_called()
-
-
-@pytest.mark.parametrize("operation_fails", [False, True])
-async def test_cleanup_failure_preserves_the_original_error(
-    child: Mock,
-    monkeypatch: pytest.MonkeyPatch,
-    operation_fails: bool,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    tasks_before = asyncio.all_tasks()
-    job = Mock()
-    job.close.side_effect = OSError("cleanup failed")
-    monkeypatch.setattr(process, "WindowsJob", Mock(return_value=job))
-    child.stdout.feed_eof()
-    child.stderr.feed_eof()
-    if operation_fails:
-        child.stdout = None
-    with pytest.raises(
-        OSError, match="pipe unavailable" if operation_fails else "cleanup failed"
-    ):
-        await process.run_process(["tool"], deadline=1)
-    if operation_fails:
-        assert "Subprocess cleanup failed after operation error" in caplog.text
-    assert asyncio.all_tasks() == tasks_before
-
-
-async def test_cancellation_during_cleanup_waits_until_the_child_is_reaped(
-    child: Mock,
-) -> None:
-    waiting = asyncio.Event()
-    release = asyncio.Event()
-    waits = 0
-
-    async def wait() -> int:
-        nonlocal waits
-        waits += 1
-        if waits == 2:
-            waiting.set()
-            await release.wait()
-        return 0
-
-    child.wait.side_effect = wait
-    child.stdout.feed_eof()
-    child.stderr.feed_eof()
-    task = asyncio.create_task(process.run_process(["tool"], deadline=2))
-    try:
-        async with asyncio.timeout(2):
-            await waiting.wait()
-            task.cancel()
-            await asyncio.sleep(0)
-            assert not task.done()
-            release.set()
-            with pytest.raises(asyncio.CancelledError):
-                await task
-    finally:
-        release.set()
-        task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
-    assert waits == 2
+    assert not marker.exists()
 
 
 async def test_a_program_is_given_no_secret_from_the_environment(
-    child: Mock, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(
-        process,
-        "os",
-        SimpleNamespace(
-            name="nt",
-            environ={
-                "PATH": "/usr/bin",
-                "https_proxy": "http://proxy:3128",
-                "LC_ALL": "C.UTF-8",
-                "TMDB_API_KEY": "secret",
-                "MEDIA_SERVER_PLEX_API_KEY": "secret",
-                "APP_PASSWORD_HASH": "secret",
-            },
-        ),
+    given = {"PATH": "/usr/bin", "https_proxy": "http://proxy:3128", "LC_ALL": "C"}
+    secrets = {"TMDB_API_KEY": "secret", "MEDIA_SERVER_PLEX_API_KEY": "secret"}
+    for name, value in (given | secrets).items():
+        monkeypatch.setenv(name, value)
+
+    result = await run_process(
+        _python("import json, os; print(json.dumps(dict(os.environ)))"), deadline=10
     )
-    child.stdout.feed_eof()
-    child.stderr.feed_eof()
 
-    await process.run_process(["yt-dlp"], deadline=5)
-
-    spawn = cast("AsyncMock", process.asyncio.create_subprocess_exec)
-    assert spawn.await_args is not None
-    assert spawn.await_args.kwargs["env"] == {
-        "PATH": "/usr/bin",
-        "https_proxy": "http://proxy:3128",
-        "LC_ALL": "C.UTF-8",
-    }
+    seen = json.loads(result.stdout)
+    assert given.items() <= seen.items()
+    assert not secrets.keys() & seen.keys()
 
 
 def test_an_image_worker_keeps_no_secret(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -305,20 +174,3 @@ def test_an_image_worker_keeps_no_secret(monkeypatch: pytest.MonkeyPatch) -> Non
     image_workers.init_worker()
 
     assert environ == {"PATH": "/usr/bin"}
-
-
-async def test_a_child_that_ended_needs_no_taskkill(
-    child: Mock, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    spawn = AsyncMock(return_value=child)
-    monkeypatch.setattr(process.asyncio, "create_subprocess_exec", spawn)
-    monkeypatch.setattr(
-        process, "WindowsJob", Mock(side_effect=OSError("job unavailable"))
-    )
-
-    with pytest.raises(OSError, match="job unavailable"):
-        await process.run_process(["tool"], deadline=1)
-
-    spawn.assert_awaited_once()
-    child.kill.assert_not_called()
-    child.wait.assert_awaited_once()

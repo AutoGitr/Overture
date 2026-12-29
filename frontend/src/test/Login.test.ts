@@ -13,7 +13,6 @@ describe("Login", () => {
   beforeEach(() => {
     session.config = {
       auth_mode: "password",
-      oidc_enabled: false,
       display_name: "Sign in with SSO",
       auto_login: false,
     };
@@ -24,7 +23,6 @@ describe("Login", () => {
   it("shows only the configured SSO button and preserves the deep link", () => {
     session.config = {
       auth_mode: "oidc",
-      oidc_enabled: true,
       display_name: "Continue with Authentik",
       auto_login: false,
     };
@@ -58,7 +56,6 @@ describe("Login", () => {
   it("renders both the password form and the OIDC button in both mode", () => {
     session.config = {
       auth_mode: "both",
-      oidc_enabled: true,
       display_name: "Sign in with SSO",
       auto_login: false,
     };
@@ -82,7 +79,6 @@ describe("Login", () => {
     vi.stubGlobal("location", { ...window.location, replace });
     session.config = {
       auth_mode: "both",
-      oidc_enabled: true,
       display_name: "Sign in with SSO",
       auto_login: true,
     };
@@ -96,7 +92,6 @@ describe("Login", () => {
   it("renders neither password form nor OIDC button in none mode", () => {
     session.config = {
       auth_mode: "none",
-      oidc_enabled: false,
       display_name: "Sign in with SSO",
       auto_login: false,
     };
@@ -109,7 +104,6 @@ describe("Login", () => {
   it("offers SSO retry and consumes only fixed error messages", () => {
     session.config = {
       auth_mode: "oidc",
-      oidc_enabled: true,
       display_name: "Sign in with SSO",
       auto_login: false,
     };

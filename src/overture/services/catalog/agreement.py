@@ -2,9 +2,9 @@
 
 lazy from collections.abc import Iterable, Sequence
 
-lazy from overture.catalog_contract.contract import catalog_art_url
-lazy from overture.db.ledger import AssetFacts, HoldsAssets, read_asset
-lazy from overture.db.models.catalog import CatalogCollection, CatalogItem
+lazy from overture.catalog_contract.contract import Entry, catalog_art_url
+lazy from overture.db.ledger import HoldsAssets, read_asset
+lazy from overture.db.models.asset import AssetFacts
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.models.season import Season
 lazy from overture.domain import (
@@ -16,8 +16,8 @@ lazy from overture.domain import (
 lazy from overture.schemas.catalog import CatalogSelections
 lazy from overture.services.catalog.entries import (
     COLLECTION_POSTER_FIELD,
-    catalog_collection_entry,
     catalog_collection_poster,
+    season_posters,
 )
 
 #: A local selection beside OvertureDB's, either of them ``None`` when absent.
@@ -38,9 +38,9 @@ def _art(asset: AssetFacts) -> str | None:
         return asset.url
 
 
-def _theme(entry: CatalogItem | CatalogCollection) -> str | None:
+def _theme(entry: Entry) -> str | None:
     """The theme a theme run takes from the catalog: OvertureDB's, else ThemerrDB's."""
-    return entry.youtube_id_overturedb or entry.youtube_id_themerrdb
+    return entry["youtube_id_overturedb"] or entry["youtube_id_themerrdb"]
 
 
 def agreement(*pairs: Pair) -> Agreement:
@@ -51,25 +51,25 @@ def agreement(*pairs: Pair) -> Agreement:
 def item_agreement(
     media_type: MediaType,
     item: HoldsAssets,
-    entry: CatalogItem | None,
+    entry: Entry | None,
     seasons: Iterable[Season],
-    season_posters: dict[int, str],
 ) -> CatalogSelections | None:
     """How each of an item's selections compares with its catalog entry."""
     if entry is None:
         return None
+    held = season_posters(entry)
     return CatalogSelections(
         poster=agreement(
-            (_art(read_asset(item, ServerAsset.POSTER)), entry.poster_url)
+            (_art(read_asset(item, ServerAsset.POSTER)), entry.get("poster_url"))
         ),
         background=agreement(
-            (_art(read_asset(item, ServerAsset.BACKGROUND)), entry.background_url)
+            (_art(read_asset(item, ServerAsset.BACKGROUND)), entry["background_url"])
         ),
         season_posters=agreement(
             *(
                 (
                     _art(read_asset(season, ServerAsset.SEASON_POSTER)),
-                    season_posters.get(season.season_num),
+                    held.get(season.season_num),
                 )
                 for season in seasons
             )
@@ -84,7 +84,7 @@ def item_agreement(
 
 def collection_agreement(
     row: MediaCollection,
-    entry: CatalogCollection | None,
+    entry: Entry | None,
     posters: Sequence[CollectionPosterStyle],
 ) -> CatalogSelections | None:
     """How each of a collection's selections compares with its catalog entry.
@@ -97,16 +97,14 @@ def collection_agreement(
         return None
     poster = read_asset(row, ServerAsset.POSTER)
     if poster.poster_style:
-        held = catalog_collection_entry(entry).get(
-            COLLECTION_POSTER_FIELD[poster.poster_style]
-        )
+        held = entry.get(COLLECTION_POSTER_FIELD[poster.poster_style])
     else:
         taken = catalog_collection_poster(entry, posters)
         held = taken.url if taken else None
     return CatalogSelections(
         poster=agreement((_art(poster), held)),
         background=agreement(
-            (_art(read_asset(row, ServerAsset.BACKGROUND)), entry.background_url)
+            (_art(read_asset(row, ServerAsset.BACKGROUND)), entry["background_url"])
         ),
         theme=agreement((read_asset(row, ServerAsset.THEME).youtube_id, _theme(entry))),
     )

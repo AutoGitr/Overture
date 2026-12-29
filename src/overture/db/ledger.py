@@ -1,41 +1,32 @@
 """The only writer of assets: what Overture chose, holds and placed where.
 
 Every change to an :class:`~overture.db.models.asset.Asset` or its deliveries
-is one of the named transitions here, and each one ends by settling the
-asset's stored status from its rows. No other module assigns their columns
-(``tests/test_architecture/test_asset_ownership.py`` holds that), so a
-status can never disagree with what the rows say, and items, seasons,
-collections and themes all follow the same rule:
-
-* **complete**: the asset is not needed, or it has a selection and every
-  required delivery holds its content (no required delivery: the selection
-  alone completes it).
-* **partial**: something is recorded: a selection, content, or anything
-  seen at a destination, Overture's or not.
-* **missing**: nothing is.
+is one of the named transitions here, which items, seasons, collections and
+themes share.
 
 The functions work on rows loaded in a session the caller owns, and write
 nothing until it flushes.
 """
 
-lazy from collections.abc import Collection, Iterable, Sequence
+lazy from collections.abc import Iterable, Sequence
 lazy from dataclasses import dataclass
-lazy from datetime import datetime
 lazy from enum import StrEnum
 lazy from functools import cache
 lazy from typing import Protocol
 
-lazy from sqlalchemy.orm import Session as OrmSession
-lazy from sqlmodel import inspect
-
-lazy from overture.db.models.asset import Asset, AssetDelivery
+lazy from overture.db.models.asset import (
+    Asset,
+    AssetDelivery,
+    AssetFacts,
+    DeliveryFacts,
+    holds_content,
+)
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
 lazy from overture.domain import (
     ArtGeneration,
     ArtSource,
-    ArtStyle,
     AssetStatus,
     CollectionPosterStyle,
     DeliveryChannel,
@@ -47,129 +38,6 @@ lazy from overture.domain import (
 lazy from overture.utils.art_urls import PublicArtUrl, selected_art_source
 
 type Owner = MediaItem | Season | MediaCollection
-
-
-class DeliveryFacts(Protocol):
-    """What reading a delivery needs: an :class:`AssetDelivery`, or its columns."""
-
-    @property
-    def server_id(self) -> int | None:
-        """The server the content goes to; ``None`` for the title's own folder."""
-        ...
-
-    @property
-    def server_item_id(self) -> str | None:
-        """The server's copy the content goes to; ``None`` for the folder."""
-        ...
-
-    @property
-    def channel(self) -> DeliveryChannel:
-        """How the content reaches the destination."""
-        ...
-
-    @property
-    def observed_hash(self) -> str | None:
-        """The hash of the content last confirmed at the destination."""
-        ...
-
-    @property
-    def file_mtime_ns(self) -> int | None:
-        """The file's modification time when it was last hashed, in nanoseconds."""
-        ...
-
-    @property
-    def file_size(self) -> int | None:
-        """The file's size when it was last hashed, in bytes."""
-        ...
-
-    @property
-    def fingerprint(self) -> str | None:
-        """The file's perceptual fingerprint."""
-        ...
-
-    @property
-    def width(self) -> int | None:
-        """The delivered image's width in pixels."""
-        ...
-
-    @property
-    def height(self) -> int | None:
-        """The delivered image's height in pixels."""
-        ...
-
-    @property
-    def duration(self) -> int | None:
-        """Seconds of the delivered theme's audio."""
-        ...
-
-
-class AssetFacts[D: DeliveryFacts = DeliveryFacts](Protocol):
-    """What reading an asset needs: an :class:`Asset`, or its columns."""
-
-    @property
-    def kind(self) -> ServerAsset:
-        """Which of its owner's poster, background or theme the asset is."""
-        ...
-
-    @property
-    def status(self) -> AssetStatus:
-        """How far the asset is from complete."""
-        ...
-
-    @property
-    def url(self) -> PublicArtUrl | None:
-        """The link the selection was taken from."""
-        ...
-
-    @property
-    def upload_hash(self) -> str | None:
-        """The hash of the upload the selection is."""
-        ...
-
-    @property
-    def generated_style(self) -> ArtStyle | None:
-        """The style Overture generated the selected upload in."""
-        ...
-
-    @property
-    def width(self) -> int | None:
-        """The selection's width in pixels."""
-        ...
-
-    @property
-    def height(self) -> int | None:
-        """The selection's height in pixels."""
-        ...
-
-    @property
-    def duration(self) -> int | None:
-        """Seconds of the selected theme's audio."""
-        ...
-
-    @property
-    def youtube_id(self) -> str | None:
-        """The selected theme's YouTube video."""
-        ...
-
-    @property
-    def youtube_id_source(self) -> ThemeIdSource | None:
-        """How the selected video was established."""
-        ...
-
-    @property
-    def youtube_title(self) -> str | None:
-        """The selected video's title on YouTube."""
-        ...
-
-    @property
-    def youtube_duration(self) -> int | None:
-        """Seconds of the selected video, as YouTube gives its length."""
-        ...
-
-    @property
-    def deliveries(self) -> Sequence[D]:
-        """Where the asset's content has to be."""
-        ...
 
 
 class HoldsAssets[A: AssetFacts = AssetFacts](Protocol):
@@ -227,8 +95,6 @@ class Destination:
     server_id: int | None = None
     server_item_id: str | None = None
     channel: DeliveryChannel = DeliveryChannel.FILE
-    #: Whether the asset is complete only once the content is here.
-    required: bool = True
 
     @property
     def key(self) -> tuple[int | None, str | None]:
@@ -323,9 +189,7 @@ def content(asset: Asset) -> ContentFacts | None:
     )
 
 
-def delivery[D: DeliveryFacts](
-    asset: AssetFacts[D], destination: Destination = LOCAL
-) -> D | None:
+def delivery(asset: Asset, destination: Destination = LOCAL) -> AssetDelivery | None:
     """Return the asset's delivery to *destination*, or ``None``."""
     for row in asset.deliveries:
         if _key(row) == destination.key:
@@ -333,7 +197,7 @@ def delivery[D: DeliveryFacts](
     return None
 
 
-def _key(row: DeliveryFacts) -> tuple[int | None, str | None]:
+def _key(row: AssetDelivery) -> tuple[int | None, str | None]:
     return row.server_id, row.server_item_id
 
 
@@ -354,7 +218,9 @@ def file_facts(row: DeliveryFacts | None) -> FileFacts | None:
 
 def local_file(asset: AssetFacts) -> FileFacts | None:
     """Return the facts of the file in the item's own folder, or ``None``."""
-    return file_facts(delivery(asset))
+    return file_facts(
+        next((row for row in asset.deliveries if row.server_id is None), None)
+    )
 
 
 def dimensions(asset: AssetFacts) -> tuple[int | None, int | None]:
@@ -366,44 +232,9 @@ def dimensions(asset: AssetFacts) -> tuple[int | None, int | None]:
     return (file.width, file.height) if file else (asset.width, asset.height)
 
 
-def shows_something(row: AssetDelivery) -> bool:
-    """Whether something was seen at a delivery, Overture's content or not."""
-    return row.observed_hash is not None or row.observed_ref is not None
-
-
-def holds_content(row: AssetDelivery, asset: Asset) -> bool:
-    """Whether a delivery holds the asset's content."""
-    return asset.content_hash is not None and row.observed_hash == asset.content_hash
-
-
-def _missing(asset: Asset, deliveries: Iterable[AssetDelivery]) -> list[AssetDelivery]:
-    return [row for row in deliveries if row.required and not holds_content(row, asset)]
-
-
 def missing_deliveries(asset: Asset) -> list[AssetDelivery]:
-    """Return the required deliveries that do not hold the asset's content."""
-    return _missing(asset, asset.deliveries)
-
-
-def settled_status(
-    asset: Asset, deliveries: Collection[AssetDelivery] | None = None
-) -> AssetStatus:
-    """Return the status the asset's rows give it, by the module's one rule.
-
-    *deliveries* are the ones to judge it by, when they are not yet its own.
-    """
-    held = asset.deliveries if deliveries is None else deliveries
-    if not asset.needed:
-        return AssetStatus.COMPLETE
-    selected = selection(asset) is not None
-    if selected and not _missing(asset, held):
-        return AssetStatus.COMPLETE
-    started = (
-        selected
-        or asset.content_hash is not None
-        or any(shows_something(row) for row in held)
-    )
-    return AssetStatus.PARTIAL if started else AssetStatus.MISSING
+    """Return the deliveries that do not hold the asset's content."""
+    return [row for row in asset.deliveries if not holds_content(row, asset)]
 
 
 # --- Writing -----------------------------------------------------------------
@@ -422,12 +253,6 @@ def _owned(owner: Owner, kind: ServerAsset) -> Asset:
         created = Asset(media_item_id=owner.id, kind=kind)
     owner.assets.append(created)
     return created
-
-
-def _settle(asset: Asset) -> Asset:
-    """Store the status the asset's rows give it."""
-    asset.status = settled_status(asset)
-    return asset
 
 
 def place(
@@ -455,8 +280,7 @@ def place(
             if row.channel != destination.channel:
                 _forget(row)
             row.channel = destination.channel
-            row.required = destination.required
-    return _settle(asset)
+    return asset
 
 
 def _forget(row: AssetDelivery) -> None:
@@ -469,7 +293,6 @@ def _forget(row: AssetDelivery) -> None:
     row.width = None
     row.height = None
     row.duration = None
-    row.checked_at = None
 
 
 def place_local(
@@ -490,7 +313,6 @@ def place_local(
             # Cleared in place: a replacement row would be inserted before
             # the old one is deleted, against the one-local-row index.
             _forget(row)
-            _settle(asset)
 
 
 def set_needed(owner: Owner, kind: ServerAsset, *, needed: bool) -> Asset:
@@ -502,7 +324,7 @@ def set_needed(owner: Owner, kind: ServerAsset, *, needed: bool) -> Asset:
         return read_asset(owner, kind)
     asset = _owned(owner, kind)
     asset.needed = needed
-    return _settle(asset)
+    return asset
 
 
 def select_art(
@@ -525,7 +347,7 @@ def select_art(
     asset.poster_style = poster_style
     asset.generated_style = None
     asset.generated_title_only = False
-    return _settle(asset)
+    return asset
 
 
 def select_upload(
@@ -547,11 +369,11 @@ def select_upload(
     asset.poster_style = None
     asset.generated_style = generated.style if generated else None
     asset.generated_title_only = generated.title_only if generated else False
-    return _settle(asset)
+    return asset
 
 
 def select_theme(
-    owner: MediaItem | MediaCollection,
+    owner: Owner,
     youtube_id: str,
     *,
     source: ThemeIdSource,
@@ -572,7 +394,7 @@ def select_theme(
     asset.youtube_title = title
     asset.youtube_duration = duration
     asset.provenance_cleared = False
-    return _settle(asset)
+    return asset
 
 
 def clear_selection(owner: Owner, kind: ServerAsset) -> None:
@@ -597,7 +419,6 @@ def clear_selection(owner: Owner, kind: ServerAsset) -> None:
     asset.generated_title_only = False
     asset.provenance_cleared = kind is ServerAsset.THEME
     _forget_content(asset)
-    _settle(asset)
 
 
 def _forget_content(asset: Asset) -> None:
@@ -616,7 +437,7 @@ def record_content(owner: Owner, kind: ServerAsset, facts: ContentFacts) -> Asse
     asset.width = facts.width
     asset.height = facts.height
     asset.duration = facts.duration
-    return _settle(asset)
+    return asset
 
 
 def record_file(
@@ -625,7 +446,6 @@ def record_file(
     facts: FileFacts | None,
     *,
     destination: Destination = LOCAL,
-    at: datetime | None = None,
 ) -> Asset | None:
     """Record what an inspection found at a file destination: *facts*, or none.
 
@@ -651,21 +471,17 @@ def record_file(
         row.width = facts.width
         row.height = facts.height
         row.duration = facts.duration
-    row.checked_at = at
-    return _settle(asset)
+    return asset
 
 
 def record_written(
     owner: Owner,
     kind: ServerAsset,
     facts: FileFacts,
-    *,
-    destination: Destination = LOCAL,
-    at: datetime | None = None,
 ) -> Asset:
     """Record a file Overture wrote for the selection: its content, delivered."""
     record_content(owner, kind, facts.content())
-    record_file(owner, kind, facts, destination=destination, at=at)
+    record_file(owner, kind, facts)
     return read_asset(owner, kind)
 
 
@@ -675,7 +491,6 @@ def confirm_delivery(
     destination: Destination,
     *,
     ref: str | None,
-    at: datetime | None = None,
 ) -> Asset:
     """Record that *destination* received the asset's content, named *ref* there.
 
@@ -688,8 +503,7 @@ def confirm_delivery(
     row = delivery(asset, destination) or _add(asset, destination)
     row.observed_hash = asset.content_hash
     row.observed_ref = ref
-    row.checked_at = at
-    return _settle(asset)
+    return asset
 
 
 def observe(
@@ -699,7 +513,6 @@ def observe(
     evidence: Evidence,
     *,
     ref: str | None,
-    at: datetime | None = None,
 ) -> Asset | None:
     """Record what a check of a server copy found: *evidence*, and *ref*.
 
@@ -719,8 +532,7 @@ def observe(
     else:
         row.observed_hash = None
     row.observed_ref = ref
-    row.checked_at = at
-    return _settle(asset)
+    return asset
 
 
 def _add(asset: Asset, destination: Destination) -> AssetDelivery:
@@ -729,7 +541,6 @@ def _add(asset: Asset, destination: Destination) -> AssetDelivery:
         server_id=destination.server_id,
         server_item_id=destination.server_item_id,
         channel=destination.channel,
-        required=destination.required,
     )
     asset.deliveries.append(row)
     return row
@@ -776,50 +587,3 @@ def item_art_status(
         read_asset(season, ServerAsset.SEASON_POSTER).status for season in seasons
     )
     return ItemArtStatus(combined_status([*parts, season_posters]), season_posters)
-
-
-class LedgerRefusalError(RuntimeError):
-    """A flush that would store an asset's status other than its rows give."""
-
-
-def _asset_of(session: OrmSession, row: AssetDelivery) -> Asset | None:
-    """The asset *row* delivers, though it was written by its asset's ID alone."""
-    if "asset" not in inspect(row).unloaded:
-        return row.asset
-    with session.no_autoflush:
-        return session.get(Asset, row.asset_id)
-
-
-def verify_flush(session: OrmSession, *_: object) -> None:
-    """Refuse a flush that leaves an asset with a status its rows do not give.
-
-    Every transition settles the status, so a mismatch means a write that
-    bypassed this module; it fails where it happens instead of drifting. Each
-    asset a new, changed or deleted asset or delivery touches is judged by the
-    deliveries it holds once the flush is done, however they were written.
-
-    Raises:
-        LedgerRefusalError: When an asset's stored status disagrees with its rows.
-    """
-    touched: dict[int, Asset] = {}
-    added: dict[int, list[AssetDelivery]] = {}
-    for row in (*session.new, *session.dirty, *session.deleted):
-        if isinstance(row, Asset):
-            touched[id(row)] = row
-        elif isinstance(row, AssetDelivery) and (asset := _asset_of(session, row)):
-            touched[id(asset)] = asset
-            # Rows compare by their fields, so a row is found by its identity.
-            if row in session.new and all(held is not row for held in asset.deliveries):
-                added.setdefault(id(asset), []).append(row)
-    for key, asset in touched.items():
-        if asset in session.deleted:
-            continue
-        held = [
-            *(row for row in asset.deliveries if row not in session.deleted),
-            *added.get(key, ()),
-        ]
-        if asset.status != (expected := settled_status(asset, held)):
-            raise LedgerRefusalError(
-                f"Asset {asset.id} ({asset.kind}) stores {asset.status} where its "
-                f"rows give {expected}: it was written outside the ledger"
-            )

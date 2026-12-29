@@ -5,6 +5,8 @@ lazy from collections.abc import Collection, Mapping, Sequence
 lazy from dataclasses import dataclass
 lazy from datetime import datetime
 
+lazy from sqlmodel.ext.asyncio.session import AsyncSession
+
 lazy from overture.db.ledger import (
     Destination,
     Evidence,
@@ -20,7 +22,7 @@ lazy from overture.db.models.settings import get_app_settings
 lazy from overture.db.session import Database
 lazy from overture.db.stored import stored_id
 lazy from overture.domain import (
-    AssetScope,
+    ArtType,
     CollectionKind,
     CollectionOrder,
     DeliveryChannel,
@@ -29,13 +31,9 @@ lazy from overture.domain import (
     ServerAsset,
 )
 lazy from overture.jobs.runner import ManagedJob
-lazy from overture.jobs.tally import JobTally
 lazy from overture.media_servers.adapters import ServerCollection
 lazy from overture.media_servers.collections import (
-    FolderThemes,
-    ServerCollections,
     UploadThemes,
-    theme_support,
 )
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.media_servers.registry import Provider, ProviderRegistry, log_server
@@ -47,7 +45,10 @@ lazy from overture.services.collection_policy.copies import (
     lead_part,
 )
 lazy from overture.services.collection_policy.destinations import place_collection
-lazy from overture.services.collection_policy.locks import COLLECTIONS_LOCK
+lazy from overture.services.collection_policy.locks import (
+    COLLECTIONS_LOCK,
+    collection_lock,
+)
 lazy from overture.services.downloads.queue import DownloadQueue
 lazy from overture.services.needs import apply_needs
 lazy from overture.services.servers.copies import ServerCopies
@@ -88,17 +89,6 @@ class _Observation:
     ref: str | None
     #: The theme file found in a server's collection folder, or ``None``.
     file: FileFacts | None = None
-
-
-@dataclass(slots=True, frozen=True)
-class _Placed:
-    """A library a server collection holds members of."""
-
-    library_id: str
-    media_type: MediaType
-    server_id: int
-    server_item_id: str
-    server_path: str | None
 
 
 def by_row(
@@ -142,48 +132,42 @@ def _placement(
     copies: Sequence[ListedCopy],
     items: Mapping[tuple[int, str], ServerItemFacts],
     previous: MediaCollection | None,
-) -> list[_Placed]:
+) -> list[CollectionLibrary]:
     """The libraries these server collections hold members of.
 
     Plex names a collection's library; Jellyfin and Emby keep collections
     outside theirs, so its members say, and an emptied one stays where it was.
     """
-    placed: dict[str, _Placed] = {}
+    placed: dict[str, CollectionLibrary] = {}
+
+    def place(library_id: str, media_type: MediaType, listed: ListedCopy) -> None:
+        placed.setdefault(
+            library_id,
+            CollectionLibrary(
+                library_id=library_id,
+                media_type=media_type,
+                server_id=listed.server_id,
+                server_item_id=listed.collection.id,
+                server_path=listed.collection.path,
+            ),
+        )
+
     for listed in copies:
         copy = listed.collection
         if copy.library_id is not None and copy.media_type is not None:
-            placed[copy.library_id] = _Placed(
-                copy.library_id, copy.media_type, listed.server_id, copy.id, copy.path
-            )
+            place(copy.library_id, copy.media_type, listed)
             continue
         for identity in copy.member_ids:
             if (item := items.get((listed.server_id, identity))) is not None:
-                placed.setdefault(
-                    item.library_id,
-                    _Placed(
-                        item.library_id,
-                        item.media_type,
-                        listed.server_id,
-                        copy.id,
-                        copy.path,
-                    ),
-                )
+                place(item.library_id, item.media_type, listed)
     if placed or previous is None:
         return list(placed.values())
-    return [
-        _Placed(
-            part.library_id,
-            part.media_type,
-            part.server_id,
-            part.server_item_id,
-            part.server_path,
-        )
-        for part in previous.libraries
-        if part.server_item_id is not None
-    ]
+    return [part for part in previous.libraries if part.server_item_id is not None]
 
 
-def _store_placement(row: MediaCollection, placement: Sequence[_Placed]) -> None:
+def _store_placement(
+    row: MediaCollection, placement: Sequence[CollectionLibrary]
+) -> None:
     """Make these the libraries of a collection Overture does not manage."""
     parts = {part.library_id: part for part in row.libraries}
     row.libraries = [
@@ -200,7 +184,7 @@ def _store_placement(row: MediaCollection, placement: Sequence[_Placed]) -> None
         part.server_path = placed.server_path
 
 
-def _store_paths(row: MediaCollection, placement: Sequence[_Placed]) -> None:
+def _store_paths(row: MediaCollection, placement: Sequence[CollectionLibrary]) -> None:
     """Note where each server keeps the copies of a collection Overture manages."""
     paths = {
         (placed.server_id, placed.server_item_id): placed.server_path
@@ -223,7 +207,6 @@ class _Known:
     #: Every stored title of the synced servers, by server and server item ID.
     items: dict[tuple[int, str], ServerItemFacts]
     rows: list[MediaCollection]
-    managed_ids: set[int]
     #: Titles of managed collections still without a copy on a server, which
     #: take over that server's collection of their title when they sync.
     awaited: set[tuple[int, str]]
@@ -251,7 +234,7 @@ class CollectionSync:
 
     async def run(
         self,
-        job: ManagedJob[JobTally],
+        job: ManagedJob,
         providers: Sequence[Provider],
         *,
         library_ids: list[str] | None,
@@ -261,15 +244,10 @@ class CollectionSync:
         Only those servers' copies are read; another server's copies stay as
         the last sync of it left them.
         """
-        keeping = [
-            (provider, collections)
-            for provider in providers
-            if (collections := provider.collections) is not None
-        ]
-        if job.stop_requested() or not keeping:
+        if not providers:
             return
         async with self._asset_locks.acquire(COLLECTIONS_LOCK):
-            listed, providers = await _list_copies(job, keeping)
+            listed, providers = await _list_copies(job, providers)
             if not providers:
                 return
             by_server = {provider.server_id: provider for provider in providers}
@@ -277,8 +255,6 @@ class CollectionSync:
             identified = 0
             server_order = self._provider_registry.server_ids()
             for previous, copies in by_row(listed, known.rows, server_order):
-                if job.stop_requested():
-                    return
                 row = await self._sync_copies(
                     job,
                     previous,
@@ -291,12 +267,9 @@ class CollectionSync:
                 if row is None:
                     continue
                 identified += row.tmdb_collection_id is not None
-                await self._publisher.broadcast(
-                    "collection.updated", {"collection_id": row.id, "titles": True}
-                )
             seen = {copy.key for copy in listed}
             await self._reconcile_missing(job, by_server, seen, library_ids)
-            await self._publisher.broadcast("collections.changed")
+            self._publisher.publish("collections.changed")
         await job.report(
             JobOutcome.CHECKED,
             "Collections",
@@ -323,9 +296,6 @@ class CollectionSync:
             import_unmanaged=import_unmanaged,
             items=items,
             rows=rows,
-            managed_ids={
-                row.id for row in rows if row.rule is not None and row.id is not None
-            },
             awaited={
                 (part.server_id, row.title.casefold())
                 for row in rows
@@ -337,7 +307,7 @@ class CollectionSync:
 
     async def _sync_copies(
         self,
-        job: ManagedJob[JobTally],
+        job: ManagedJob,
         previous: MediaCollection | None,
         copies: list[ListedCopy],
         *,
@@ -382,7 +352,7 @@ class CollectionSync:
         ):
             return None
         async with self._asset_locks.acquire(
-            f"collection:{previous.id}"
+            collection_lock(previous.id)
             if previous
             else f"new-collection:{lead.server_id}:{lead.collection.id}"
         ):
@@ -403,7 +373,6 @@ class CollectionSync:
                     members=members,
                     unknown=len(unknown),
                     leads=leads,
-                    managed=previous is not None and previous.id in known.managed_ids,
                     synced=by_server.keys(),
                     now=utc_now(),
                 )
@@ -420,9 +389,14 @@ class CollectionSync:
             )
         return row
 
+    def _cancel_downloads(self, session: AsyncSession, collection_id: int) -> None:
+        self._downloads.cancel(
+            session, lambda target: target.collection_id == collection_id
+        )
+
     async def _reconcile_missing(
         self,
-        job: ManagedJob[JobTally],
+        job: ManagedJob,
         by_server: Mapping[int, Provider],
         seen: set[CopyKey],
         library_ids: list[str] | None,
@@ -430,7 +404,7 @@ class CollectionSync:
         """Forget managed copies missing from synced servers and drop unmanaged rows."""
         async with self._database.read_session() as session:
             rows = {
-                row.id: (row.title, missing)
+                row.id: (row, missing)
                 for row in await CollectionRepository(session).list_all()
                 if row.id is not None
                 and (
@@ -441,22 +415,15 @@ class CollectionSync:
                         and (key := (part.server_id, part.copy_id)) not in seen
                     }
                 )
-                and (
-                    not library_ids
-                    or (
-                        row.last_synced_at is not None
-                        and set(row.library_ids) & set(library_ids)
-                    )
-                )
+                and (not library_ids or set(row.library_ids) & set(library_ids))
             }
-            managed = await CollectionRepository(session).managed_ids(list(rows))
-        for collection_id, (title, missing) in rows.items():
+        for collection_id, (row, missing) in rows.items():
             async with (
-                self._asset_locks.acquire(f"collection:{collection_id}"),
+                self._asset_locks.acquire(collection_lock(collection_id)),
                 self._database.write_session() as session,
             ):
                 repo = CollectionRepository(session)
-                if collection_id in managed:
+                if row.rule is not None:
                     # Overture keeps what it manages; the next rule sync
                     # puts the collection back on the server.
                     saved = await repo.clear_server_copies(
@@ -465,20 +432,17 @@ class CollectionSync:
                     place_collection(saved, self._provider_registry)
                     session.add(saved)
                 else:
-                    await self._downloads.cancel_assets(
-                        session, AssetScope(collection_id=collection_id)
-                    )
+                    self._cancel_downloads(session, collection_id)
                     await repo.delete_ids([collection_id])
-            await self._downloads.committed(session)
             reason = (
                 "gone from the server; Overture keeps it and its sync makes it again"
-                if collection_id in managed
+                if row.rule is not None
                 else "gone from the server, so Overture forgets it"
             )
             for server_id in sorted({server_id for server_id, _ in missing}):
                 await job.report(
                     JobOutcome.REMOVED,
-                    title,
+                    row.title,
                     reason,
                     finished=False,
                     server=log_server(by_server[server_id]),
@@ -492,54 +456,54 @@ class CollectionSync:
         upload = Destination(listed.server_id, copy.id, DeliveryChannel.UPLOAD)
         observations = [
             _Observation(
-                kind,
+                art_type.server_asset,
                 upload,
-                await self._checks.image_evidence(current, kind, upload, provider, url),
+                await self._checks.image_evidence(
+                    current, art_type, upload, provider, url
+                ),
                 ref=url,
             )
-            for kind, url in (
-                (ServerAsset.POSTER, copy.thumb_url),
-                (ServerAsset.BACKGROUND, copy.art_url),
+            for art_type, url in (
+                (ArtType.POSTER, copy.thumb_url),
+                (ArtType.BACKGROUND, copy.art_url),
             )
         ]
-        match theme_support(provider.collections):
-            case UploadThemes():
+        themes = provider.collections.themes
+        if isinstance(themes, UploadThemes):
+            observations.append(
+                _Observation(
+                    ServerAsset.THEME,
+                    upload,
+                    await self._checks.theme_evidence(
+                        current, upload, provider, copy.theme_id
+                    ),
+                    ref=copy.theme_id,
+                )
+            )
+        elif themes is DeliveryChannel.FILE:
+            folder = Destination(listed.server_id, copy.id, DeliveryChannel.FILE)
+            known = (
+                file_facts(delivery(read_asset(current, ServerAsset.THEME), folder))
+                if current is not None
+                else None
+            )
+            try:
+                found = await owned_thread(
+                    collection_folder, provider.server, copy.path
+                )
+                facts = await owned_thread(inspect_theme_file, found, known)
+            except ConflictError, OSError:
+                logger.debug("Collection theme folder unavailable: %s", copy.title)
+            else:
                 observations.append(
                     _Observation(
                         ServerAsset.THEME,
-                        upload,
-                        await self._checks.theme_evidence(
-                            current, upload, provider, copy.theme_id
-                        ),
-                        ref=copy.theme_id,
+                        folder,
+                        Evidence.SAME,
+                        ref=None,
+                        file=facts,
                     )
                 )
-            case FolderThemes():
-                folder = Destination(listed.server_id, copy.id, DeliveryChannel.FILE)
-                known = (
-                    file_facts(delivery(read_asset(current, ServerAsset.THEME), folder))
-                    if current is not None
-                    else None
-                )
-                try:
-                    found = await owned_thread(
-                        collection_folder, provider.server, copy.path
-                    )
-                    facts = await owned_thread(inspect_theme_file, found, known)
-                except ConflictError, OSError:
-                    logger.debug("Collection theme folder unavailable: %s", copy.title)
-                else:
-                    observations.append(
-                        _Observation(
-                            ServerAsset.THEME,
-                            folder,
-                            Evidence.SAME,
-                            ref=None,
-                            file=facts,
-                        )
-                    )
-            case _:
-                pass
         return observations
 
     def _record(
@@ -547,11 +511,13 @@ class CollectionSync:
     ) -> None:
         """Place the collection's assets on its copies and record what each shows."""
         place_collection(row, self._provider_registry)
-        now = utc_now()
         for seen in observations:
             if seen.destination.channel is DeliveryChannel.FILE:
                 record_file(
-                    row, seen.kind, seen.file, destination=seen.destination, at=now
+                    row,
+                    seen.kind,
+                    seen.file,
+                    destination=seen.destination,
                 )
             else:
                 observe(
@@ -560,7 +526,6 @@ class CollectionSync:
                     seen.destination,
                     seen.evidence,
                     ref=seen.ref,
-                    at=now,
                 )
 
     @staticmethod
@@ -568,11 +533,10 @@ class CollectionSync:
         repository: CollectionRepository,
         listed: Sequence[ListedCopy],
         *,
-        placement: Sequence[_Placed],
+        placement: Sequence[CollectionLibrary],
         members: list[ServerItemFacts],
         unknown: int,
         leads: bool,
-        managed: bool,
         synced: Collection[int],
         now: datetime,
     ) -> MediaCollection:
@@ -600,20 +564,15 @@ class CollectionSync:
             {
                 "server_added_at": collection.added_at,
                 "provider_tmdb_id": collection.tmdb_id,
-                "last_synced_at": now,
                 "updated_at": now,
             }
         )
-        # What a managed collection spans is Overture's choice; otherwise it is
-        # wherever the server's members are.
-        if managed:
+        # What a managed collection spans and shows is Overture's choice, which its
+        # next sync sends; otherwise it is wherever the server's members are.
+        if row.rule is not None:
             _store_paths(row, placement)
         else:
             _store_placement(row, placement)
-        # Overture owns what it manages, and its next sync sends those choices;
-        # choices and members saved in Overture and not yet synced win over the
-        # server's too.
-        if not (managed or row.unsynced):
             _store_choices(row, collection)
         repository.session.add(row)
         await repository.session.flush()
@@ -629,7 +588,7 @@ class CollectionSync:
 
 
 async def _list_copies(
-    job: ManagedJob[JobTally], keeping: Sequence[tuple[Provider, ServerCollections]]
+    job: ManagedJob, providers: Sequence[Provider]
 ) -> tuple[list[ListedCopy], list[Provider]]:
     """Read every server's collections, reporting each server's count.
 
@@ -639,7 +598,7 @@ async def _list_copies(
     """
     listed: list[ListedCopy] = []
     answered: list[Provider] = []
-    for provider, collections in keeping:
+    for provider in providers:
         await job.report(
             JobOutcome.STARTED,
             "Collections",
@@ -648,7 +607,7 @@ async def _list_copies(
             finished=False,
         )
         try:
-            found = await collections.list_all()
+            found = await provider.collections.list_all()
         except MediaServerError as exc:
             await job.report(
                 JobOutcome.ERROR,

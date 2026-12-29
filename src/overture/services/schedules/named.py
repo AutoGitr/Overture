@@ -1,434 +1,200 @@
-"""Named cron schedules of one kind: persistence, cron registration, and runs.
-
-Assets and sync both let users save any number of named schedules. Each kind
-owns one :class:`NamedSchedules`, which stores the rows, registers their cron
-jobs, and runs due schedules one at a time on its own queue. What a run does
-is the kind's business, supplied as a callback.
+"""The named schedules people save for Assets runs and syncs.
 
 Every change a client would show - a saved edit, a run queued, waiting,
 running or finished - is announced as ``schedules.changed`` so open schedule
 lists reload instead of going stale.
 """
 
-lazy import asyncio
-lazy import contextlib
-lazy import logging
-lazy from collections.abc import Awaitable, Callable, Iterable, Mapping
-lazy from dataclasses import dataclass
-lazy from datetime import datetime
-lazy from functools import partial
-lazy from typing import Any
+lazy from collections.abc import Mapping
+lazy from types import SimpleNamespace
 
-lazy from pydantic import BaseModel
+lazy from pydantic import TypeAdapter
+lazy from sqlmodel import col, func, select
+lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from overture.config import Settings
 lazy from overture.db.models.saved_schedule import SavedSchedule
 lazy from overture.db.session import Database
 lazy from overture.db.stored import stored_id
-lazy from overture.domain import JobOutcome, ScheduleKind
-lazy from overture.jobs.gate import WaitReporter
-lazy from overture.jobs.runner import JobBody, scheduled
-lazy from overture.jobs.slot import JobSnapshot
+lazy from overture.domain import ScheduleKind
+lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.repositories.saved_schedules import SavedScheduleRepository
 lazy from overture.schemas.common import Status, StatusResponse
-lazy from overture.schemas.schedules import (
-    ScheduleRunStatus,
-    ScheduleRunSummary,
-    ScheduleWrite,
-)
+lazy from overture.schemas.schedules import ScheduleRead, ScheduleWrite
+lazy from overture.services.schedules.runs import ScheduleRunner, ScheduleRuns
 lazy from overture.services.schedules.scheduler import SchedulerService
 lazy from overture.utils.errors import ConflictError, NotFoundError
 lazy from overture.utils.time import utc_now
 lazy from overture.ws.events import EventPublisher
 
-logger = logging.getLogger(__name__)
+_READ: TypeAdapter[ScheduleRead] = TypeAdapter(ScheduleRead)
 
 
-@dataclass(slots=True, frozen=True)
-class NamedSchedule[ConfigT: BaseModel]:
-    """One saved schedule, detached from its database session."""
-
-    id: int
-    kind: ScheduleKind
-    name: str
-    enabled: bool
-    cron_expression: str
-    next_run: datetime | None
-    config: ConfigT
-    state: dict[str, Any]
-    created_at: datetime
-    updated_at: datetime
-    last_run_at: datetime | None
-    last_run: ScheduleRunSummary | None
-    run_status: ScheduleRunStatus
-    waiting_for: str | None
-
-
-@dataclass(slots=True, frozen=True)
-class ScheduleRunResult:
-    """What one run of a schedule leaves behind."""
-
-    summary: ScheduleRunSummary
-    #: The schedule's new state, or ``None`` to keep the state it had.
-    state: dict[str, Any] | None = None
-
-
-#: Runs one schedule to completion. The reporter is told what the run waits
-#: for, and ``None`` once it runs.
-#: Names the saved schedule as what started a run its cron starts; a run
-#: started by hand runs the schedule's settings but is not named after it.
-type Attribution = Callable[[JobBody], JobBody]
-type ScheduleRunner[ConfigT: BaseModel] = Callable[
-    [NamedSchedule[ConfigT], WaitReporter, Attribution], Awaitable[ScheduleRunResult]
-]
-
-
-def job_run_summary(
-    snapshots: Iterable[JobSnapshot | None],
-    counters: Mapping[JobOutcome, str],
-) -> ScheduleRunSummary:
-    """Summarise the terminal snapshots of the jobs one scheduled run ran.
-
-    *counters* maps an outcome to the name its targets are shown under; the
-    jobs' targets are added up, the run lasts from the first start to the last
-    end, and it failed when any job did.
-    """
-    ran = [snapshot for snapshot in snapshots if snapshot is not None]
-    failed = any(snapshot.failed for snapshot in ran)
-    starts = [snapshot.payload.started_at for snapshot in ran]
-    ends = [end for snapshot in ran if (end := snapshot.payload.finished_at)]
-    duration = (max(ends) - min(starts)).total_seconds() if ends else None
-    targets = [snapshot.payload.log_targets for snapshot in ran]
-    counts = {
-        name: total
-        for outcome, name in counters.items()
-        if (total := sum(counted.get(outcome, 0) for counted in targets))
-    }
-    return ScheduleRunSummary(
-        duration_seconds=None if duration is None else round(duration, 2),
-        counts=counts,
-        failed=failed,
-    )
-
-
-def _by_hand(body: JobBody) -> JobBody:
-    return body
-
-
-@dataclass(slots=True, frozen=True)
-class _ActiveRun:
-    schedule_id: int
-    name: str
-    waiting_for: str | None = None
-
-
-@dataclass(slots=True, frozen=True)
-class _QueuedRun:
-    schedule_id: int
-    by_hand: bool
-
-
-class NamedSchedules[ConfigT: BaseModel, ResponseT: BaseModel]:
-    """Saved schedules of one kind, their cron jobs, and their queued runs."""
+class NamedSchedules:
+    """Saves the schedules, registers their cron jobs and queues their runs."""
 
     def __init__(
         self,
-        kind: ScheduleKind,
+        runners: Mapping[ScheduleKind, ScheduleRunner],
         *,
-        config_model: type[ConfigT],
-        response_model: type[ResponseT],
-        run: ScheduleRunner[ConfigT],
+        provider_registry: ProviderRegistry,
         scheduler: SchedulerService,
         publisher: EventPublisher,
-        app_config: Settings,
         database: Database,
     ) -> None:
-        self.kind = kind
-        self._config_model = config_model
-        self._response_model = response_model
-        self._run = run
-        self.scheduler = scheduler
-        self._app_config = app_config
-        self._database = database
+        self._runs = {
+            kind: ScheduleRuns(kind, run, changed=self._announce, database=database)
+            for kind, run in runners.items()
+        }
+        self._provider_registry = provider_registry
+        self._scheduler = scheduler
         self._publisher = publisher
-        self._queue: asyncio.Queue[_QueuedRun] = asyncio.Queue()
-        self._pending: set[int] = set()
-        self._active: _ActiveRun | None = None
-        self._worker: asyncio.Task[None] | None = None
-        self._announcements: set[asyncio.Task[None]] = set()
-        self._closed = False
+        self._database = database
 
     @property
     def healthy(self) -> bool:
         """Whether queued runs are still being processed."""
-        return self._worker is not None and not self._worker.done() and not self._closed
+        return all(runs.healthy for runs in self._runs.values())
 
     async def start(self) -> None:
-        """Start the queue worker and register every saved schedule."""
-        self._ensure_worker()
+        """Start running schedules and register every saved one."""
+        for runs in self._runs.values():
+            runs.start()
         async with self._database.read_session() as session:
-            records = await SavedScheduleRepository(session).of_kind(self.kind)
-            registrations = [
-                (stored_id(record), bool(record.enabled), record.cron_expression)
-                for record in records
-            ]
-        for schedule_id, enabled, cron_expression in registrations:
-            self._register(
-                schedule_id, enabled=enabled, cron_expression=cron_expression
-            )
-        logger.debug("%s schedules started", self.kind.capitalize())
+            for schedule in await SavedScheduleRepository(session).named():
+                self._register(schedule)
 
     async def stop(self) -> None:
-        """Stop the queue worker; a run in progress is cancelled."""
-        self._closed = True
-        if self._worker is not None:
-            self._worker.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await self._worker
-            self._worker = None
-        await asyncio.gather(*self._announcements, return_exceptions=True)
-        logger.debug("%s schedules stopped", self.kind.capitalize())
+        """Take no more runs; those in progress are cancelled."""
+        for runs in self._runs.values():
+            await runs.stop()
 
     async def wait_for_pending_runs(self) -> None:
         """Wait until every queued run has finished processing."""
-        await self._queue.join()
+        for runs in self._runs.values():
+            await runs.wait_for_pending_runs()
 
-    async def all(self) -> list[ResponseT]:
-        """Return every saved schedule of this kind."""
+    async def all(self) -> list[ScheduleRead]:
+        """Return the saved schedules; without a media server, none that syncs."""
         async with self._database.read_session() as session:
-            records = await SavedScheduleRepository(session).of_kind(self.kind)
-            return [self._response(record) for record in records]
+            return [
+                self._read(schedule)
+                for schedule in await SavedScheduleRepository(session).named()
+                if self._provider_registry.configured
+                or schedule.kind is not ScheduleKind.SYNC
+            ]
 
-    async def create(self, fields: ScheduleWrite[ConfigT]) -> ResponseT:
+    async def create(self, body: ScheduleWrite) -> ScheduleRead:
         """Save a new schedule and register its cron job."""
+        self._require_runnable(body.kind)
         async with self._database.write_session() as session:
-            repository = SavedScheduleRepository(session)
-            await self._ensure_unique_name(repository, fields.name)
+            await _require_free_name(session, body)
             now = utc_now()
-            record = SavedSchedule(
-                kind=self.kind,
-                name=fields.name,
-                enabled=fields.enabled,
-                cron_expression=fields.cron_expression,
-                payload=fields.config.model_dump(mode="json"),
-                created_at=now,
-                updated_at=now,
+            schedule = SavedSchedule.model_validate(
+                {**_columns(body), "created_at": now, "updated_at": now}
             )
-            repository.add(record)
+            session.add(schedule)
             await session.flush()
-        return self._saved(record)
+        return self._saved(schedule)
 
-    async def update(
-        self, schedule_id: int, fields: ScheduleWrite[ConfigT]
-    ) -> ResponseT:
+    async def update(self, schedule_id: int, body: ScheduleWrite) -> ScheduleRead:
         """Replace a schedule's settings, keeping its run state."""
+        self._require_runnable(body.kind)
         async with self._database.write_session() as session:
-            repository = SavedScheduleRepository(session)
-            record = await self._get(repository, schedule_id)
-            await self._ensure_unique_name(
-                repository, fields.name, exclude_id=schedule_id
-            )
-            record.sqlmodel_update(
-                {
-                    "name": fields.name,
-                    "enabled": fields.enabled,
-                    "cron_expression": fields.cron_expression,
-                    "payload": fields.config.model_dump(mode="json"),
-                    "updated_at": utc_now(),
-                }
-            )
-            session.add(record)
+            schedule = await self._get(session, schedule_id)
+            if schedule.kind is not body.kind:
+                raise NotFoundError("Schedule not found")
+            await _require_free_name(session, body, but=schedule_id)
+            schedule.sqlmodel_update({**_columns(body), "updated_at": utc_now()})
+            session.add(schedule)
             await session.flush()
-        return self._saved(record)
+        return self._saved(schedule)
 
     async def delete(self, schedule_id: int) -> StatusResponse:
         """Delete a schedule and its cron job."""
         async with self._database.write_session() as session:
-            repository = SavedScheduleRepository(session)
-            await repository.delete(await self._get(repository, schedule_id))
-        self.scheduler.remove_job(_job_id(schedule_id))
+            await session.delete(await self._get(session, schedule_id))
+        self._scheduler.remove_job(_job_id(schedule_id))
         self._announce()
         return StatusResponse(status=Status.DELETED)
 
     async def run_now(self, schedule_id: int) -> StatusResponse:
         """Queue a schedule for immediate execution, even when disabled."""
         async with self._database.read_session() as session:
-            await self._get(SavedScheduleRepository(session), schedule_id)
-        self._ensure_worker()
-        self._enqueue(schedule_id, by_hand=True)
+            schedule = await self._get(session, schedule_id)
+        self._require_runnable(schedule.kind)
+        self._runs[schedule.kind].enqueue(schedule_id, by_hand=True)
         return StatusResponse(status=Status.QUEUED)
 
-    def _saved(self, record: SavedSchedule) -> ResponseT:
-        self._register(
-            stored_id(record),
-            enabled=bool(record.enabled),
-            cron_expression=record.cron_expression,
-        )
+    def _saved(self, schedule: SavedSchedule) -> ScheduleRead:
+        self._register(schedule)
         self._announce()
-        return self._response(record)
+        return self._read(schedule)
 
-    def _register(
-        self, schedule_id: int, *, enabled: bool, cron_expression: str
-    ) -> None:
+    def _register(self, schedule: SavedSchedule) -> None:
+        """Run an enabled schedule at its times, and a disabled one at none."""
+        schedule_id = stored_id(schedule)
+        runs = self._runs[schedule.kind]
+
         async def enqueue() -> None:
-            self._enqueue(schedule_id, by_hand=False)
+            runs.enqueue(schedule_id, by_hand=False)
 
-        if self.scheduler.set_cron_job(
+        self._scheduler.set_cron_job(
             _job_id(schedule_id),
-            enabled=enabled,
+            f"{schedule.kind.capitalize()} schedule {schedule_id}",
+            enabled=schedule.enabled,
             func=enqueue,
-            cron_expression=cron_expression,
-        ):
-            logger.info(
-                "%s schedule %s scheduled (%s)",
-                self.kind.capitalize(),
-                schedule_id,
-                cron_expression,
-            )
-        else:
-            logger.info("%s schedule %s disabled", self.kind.capitalize(), schedule_id)
+            cron_expression=schedule.cron_expression,
+        )
 
-    async def _get(
-        self, repository: SavedScheduleRepository, schedule_id: int
-    ) -> SavedSchedule:
-        record = await repository.get(schedule_id)
-        if record is None or record.kind != self.kind:
+    def _require_runnable(self, kind: ScheduleKind) -> None:
+        """Refuse a sync schedule while MEDIA_SERVERS=none."""
+        if kind is ScheduleKind.SYNC:
+            self._provider_registry.require_configured()
+
+    async def _get(self, session: AsyncSession, schedule_id: int) -> SavedSchedule:
+        schedule = await session.get(SavedSchedule, schedule_id)
+        if schedule is None or schedule.kind not in self._runs:
             raise NotFoundError("Schedule not found")
-        return record
-
-    async def _ensure_unique_name(
-        self,
-        repository: SavedScheduleRepository,
-        name: str,
-        *,
-        exclude_id: int | None = None,
-    ) -> None:
-        if await repository.name_exists(
-            kind=self.kind, name=name, exclude_id=exclude_id
-        ):
-            raise ConflictError("A schedule with this name already exists")
-
-    def _enqueue(self, schedule_id: int, *, by_hand: bool) -> None:
-        if self._closed:
-            raise ConflictError(f"{self.kind.capitalize()} schedules are stopping")
-        if schedule_id not in self._pending:
-            self._pending.add(schedule_id)
-            self._queue.put_nowait(_QueuedRun(schedule_id, by_hand))
-            self._announce()
+        return schedule
 
     def _announce(self) -> None:
-        """Tell clients this kind's schedules changed, without waiting on them."""
-        task = asyncio.create_task(
-            self._publisher.broadcast("schedules.changed", {"kind": self.kind})
-        )
-        self._announcements.add(task)
-        task.add_done_callback(self._announced)
+        self._publisher.publish("schedules.changed")
 
-    def _announced(self, task: asyncio.Task[None]) -> None:
-        self._announcements.discard(task)
-        if (failure := task.exception()) is not None:
-            logger.warning(
-                "Could not announce %s schedule change: %s", self.kind, failure
-            )
-
-    def _report(self, waiting_for: str | None) -> None:
-        """Record what the active run waits for; ``None`` means it runs."""
-        active = self._active
-        if active is not None and active.waiting_for != waiting_for:
-            self._active = _ActiveRun(active.schedule_id, active.name, waiting_for)
-            self._announce()
-
-    def _ensure_worker(self) -> None:
-        if self._closed:
-            raise ConflictError(f"{self.kind.capitalize()} schedules are stopping")
-        if self._worker is None:
-            self._worker = asyncio.create_task(self._worker_loop())
-        elif self._worker.done():
-            raise RuntimeError(f"{self.kind.capitalize()} schedule worker unavailable")
-
-    async def _worker_loop(self) -> None:
-        while True:
-            item = await self._queue.get()
-            self._pending.discard(item.schedule_id)
-            try:
-                await self._run_saved(item)
-            except Exception:
-                logger.exception(
-                    "%s schedule %s failed", self.kind.capitalize(), item.schedule_id
-                )
-            finally:
-                self._queue.task_done()
-
-    async def _run_saved(self, item: _QueuedRun) -> None:
-        async with self._database.read_session() as session:
-            record = await SavedScheduleRepository(session).get(item.schedule_id)
-            schedule = (
-                self._detach(record)
-                if record is not None
-                and record.kind == self.kind
-                and (item.by_hand or record.enabled)
-                else None
-            )
-        if schedule is None:
-            self._announce()
-            return
-
-        self._active = _ActiveRun(schedule.id, schedule.name)
-        self._announce()
-        try:
-            attribution: Attribution = (
-                _by_hand if item.by_hand else partial(scheduled, schedule=schedule.name)
-            )
-            result = await self._run(schedule, self._report, attribution)
-            async with self._database.write_session() as session:
-                record = await SavedScheduleRepository(session).get(item.schedule_id)
-                if record is not None and record.kind == self.kind:
-                    record.last_run_at = utc_now()
-                    record.last_run_summary = result.summary.model_dump(mode="json")
-                    if result.state is not None:
-                        record.state = result.state
-                    session.add(record)
-        finally:
-            self._active = None
-            self._announce()
-
-    def _detach(self, record: SavedSchedule) -> NamedSchedule[ConfigT]:
-        schedule_id = stored_id(record)
-        run_status, waiting_for = self._run_view(schedule_id)
-        return NamedSchedule(
-            id=schedule_id,
-            kind=self.kind,
-            name=record.name,
-            enabled=bool(record.enabled),
-            cron_expression=record.cron_expression,
-            next_run=self.scheduler.job_info(_job_id(schedule_id)).next_run,
-            config=self._config_model.model_validate(record.payload),
-            state=dict(record.state),
-            created_at=record.created_at,
-            updated_at=record.updated_at,
-            last_run_at=record.last_run_at,
-            last_run=ScheduleRunSummary.model_validate(record.last_run_summary)
-            if record.last_run_summary
-            else None,
-            run_status=run_status,
-            waiting_for=waiting_for,
+    def _read(self, schedule: SavedSchedule) -> ScheduleRead:
+        schedule_id = stored_id(schedule)
+        run_status, waiting_for = self._runs[schedule.kind].view(schedule_id)
+        return _READ.validate_python(
+            SimpleNamespace(
+                **schedule.model_dump(),
+                config=schedule.payload,
+                last_run=schedule.last_run_summary or None,
+                next_run=self._scheduler.next_run(_job_id(schedule_id)),
+                run_status=run_status,
+                waiting_for=waiting_for,
+            ),
+            from_attributes=True,
         )
 
-    def _run_view(self, schedule_id: int) -> tuple[ScheduleRunStatus, str | None]:
-        """Return what the queue is doing with *schedule_id*, and why it waits."""
-        active = self._active
-        if active is not None and active.schedule_id == schedule_id:
-            if active.waiting_for:
-                return "waiting", active.waiting_for
-            return "running", None
-        if schedule_id in self._pending:
-            return "queued", active.name if active is not None else None
-        return "idle", None
 
-    def _response(self, record: SavedSchedule) -> ResponseT:
-        return self._response_model.model_validate(
-            self._detach(record), from_attributes=True
-        )
+async def _require_free_name(
+    session: AsyncSession, body: ScheduleWrite, *, but: int | None = None
+) -> None:
+    """Refuse a name another schedule of the kind than *but* has, ignoring case."""
+    named = select(SavedSchedule.id).where(
+        col(SavedSchedule.kind) == body.kind,
+        func.casefold(SavedSchedule.name) == body.name.casefold(),
+        col(SavedSchedule.id) != but,
+    )
+    if (await session.exec(named)).first() is not None:
+        raise ConflictError("A schedule with this name already exists")
+
+
+def _columns(body: ScheduleWrite) -> dict[str, object]:
+    """Return what a saved schedule stores of *body*."""
+    return {
+        **body.model_dump(exclude={"config"}),
+        "payload": body.config.model_dump(mode="json"),
+    }
 
 
 def _job_id(schedule_id: int) -> str:

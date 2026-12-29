@@ -1,8 +1,9 @@
 """Coverage for collection listing, theme, matching, monitoring and image actions."""
 
-lazy from collections.abc import Collection
+lazy from collections.abc import Callable, Collection
 lazy from contextlib import nullcontext
 lazy from datetime import date
+lazy from functools import partial
 lazy from pathlib import Path
 lazy from typing import Any, get_args, override
 
@@ -11,7 +12,6 @@ lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.config import Settings
 lazy from overture.db.ledger import Destination, delivery, select_art
-lazy from overture.db.models.catalog import CatalogCollection
 lazy from overture.db.models.media_collection import (
     MediaCollection,
     MediaCollectionMember,
@@ -30,36 +30,27 @@ lazy from overture.domain import (
     ThemeIdSource,
     ThemeRunSource,
 )
-lazy from overture.media_servers.adapters import ProviderImageRequest
 lazy from overture.media_servers.errors import MediaServerError
-lazy from overture.media_servers.jellyfin import JellyfinProvider
-lazy from overture.media_servers.plex import PlexProvider
-lazy from overture.media_servers.plex.provider import (
-    PlexCollections,
-    PlexCollectionThemes,
-)
+lazy from overture.media_servers.jellyfin.provider import JellyfinProvider
+lazy from overture.media_servers.plex.collections import PlexCollections
+lazy from overture.media_servers.plex.provider import PlexProvider
 lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.schemas.collections import (
     BulkCollectionOperation,
     CollectionPreviewRequest,
     SetCollectionThemeRequest,
 )
-lazy from overture.schemas.common import Status
 lazy from overture.schemas.criteria import FilterGroup, MdblistSource, SourceCondition
 lazy from overture.schemas.removal import AssetRemoval
-lazy from overture.services.collections import reader
 lazy from overture.services.collections.service import CollectionsService
 lazy from overture.services.downloads.queue import JobTarget
-lazy from overture.services.served import ServedBytes
 lazy from overture.utils.art_urls import PublicArtUrl
 lazy from overture.utils.errors import (
     ConflictError,
     NotFoundError,
 )
-lazy from overture.utils.time import utc_now
 lazy from tests.helpers.asset_run_helpers import disable_catalog, enable_catalog
 lazy from tests.helpers.collection_fakes import (
-    FakeDownloads,
     Manager,
     collections_service,
 )
@@ -70,6 +61,8 @@ lazy from tests.helpers.collection_helpers import (
     stored_collection,
 )
 lazy from tests.helpers.factories import (
+    catalog_entry,
+    png_header,
     seed_asset,
     seed_theme,
     server_ref,
@@ -79,18 +72,21 @@ lazy from tests.helpers.media_servers import TEST_SERVER_ID, configure, server_o
 lazy from tests.helpers.runtime_helpers import (
     NoopProviderRegistry,
     RecordingPublisher,
+    idle_downloads,
+    queued_targets,
+    static_images,
 )
 
 
-class RecordedThemes(PlexCollectionThemes):
-    """Plex's collection themes, whose deletions are recorded instead of sent."""
+class RecordedThemes(PlexCollections):
+    """Plex's collections, whose theme deletions are recorded instead of sent."""
 
     def __init__(self, server: FakePlex) -> None:
-        super().__init__(server.client)
+        super().__init__(server)
         self._server = server
 
     @override
-    async def delete(self, server_item_id: str) -> None:
+    async def delete_theme(self, server_item_id: str) -> None:
         if self._server.delete_error:
             raise self._server.delete_error
         self._server.deleted_theme_for.append(server_item_id)
@@ -103,27 +99,24 @@ class FakePlex(PlexProvider):
         self, *, app_config: Settings, delete_error: Exception | None = None
     ) -> None:
         super().__init__(
-            server=server_of(app_config),
-            server_id=TEST_SERVER_ID,
-            app_config=app_config,
+            server_of(app_config), server_id=TEST_SERVER_ID, app_config=app_config
         )
         self.delete_error = delete_error
         self.deleted_theme_for: list[str] = []
         self.image_requests: list[tuple[str, ArtType, ImageSize | None, str]] = []
-        self.collections = PlexCollections(self)
-        self.collections.themes = RecordedThemes(self)
+        self.collections = RecordedThemes(self)
 
     @override
-    async def build_collection_image_request(
+    async def collection_image_url(
         self,
         server_item_id: str,
         art_type: ArtType,
         size: ImageSize | None,
         *,
         current_url: str,
-    ) -> ProviderImageRequest:
+    ) -> str:
         self.image_requests.append((server_item_id, art_type, size, current_url))
-        return ProviderImageRequest(url="https://example.test/img", headers={})
+        return "https://example.test/img"
 
 
 def _service(
@@ -131,12 +124,10 @@ def _service(
     app_config: Settings,
     database: Database,
     provider: Any | None = None,
-    supported: bool = True,
     **parts: Any,
 ) -> CollectionsService:
     served: Any = provider or FakePlex(app_config=app_config)
-    registry = NoopProviderRegistry(served, collections=supported)
-    return collections_service(database, app_config, served, registry=registry, **parts)
+    return collections_service(database, app_config, served, **parts)
 
 
 async def _collection(
@@ -156,7 +147,6 @@ async def _collection(
         server_item_id=server_id,
         media_type=MediaType.MOVIE,
         title=f"Collection {server_id}",
-        last_synced_at=utc_now(),
         **fields,
     )
     if shown is not None:
@@ -175,10 +165,19 @@ async def _collection(
     return row
 
 
-async def test_every_action_rejects_a_server_without_collections(
+@pytest.fixture
+def make_service(
+    app_config: Settings, database: Database
+) -> Callable[..., CollectionsService]:
+    return partial(_service, app_config=app_config, database=database)
+
+
+async def test_every_action_is_refused_without_a_media_server(
     *, app_config: Settings, database: Database
 ) -> None:
-    service = _service(app_config=app_config, database=database, supported=False)
+    service = collections_service(
+        database, app_config, None, registry=NoopProviderRegistry()
+    )
     for call in (
         service.reader.listed(),
         service.reader.get(1),
@@ -192,26 +191,22 @@ async def test_every_action_rejects_a_server_without_collections(
             await call
 
 
-async def test_list_collections_shows_listed_rows_with_their_catalog_themes(
-    db_session: AsyncSession, *, app_config: Settings, database: Database
+async def test_the_collection_list_shows_each_ones_catalog_theme(
+    make_service: Callable[..., CollectionsService], db_session: AsyncSession
 ) -> None:
     await _collection(db_session, "c1", tmdb_collection_id=10)
     await _collection(db_session, "c2", shown={"theme": "/theme/1"})
-    # Kept from before the first sync: not shown until a sync lists it.
     db_session.add(
-        stored_collection(
-            server_item_id="old",
-            media_type=MediaType.MOVIE,
-        )
-    )
-    db_session.add(
-        CatalogCollection(
-            tmdb_id=10, title="Star Wars Collection", youtube_id_overturedb="a" * 11
+        catalog_entry(
+            "collection",
+            tmdb_id=10,
+            title="Star Wars Collection",
+            youtube_id_overturedb="a" * 11,
         )
     )
     await db_session.commit()
     await disable_catalog(db_session)
-    service = _service(app_config=app_config, database=database)
+    service = make_service()
 
     disabled = await service.reader.listed()
     await enable_catalog(db_session)
@@ -227,7 +222,7 @@ async def test_list_collections_shows_listed_rows_with_their_catalog_themes(
 
 
 async def test_get_collection_lists_members_and_catalog_candidates(
-    db_session: AsyncSession, *, app_config: Settings, database: Database
+    make_service: Callable[..., CollectionsService], db_session: AsyncSession
 ) -> None:
     row = await _collection(db_session, tmdb_collection_id=10)
     newer = MediaItem(
@@ -255,60 +250,60 @@ async def test_get_collection_lists_members_and_catalog_candidates(
         for item in (newer, older)
     )
     db_session.add(
-        CatalogCollection(
-            tmdb_id=10, title="Star Wars Collection", youtube_id_themerrdb="b" * 11
+        catalog_entry(
+            "collection",
+            tmdb_id=10,
+            title="Star Wars Collection",
+            youtube_id_themerrdb="b" * 11,
         )
     )
     await db_session.commit()
     await enable_catalog(db_session)
 
-    detail = await _service(app_config=app_config, database=database).reader.get(1)
+    detail = await make_service().reader.get(1)
 
     # Members are listed by release, oldest first.
     assert detail.member_ids == [older.id, newer.id]
-    assert detail.catalog_title == "Star Wars Collection"
     assert detail.youtube_id_themerrdb == "b" * 11
     assert detail.theme_unavailable is None
 
 
 async def test_get_collection_raises_404_for_an_unlisted_collection(
-    *, app_config: Settings, database: Database
+    make_service: Callable[..., CollectionsService],
 ) -> None:
-    service = _service(app_config=app_config, database=database)
+    service = make_service()
     with pytest.raises(NotFoundError):
         await service.reader.get(999)
 
 
 async def test_set_collection_theme_enqueues_job(
-    db_session: AsyncSession, *, app_config: Settings, database: Database
+    make_service: Callable[..., CollectionsService], db_session: AsyncSession
 ) -> None:
     await _collection(db_session)
-    downloads = FakeDownloads()
-    service = _service(app_config=app_config, database=database, downloads=downloads)
+    downloads = idle_downloads()
+    service = make_service(downloads=downloads)
 
     result = await service.themes.queue(
         1,
         SetCollectionThemeRequest(youtube_id="abcDEF123_4"),
     )
 
-    assert result.job_id == "job-1"
-    assert downloads.targets == [
-        JobTarget.collection_theme(1, "Collection c1", "abcDEF123_4")
+    assert result.job_id == downloads.active[0].id
+    assert queued_targets(downloads) == [
+        JobTarget(ServerAsset.THEME, "abcDEF123_4", collection_id=1)
     ]
 
 
 async def test_an_inactive_collection_keeps_its_theme_for_the_sync_that_restores_it(
-    db_session: AsyncSession, *, app_config: Settings, database: Database
+    make_service: Callable[..., CollectionsService],
+    db_session: AsyncSession,
+    *,
+    database: Database,
 ) -> None:
     await _collection(db_session, server_id=None)
-    downloads = FakeDownloads()
+    downloads = idle_downloads()
     publisher = RecordingPublisher()
-    service = _service(
-        app_config=app_config,
-        database=database,
-        downloads=downloads,
-        publisher=publisher,
-    )
+    service = make_service(downloads=downloads, publisher=publisher)
 
     result = await service.themes.queue(
         1, SetCollectionThemeRequest(youtube_id="abcDEF123_4")
@@ -316,8 +311,7 @@ async def test_an_inactive_collection_keeps_its_theme_for_the_sync_that_restores
 
     # With no copy to deliver to, the choice is all there is to hold.
     assert result.job_id is None
-    assert result.theme.status is AssetStatus.COMPLETE
-    assert downloads.targets == []
+    assert queued_targets(downloads) == []
     async with database.read_session() as session:
         row = await CollectionRepository(session).get(1)
     assert row is not None
@@ -336,17 +330,18 @@ async def test_an_inactive_collection_keeps_its_theme_for_the_sync_that_restores
 
 
 async def test_set_collection_theme_says_why_jellyfin_cannot_store_it(
-    db_session: AsyncSession, *, app_config: Settings, database: Database
+    make_service: Callable[..., CollectionsService],
+    db_session: AsyncSession,
+    *,
+    app_config: Settings,
 ) -> None:
     await _collection(db_session)
-    service = _service(
-        app_config=app_config,
-        database=database,
+    service = make_service(
         provider=JellyfinProvider(
             server=server_of(app_config, ServerType.JELLYFIN),
             server_id=TEST_SERVER_ID,
             app_config=app_config,
-        ),
+        )
     )
 
     with pytest.raises(ConflictError, match="MEDIA_SERVER_JELLYFIN_COLLECTIONS_PATH"):
@@ -357,21 +352,18 @@ async def test_set_collection_theme_says_why_jellyfin_cannot_store_it(
 
 
 async def test_delete_collection_theme_clears_row_and_broadcasts(
-    db_session: AsyncSession, *, app_config: Settings, database: Database
+    make_service: Callable[..., CollectionsService],
+    db_session: AsyncSession,
+    *,
+    app_config: Settings,
 ) -> None:
     await _collection(db_session, uploaded_theme="/t/1")
     provider = FakePlex(app_config=app_config)
     publisher = RecordingPublisher()
-    service = _service(
-        app_config=app_config,
-        database=database,
-        provider=provider,
-        publisher=publisher,
-    )
+    service = make_service(provider=provider, publisher=publisher)
 
-    result = await service.themes.remove(1, AssetRemoval(delete_from_server=True))
+    await service.themes.remove(1, AssetRemoval(delete_from_server=True))
 
-    assert result.status is Status.OK
     assert provider.deleted_theme_for == ["c1"]
     row = await CollectionRepository(db_session).get(1)
     assert row is not None
@@ -387,13 +379,14 @@ async def test_delete_collection_theme_clears_row_and_broadcasts(
 
 
 async def test_delete_collection_theme_keeps_the_row_when_the_server_fails(
-    db_session: AsyncSession, *, app_config: Settings, database: Database
+    make_service: Callable[..., CollectionsService],
+    db_session: AsyncSession,
+    *,
+    app_config: Settings,
 ) -> None:
     await _collection(db_session, uploaded_theme="/t/1")
-    service = _service(
-        app_config=app_config,
-        database=database,
-        provider=FakePlex(app_config=app_config, delete_error=MediaServerError("x")),
+    service = make_service(
+        provider=FakePlex(app_config=app_config, delete_error=MediaServerError("x"))
     )
 
     with pytest.raises(MediaServerError):
@@ -404,53 +397,43 @@ async def test_delete_collection_theme_keeps_the_row_when_the_server_fails(
     assert theme_of(row).youtube_id == "abcDEF12345"
 
 
-async def test_monitored_flags_change_only_listed_collections(
-    db_session: AsyncSession, *, app_config: Settings, database: Database
+async def test_only_a_collection_that_exists_is_monitored(
+    make_service: Callable[..., CollectionsService], db_session: AsyncSession
 ) -> None:
     await _collection(db_session, "c1")
-    await _collection(db_session, "c2")
-    service = _service(app_config=app_config, database=database)
+    service = make_service()
 
     single = await service.editor.set_monitored(1, monitored=False)
-    bulk = await service.editor.bulk_set_monitored([1, 2, 999], monitored=False)
 
     assert single.monitored is False
-    assert bulk.updated == 2
     with pytest.raises(NotFoundError):
         await service.editor.set_monitored(999, monitored=False)
 
 
 async def test_proxy_collection_image_has_no_season_posters(
-    *, app_config: Settings, database: Database
+    make_service: Callable[..., CollectionsService],
 ) -> None:
-    service = _service(app_config=app_config, database=database)
+    service = make_service()
     with pytest.raises(NotFoundError):
         await service.reader.image(1, ArtType.SEASON_POSTER, None)
 
 
-async def test_proxy_collection_image_delegates_to_proxy_provider_image(
+async def test_a_collection_shows_the_image_its_lead_copy_lists(
+    make_service: Callable[..., CollectionsService],
     db_session: AsyncSession,
-    monkeypatch: pytest.MonkeyPatch,
     *,
     app_config: Settings,
-    database: Database,
 ) -> None:
     await _collection(
         db_session, shown={"poster": "http://plex/library/collections/c1/composite/5"}
     )
     provider = FakePlex(app_config=app_config)
-
-    async def fake_proxy_provider_image(
-        _request: ProviderImageRequest, **_: object
-    ) -> ServedBytes:
-        return ServedBytes(b"sentinel-response", "image/jpeg")
-
-    monkeypatch.setattr(reader, "proxy_provider_image", fake_proxy_provider_image)
-    service = _service(app_config=app_config, database=database, provider=provider)
+    shown = png_header(2, 3)
+    service = make_service(provider=provider, images=static_images(shown))
 
     result = await service.reader.image(1, ArtType.POSTER, ImageSize.DISPLAY)
 
-    assert result.content == b"sentinel-response"
+    assert result.content == shown
     assert provider.image_requests == [
         (
             "c1",
@@ -471,7 +454,12 @@ FOLDER = Destination(TEST_SERVER_ID, "opaque-id", DeliveryChannel.FILE)
 
 @pytest.mark.parametrize("refused", [False, True])
 async def test_jellyfin_detail_validates_the_mount_and_deleting_clears_file_facts(
-    tmp_path: Path, *, app_config: Settings, database: Database, refused: bool
+    make_service: Callable[..., CollectionsService],
+    tmp_path: Path,
+    *,
+    app_config: Settings,
+    database: Database,
+    refused: bool,
 ) -> None:
     refreshed: list[str] = []
 
@@ -491,7 +479,6 @@ async def test_jellyfin_detail_validates_the_mount_and_deleting_clears_file_fact
                     server_item_id="opaque-id",
                     media_type=MediaType.MOVIE,
                     server_path="/config/collections/Saga [boxset]",
-                    last_synced_at=utc_now(),
                 ),
                 "a" * 11,
                 file_hash="known",
@@ -501,22 +488,19 @@ async def test_jellyfin_detail_validates_the_mount_and_deleting_clears_file_fact
         )
         await session.flush()
         session.add(managing_rule(1))
-    service = _service(
-        app_config=app_config,
-        database=database,
+    service = make_service(
         provider=Jellyfin(
             server=server_of(app_config, ServerType.JELLYFIN),
             server_id=TEST_SERVER_ID,
             app_config=app_config,
-        ),
+        )
     )
     detail = await service.reader.get(1)
-    assert not detail.theme_writable
     assert detail.theme_unavailable is not None
     folder = tmp_path / "Saga [boxset]"
     folder.mkdir()
     (folder / "theme.mp3").write_bytes(b"ID3audio")
-    assert (await service.reader.get(1)).theme_writable
+    assert (await service.reader.get(1)).theme_unavailable is None
     # A server refusing afterwards keeps the choice, though the file is gone.
     with pytest.raises(ConflictError) if refused else nullcontext():
         await service.themes.remove(
@@ -540,7 +524,7 @@ async def test_jellyfin_detail_validates_the_mount_and_deleting_clears_file_fact
     get_args(BulkCollectionOperation.model_fields["operation"].annotation),
 )
 async def test_every_bulk_operation_has_a_handler(
-    operation: str, *, app_config: Settings, database: Database
+    make_service: Callable[..., CollectionsService], operation: str
 ) -> None:
     body = BulkCollectionOperation.model_validate(
         {
@@ -553,7 +537,7 @@ async def test_every_bulk_operation_has_a_handler(
             "collection_group": "Films",
         }
     )
-    result = await _service(app_config=app_config, database=database).bulk.run(body)
+    result = await make_service().bulk.run(body)
     assert [*result.errors, *result.collection_ids] == [404]
 
 
@@ -578,3 +562,28 @@ async def test_a_source_two_conditions_name_is_read_once(
 
     assert reads == ["person/list"]
     assert [library.member_count for library in preview.libraries] == [1]
+
+
+@pytest.mark.parametrize("on_server", [True, False])
+async def test_replacing_or_forgetting_a_theme_leaves_the_collections_queued_art(
+    make_service: Callable[..., CollectionsService],
+    db_session: AsyncSession,
+    *,
+    database: Database,
+    on_server: bool,
+) -> None:
+    await _collection(db_session, **({} if on_server else {"server_id": None}))
+    downloads = idle_downloads()
+    art = JobTarget(ServerAsset.POSTER, "https://a.test/a", collection_id=1)
+    theme = JobTarget(ServerAsset.THEME, "VENZKx1iFzA", collection_id=1)
+    async with database.write_session() as session:
+        for target in (theme, art):
+            downloads.queue_job(session, target, "Saga")
+    themes = make_service(downloads=downloads).themes
+
+    if on_server:
+        await themes.remove(1, AssetRemoval())
+    else:
+        await themes.queue(1, SetCollectionThemeRequest(youtube_id="abcDEF123_4"))
+
+    assert queued_targets(downloads) == [art]

@@ -8,8 +8,10 @@ lazy from pathlib import Path
 lazy from typing import Any
 
 lazy from sqlalchemy.orm import QueryableAttribute
-lazy from sqlmodel import SQLModel, Table
+lazy from sqlmodel import SQLModel
 lazy from sqlmodel.sql.expression import Select
+
+lazy from overture.db.columns import table_of
 
 #: The package the table models live in, named rather than imported: this
 #: module is what imports each of them.
@@ -28,12 +30,6 @@ def table_models() -> list[type[SQLModel]]:
         if "__table__" in vars(model) and model.__module__.startswith(MODELS_PACKAGE):
             found.append(model)
     return sorted(found, key=lambda model: table_of(model).name)
-
-
-def table_of(model: type[SQLModel]) -> Table:
-    """The table a table model maps."""
-    table: Table = vars(model)["__table__"]
-    return table
 
 
 def table_description(model: type[SQLModel]) -> str:

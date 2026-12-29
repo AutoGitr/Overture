@@ -1,16 +1,27 @@
 """Which files the Renamer suggests, and which it leaves alone."""
 
+lazy from collections.abc import Iterator
 lazy from pathlib import Path
 
 lazy import pytest
 
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
-lazy from overture.domain import JobKind, MediaType, ServerAsset, ServerType
+lazy from overture.domain import (
+    JobKind,
+    LifecycleStatus,
+    MediaType,
+    ServerAsset,
+    ServerType,
+)
 lazy from overture.schemas.renamer import AssetIssue, ScanRequest
 lazy from overture.services.renamer import scan
 lazy from tests.helpers.media_servers import configure, served_item
-lazy from tests.helpers.runtime_helpers import JobProbe, make_local_assets
+lazy from tests.helpers.runtime_helpers import (
+    JobProbe,
+    make_local_assets,
+    scan_issue,
+)
 
 POSTER = (1000, 1500)
 BACKGROUND = (1920, 1080)
@@ -222,22 +233,51 @@ async def test_a_scan_of_chosen_titles_reports_each_folder_until_stopped(
 
     def broken(folder: Path, *_args: object, **_kwargs: object) -> list[AssetIssue]:
         scanned.append(folder.name)
-        if folder.name == "B":
-            probe.request_stop()
         raise PermissionError("no access")
 
     monkeypatch.setattr(scan, "scan_media_folder", broken)
     monkeypatch.setattr(scan, "_SCAN_CONCURRENCY", 1)
 
-    await scan.run_scan(
+    await probe.run(
+        scan.run_scan,
         ScanRequest(item_ids=[1, 2, 3]),
-        probe.context,
         app_config=app_config,
         local_assets=make_local_assets(app_config=app_config, database=database),
         database=database,
     )
 
     terminal = probe.terminal()
-    assert terminal.event == "renamer.stopped"
-    assert terminal.payload.model_dump(mode="json")["log_targets"]["Error"] == 1
-    assert scanned[:2] == ["A", "B"]
+    assert terminal.status is LifecycleStatus.COMPLETED
+    assert terminal.model_dump(mode="json")["log_targets"]["Error"] == 3
+    assert scanned == ["A", "B", "C"]
+
+
+async def test_a_folder_with_many_findings_sends_them_in_batches(
+    monkeypatch: pytest.MonkeyPatch, *, app_config: Settings, database: Database
+) -> None:
+    def many(*_args: object, **_kwargs: object) -> Iterator[AssetIssue]:
+        for index in range(250):
+            yield scan_issue(f"/media/Movie/{index}.jpg", "/media/Movie/poster.jpg")
+
+    def one_folder(*_roots: list[str]) -> list[scan.ScanFolder]:
+        return [("/media/Movie", MediaType.MOVIE)]
+
+    monkeypatch.setattr(scan, "folders_in_roots", one_folder)
+    monkeypatch.setattr(scan, "scan_media_folder", many)
+    probe = JobProbe(JobKind.RENAMER, database)
+
+    await probe.run(
+        scan.run_scan,
+        ScanRequest(),
+        app_config=app_config,
+        local_assets=make_local_assets(app_config=app_config, database=database),
+        database=database,
+    )
+
+    batches = [
+        payload["results"]
+        for event, payload in probe.events
+        if event.endswith(".progress") and payload["results"]
+    ]
+    assert [len(batch) for batch in batches] == [100, 100, 50]
+    assert probe.terminal().results_total == 250

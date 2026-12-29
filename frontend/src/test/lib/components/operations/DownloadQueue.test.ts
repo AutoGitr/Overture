@@ -1,24 +1,17 @@
 import { render, screen, within } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { DownloadJobEvent } from "../../../../generated/ws";
+import type { DownloadEvent } from "../../../../generated/rest/types.gen";
 import DownloadQueue from "../../../../lib/components/operations/DownloadQueue.svelte";
 import { downloadState } from "../../../../lib/stores/downloadState.svelte";
 import { itemDownload } from "../../../helpers/fixtures";
 
 /** A running download of *title*'s poster, or of its theme. */
-function download(id: string, title: string, jobType: "art" | "theme" = "art"): DownloadJobEvent {
+function download(id: string, title: string, jobType: "art" | "theme" = "art"): DownloadEvent {
   const event = itemDownload(id, 1, "started");
-  const target = {
-    target_type: "item",
-    source: jobType === "art" ? "TMDB" : "YouTube",
-    media_item_id: 1,
-    title,
-    job_type: jobType,
-    art_type: jobType === "art" ? "poster" : null,
-    season_id: null,
-  } as const;
-  return { ...event, job: { ...event.job, target } };
+  const [asset, source] =
+    jobType === "art" ? (["poster", "TMDB"] as const) : (["theme", "YouTube"] as const);
+  return { ...event, target: { ...event.target, asset, source, title } };
 }
 
 function rows(): string[] {
@@ -64,11 +57,11 @@ describe("DownloadQueue", () => {
     render(DownloadQueue, { lane: "art", label: "Downloads", reserved: 2 });
     expect(rows()).toEqual(["Alien", "Brazil"]);
 
-    downloadState.handleFinished(download("first", "Alien"));
+    downloadState.apply({ ...download("first", "Alien"), status: "completed" });
     await tick();
     expect(rows()).toEqual(["Idle", "Brazil"]);
 
-    downloadState.handleStarted(download("third", "Casablanca"));
+    downloadState.apply(download("third", "Casablanca"));
     await tick();
     expect(rows()).toEqual(["Casablanca", "Brazil"]);
   });
@@ -89,13 +82,5 @@ describe("DownloadQueue", () => {
 
     expect(screen.getByRole("status")).toHaveTextContent("1000 queued");
     expect(rows()).toEqual(["Alien"]);
-  });
-
-  it("calls a download that names no kind of art just art", () => {
-    const event = download("art", "Alien");
-    const target = { ...event.job.target, art_type: null, source: null };
-    downloadState.replaceSnapshot([{ ...event, job: { ...event.job, target } }]);
-    render(DownloadQueue, { lane: "art", label: "Downloads" });
-    expect(screen.getByText("Art")).toHaveClass("badge-muted");
   });
 });

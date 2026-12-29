@@ -1,55 +1,67 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { createRawSnippet } from "svelte";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import JobResultsList from "../../../../lib/components/operations/JobResultsList.svelte";
+import { CollectingJobState } from "../../../../lib/stores/collectingJobState.svelte";
+import { heldRoute, mockFetchRoutes } from "../../../helpers/fetch";
+import { renamerEvent } from "../../../helpers/fixtures";
 
-const row = createRawSnippet((finding: () => unknown) => ({
-  render: () => `<p>Finding ${String(finding())}</p>`,
-}));
+const line = createRawSnippet(() => ({ render: () => "<span></span>" }));
 
-function renderList(overrides: Record<string, unknown> = {}) {
-  const findings = { loading: false, loadError: "", retry: vi.fn() };
-  const view = render(JobResultsList, {
-    rows: [],
-    total: 0,
+function renderList() {
+  const job = new CollectingJobState<unknown>({
+    groupsOf: () => [["kind", "Kind"]],
+    groupOrder: [],
+  });
+  render(JobResultsList, {
+    job,
     itemSize: 40,
     noun: "findings",
     subtitle: "Checked findings are fixed",
     emptyLabel: "No issues found",
-    showEmpty: false,
-    selectedCount: 0,
-    hiddenSelectedCount: 0,
-    actionableCount: 0,
-    groups: [],
-    running: false,
-    findings,
-    onSelectAll: vi.fn(),
-    onToggleGroup: vi.fn(),
-    row,
-    ...overrides,
+    dimmed: () => false,
+    flagged: () => false,
+    title: line,
+    meta: line,
+    status: line,
   });
-  return { ...view, findings };
+  return job;
 }
 
 it("says why it lists nothing", async () => {
-  const { rerender, findings } = renderList();
+  const results = heldRoute();
+  mockFetchRoutes({ "/api/job-snapshots/results/run": results.route });
+  const job = renderList();
   expect(screen.getByText("Nothing found yet")).toBeInTheDocument();
 
-  await rerender({ showEmpty: true });
-  expect(screen.getByText("No issues found")).toBeInTheDocument();
+  job.apply(renamerEvent("completed", { run_id: "run", finished_at: "2026-01-01T00:00:00Z" }));
+  expect(await screen.findByText("Loading results...")).toBeInTheDocument();
 
-  await rerender({ findings: { ...findings, loading: true } });
-  expect(screen.getByText("Loading results...")).toBeInTheDocument();
+  results.answer({ items: [] });
+  expect(await screen.findByText("No issues found")).toBeInTheDocument();
+});
 
-  await rerender({ findings, total: 3 });
+it("says when the filters hide every finding", async () => {
+  mockFetchRoutes({ "/api/job-snapshots/results/run": { items: [{}, {}, {}] } });
+  const job = renderList();
+  job.apply(renamerEvent("completed", { run_id: "run" }));
+  expect(await screen.findByText("3 findings")).toBeInTheDocument();
+
+  job.toggleGroup("kind");
+  expect(await screen.findByText("0 of 3 findings shown")).toBeInTheDocument();
   expect(screen.getByText("All findings are hidden by the filters above.")).toBeInTheDocument();
 });
 
 it("offers to read findings that could not be loaded again", async () => {
-  const retry = vi.fn();
-  renderList({ showEmpty: true, findings: { loading: false, loadError: "Away", retry } });
+  mockFetchRoutes({
+    "/api/job-snapshots/results/run": () => Response.json({ detail: "Away" }, { status: 503 }),
+  });
+  const job = renderList();
+  job.apply(renamerEvent("completed", { run_id: "run", finished_at: "2026-01-01T00:00:00Z" }));
+  expect(await screen.findByText("Away")).toBeInTheDocument();
   expect(screen.queryByText("No issues found")).toBeNull();
-  expect(screen.getByText("Away")).toBeInTheDocument();
+
+  mockFetchRoutes({ "/api/job-snapshots/results/run": { items: [] } });
   await fireEvent.click(screen.getByRole("button", { name: /Retry/ }));
-  expect(retry).toHaveBeenCalled();
+  expect(await screen.findByText("No issues found")).toBeInTheDocument();
 });

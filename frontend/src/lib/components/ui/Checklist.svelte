@@ -1,62 +1,57 @@
-<script lang="ts" module>
-  export type ChecklistOption<T extends string = string> = {
-    id: T;
-    label: string;
-    count?: number | null;
-    checked: boolean;
-    /** Shows its state but cannot be toggled; `title` says why. */
-    disabled?: boolean;
-    title?: string;
-  };
+<script module lang="ts">
+  import CheckboxList, { type CheckOption } from "./CheckboxList.svelte";
 
-  export type ChecklistGroup<T extends string = string> = {
-    key: string;
-    /** Names the group; empty for a list of one group that needs no name. */
-    label: string;
-    /** The media server the group's options belong to, shown as its badge. */
+  export type ChecklistOption<T extends string = string> = CheckOption<T> & {
+    /** The heading it is listed under; options sharing one sit together. */
+    group?: string;
+    /** The media server the group is of, whose badge is its heading. */
     serverId?: number;
-    options: ChecklistOption<T>[];
   };
 </script>
 
 <script lang="ts" generics="T extends string">
   import type { Snippet } from "svelte";
-  import CheckboxList from "./CheckboxList.svelte";
+  import { toggleSelectedValue } from "../../utils/popupSelection";
   import SelectAll from "./SelectAll.svelte";
   import ServerBadge from "./ServerBadge.svelte";
 
   let {
     label,
-    groups,
+    options,
+    selected,
+    onchange,
     allSelected,
-    someSelected,
-    selectAllDisabled = false,
-    ontoggle,
+    someSelected = selected.length > 0,
     ontoggleall,
     notice,
   }: {
     /** Names the list, on the row its select-all control shares. */
     label: string;
-    groups: ChecklistGroup<T>[];
-    /** Whether "everything" is chosen; by default, whether every option is checked. */
+    options: readonly ChecklistOption<T>[];
+    /** The chosen values; one no option offers stays chosen until all are cleared. */
+    selected: readonly T[];
+    onchange: (selected: T[]) => void;
+    /** Whether "everything" is chosen, where that is more than every option. */
     allSelected?: boolean;
-    /** Whether anything is chosen; by default, whether any option is checked. */
+    /** Whether anything is chosen, here or in a list beside this one. */
     someSelected?: boolean;
-    selectAllDisabled?: boolean;
-    /** Left out only by a list without options. */
-    ontoggle?: (groupKey: string, optionId: T) => void;
-    ontoggleall: (checked: boolean) => void;
+    /** Chooses "everything" or nothing, where that is more than every option. */
+    ontoggleall?: (checked: boolean) => void;
     /** Shown in place of the options: while loading, after an error, or when there are none. */
     notice?: Snippet;
   } = $props();
 
   const id = $props.id();
-  let shownGroups = $derived(groups.filter((group) => group.options.length > 0));
-  let options = $derived(shownGroups.flatMap((group) => group.options));
+  let groups = $derived([...Map.groupBy(options, (option) => option.serverId ?? option.group)]);
   let everyChecked = $derived(
-    allSelected ?? (options.length > 0 && options.every((option) => option.checked)),
+    allSelected ??
+      (options.length > 0 && options.every((option) => selected.includes(option.value))),
   );
-  let anyChecked = $derived(someSelected ?? options.some((option) => option.checked));
+
+  function toggleAll(checked: boolean) {
+    if (ontoggleall) ontoggleall(checked);
+    else onchange(checked ? [...new Set([...selected, ...options.map(({ value }) => value)])] : []);
+  }
 </script>
 
 <!-- The list's name and its select-all control share one row, whatever the
@@ -66,38 +61,28 @@
     <span id="{id}-label" class="form-label">{label}</span>
     <SelectAll
       checked={everyChecked}
-      indeterminate={!everyChecked && anyChecked}
+      indeterminate={!everyChecked && someSelected}
       noun={label.toLowerCase()}
-      disabled={selectAllDisabled}
-      ontoggle={ontoggleall}
+      disabled={!ontoggleall && options.length === 0}
+      ontoggle={toggleAll}
     />
   </div>
   {#if notice}
     {@render notice()}
   {:else}
-    {#each shownGroups as group (group.key)}
-      <div
-        class="group"
-        role={group.label ? "group" : undefined}
-        aria-label={group.label || undefined}
-      >
-        {#if group.serverId !== undefined && group.label}
-          <span class="server-heading" aria-hidden="true"
-            ><ServerBadge serverId={group.serverId} /></span
-          >
-        {:else if group.label}
-          <span class="caps-label" aria-hidden="true">{group.label}</span>
+    {#each groups as [key, held] (key)}
+      {const group = $derived(held[0]?.group)}
+      {const serverId = $derived(held[0]?.serverId)}
+      <div class="group" role={group ? "group" : undefined} aria-label={group}>
+        {#if serverId !== undefined}
+          <span class="server-heading" aria-hidden="true"><ServerBadge {serverId} /></span>
+        {:else if group}
+          <span class="caps-label" aria-hidden="true">{group}</span>
         {/if}
         <CheckboxList
-          options={group.options.map((option) => ({
-            value: option.id,
-            label: option.label,
-            count: option.count ?? undefined,
-            disabled: option.disabled,
-            title: option.title,
-          }))}
-          selected={group.options.filter((option) => option.checked).map((option) => option.id)}
-          ontoggle={(optionId) => ontoggle?.(group.key, optionId)}
+          options={held}
+          {selected}
+          ontoggle={(value) => onchange(toggleSelectedValue(selected, value))}
         />
       </div>
     {/each}

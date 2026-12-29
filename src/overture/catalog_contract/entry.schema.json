@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/AutoGitr/OvertureDB/main/schema/entry.schema.json",
   "title": "OvertureDB entry",
-  "description": "One movie, show or movie collection in the version 4 OvertureDB catalog.",
+  "description": "One movie, show or movie collection in the OvertureDB catalog.",
   "type": "object",
   "additionalProperties": false,
   "required": [

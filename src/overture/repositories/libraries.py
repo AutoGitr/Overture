@@ -11,6 +11,7 @@ lazy from overture.db.models.library import Library
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.media_item_copy import MediaItemCopy
 lazy from overture.domain import MediaType
+lazy from overture.repositories.copies import not_removed
 
 
 class ListedLibrary(Protocol):
@@ -91,7 +92,7 @@ class LibraryRepository:
                 col(MediaItemCopy.library_id) == col(Library.id),
                 col(MediaItemCopy.media_type) == col(Library.media_type),
                 col(MediaItemCopy.removed_at).is_(None),
-                col(MediaItem.server_removed_at).is_(None),
+                not_removed(),
             )
             .scalar_subquery()
         )

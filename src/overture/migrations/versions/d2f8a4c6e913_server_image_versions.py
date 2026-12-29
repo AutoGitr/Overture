@@ -30,11 +30,3 @@ def upgrade() -> None:
         with op.batch_alter_table(table) as batch:
             for column in (name for owner, name in _COLUMNS if owner == table):
                 batch.add_column(sa.Column(column, sa.String(), nullable=True))
-
-
-def downgrade() -> None:
-    """The versions go; the next sync after upgrading reads them again."""
-    for table in dict.fromkeys(table for table, _ in _COLUMNS):
-        with op.batch_alter_table(table) as batch:
-            for column in (name for owner, name in _COLUMNS if owner == table):
-                batch.drop_column(column)

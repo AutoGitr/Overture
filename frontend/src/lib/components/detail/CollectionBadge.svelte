@@ -20,7 +20,6 @@
   const catalog = createQuery(() => ({
     ...getCatalogEntryOptions({ path: { media_type: "collection", entry_key: `tmdb-${tmdbId}` } }),
     enabled: catalogEnabled && libraryCollectionId === null,
-    retry: false,
   }));
   let entry = $derived(catalogEnabled ? catalog.data : null);
 </script>

@@ -13,10 +13,8 @@ lazy from overture.collection_rules.fields import (
     FIELDS,
     field_label,
     field_operators,
-    plex_tests,
 )
 lazy from overture.collection_rules.formats import (
-    MAX_COLLECTION_SUMMARY_LENGTH,
     MemberTagFormat,
     SeasonalDate,
     SetTitleFormat,
@@ -44,12 +42,10 @@ lazy from overture.domain import (
     SyncMode,
     TmdbChart,
 )
-lazy from overture.schemas.assets import AssetRead, TitleAssets
+lazy from overture.schemas.assets import TitleAssets
 lazy from overture.schemas.base import PositiveId, PublicText, StrictBaseModel
 lazy from overture.schemas.catalog import CatalogSelections
-lazy from overture.schemas.common import StatusResponse
 lazy from overture.schemas.criteria import FilterGroup
-lazy from overture.schemas.removal import AssetRemoval
 lazy from overture.schemas.validators import (
     CollectionIds,
     GroupName,
@@ -93,18 +89,8 @@ class CollectionRead(StrictBaseModel):
     title: str
     summary: str | None = None
     sort_title: str | None = None
-    sort_title_format: str | None = None
-    summary_format: str | None = None
     collection_group: str | None = None
-    collection_mode: CollectionMode | None = None
     order_type: CollectionOrder = CollectionOrder.RELEASE_ASC
-    collection_filtering: CollectionFiltering | None = None
-    visible_home: bool = False
-    visible_shared: bool = False
-    visible_library: bool = False
-    active_start_mmdd: str | None = None
-    active_end_mmdd: str | None = None
-    delete_when_inactive: bool | None = None
     withheld: bool = False
     #: The gaps in the collection's metadata.
     metadata_issues: list[MetadataIssue] = Field(default_factory=list[MetadataIssue])
@@ -159,10 +145,7 @@ class CollectionDetail(CollectionRead):
     lists_missing: bool = False
     #: Why a theme cannot be stored on this collection, if it cannot.
     theme_unavailable: str | None = None
-    theme_writable: bool = False
     catalog_entry_key: str | None = None
-    #: The catalog entry's title, when OvertureDB has the TMDB collection.
-    catalog_title: str | None = None
     #: The catalog's theme candidates for the collection.
     youtube_id_overturedb: str | None = None
     youtube_id_themerrdb: str | None = None
@@ -180,21 +163,6 @@ class SetCollectionThemeResponse(StrictBaseModel):
     #: ``None`` when the collection is inactive: the sync that puts it back on
     #: the server downloads the theme.
     job_id: str | None
-    #: The theme as stored now; a queued video becomes it once downloaded.
-    theme: AssetRead
-
-
-class DeleteCollectionThemeResponse(StatusResponse):
-    """Collection theme delete response: the theme as it is now."""
-
-    theme: AssetRead
-
-
-class BulkCollectionMonitorUpdate(StrictBaseModel):
-    """Validate bulk collection monitor updates."""
-
-    collection_ids: CollectionIds
-    monitored: bool
 
 
 class CollectionUpdatedEvent(StrictBaseModel):
@@ -205,13 +173,6 @@ class CollectionUpdatedEvent(StrictBaseModel):
     #: collection, which the library lists show. Only then are those lists,
     #: every title of the library, read again.
     titles: bool
-
-
-class CollectionMonitoredEvent(StrictBaseModel):
-    """A collection was monitored or unmonitored; nothing else changed."""
-
-    collection_id: int
-    monitored: bool
 
 
 #: The fewest titles a collection is put on the servers with.
@@ -307,30 +268,12 @@ class CollectionIdentity(StrictBaseModel):
         return value.strip()
 
 
-class CollectionContent(SeasonalWindow, CollectionIdentity):
-    """What a collection is, which a portable file carries: its titles and order."""
-
-    summary: Annotated[str, Field(max_length=MAX_COLLECTION_SUMMARY_LENGTH)] | None = (
-        None
-    )
-    summary_format: SummaryFormat | None = None
-    sort_title: Annotated[str, Field(max_length=200)] | None = None
-    sort_title_format: SortTitleFormat | None = None
-    #: Null inherits the group's or the global default.
-    order_type: CollectionOrder | None = None
-
-
-class CollectionCreate(CollectionIdentity):
-    """Create a collection; its rule names the libraries and holds its settings."""
-
-    rule: CollectionRuleWrite
-
-
-class CollectionUpdate(CollectionIdentity):
+class CollectionWrite(CollectionIdentity):
     """Save what names a collection and its rule, together."""
 
-    #: Its criteria and settings, left out to keep those saved. A collection its
-    #: group's set makes sends its criteria as saved, as the set decides them.
+    #: Its libraries, criteria and settings, which a new collection needs. Left
+    #: out, a saved one keeps its own. A collection its group's set makes sends
+    #: its criteria as saved, as the set decides them.
     rule: CollectionRuleWrite | None = None
 
 
@@ -454,6 +397,17 @@ class CollectionGeneratorBase(StrictBaseModel):
             raise ValueError("Give each collection of the set its own name")
         return self
 
+    def criteria_of(self, media_type: MediaType) -> list[FilterGroup]:
+        """The criteria the set selects titles of *media_type* by, shared ones first."""
+        return [
+            self.criteria,
+            *(
+                value.criteria[media_type]
+                for value in self.custom_values
+                if media_type in value.criteria
+            ),
+        ]
+
 
 class CollectionGenerator(CollectionGeneratorBase):
     """A collection set: its collections in each of its libraries."""
@@ -480,13 +434,6 @@ class CollectionAdoptionRequest(StrictBaseModel):
     """The group a collection joins when Overture adopts it."""
 
     group: RequiredGroupName
-
-
-class CollectionAdoptionPlan(StrictBaseModel):
-    """The rule and TMDB collection adopting a collection would save."""
-
-    rule: CollectionRuleWrite
-    tmdb_collection_id: int | None
 
 
 class CollectionGroupRename(StrictBaseModel):
@@ -666,17 +613,9 @@ class CollectionFieldRead(StrictBaseModel):
     local: bool
     #: Plex smart collections can test it.
     smart: bool
-    #: Smart collections test it through labels Overture keeps on matching
-    #: items, so their members change when Overture syncs, not live.
-    labelled: bool = False
-    #: The library's own status of a title, which library filters test in
-    #: the browser, against the live library list.
-    library_status: bool = False
     #: The values the field can hold, when they are a fixed set; otherwise a
     #: tag field holds the values the library lists.
     choices: list[FieldChoice] = Field(default_factory=list[FieldChoice])
-    #: Any value can be named, beyond those the library holds, such as an ID.
-    free_values: bool = False
     #: Its values are IDs, chosen by the labels the library's values give them.
     by_id: bool = False
     #: Criteria match its values ignoring case, so "drama" matches "Drama".
@@ -704,12 +643,9 @@ class CollectionFieldRead(StrictBaseModel):
             else [],
             local=local,
             smart=smart,
-            labelled=smart and not plex_tests(field, media_type),
-            library_status=spec.library_only,
             choices=[
                 FieldChoice(value=value, label=label) for value, label in spec.choices
             ],
-            free_values=spec.free,
             by_id=spec.by_id,
             ignores_case=spec.kind.ignores_case,
         )
@@ -743,19 +679,14 @@ class CollectionCapabilities(StrictBaseModel):
     supports; each of the others falls back to its nearest.
     """
 
-    #: The kinds of the servers described.
+    #: The kinds of the servers described; only Plex has smart collections, their
+    #: visibility and the labels Overture puts on members.
     server_types: list[ServerType]
     #: One server collection can hold several libraries, of either media type,
     #: on every server described.
     spans_libraries: bool
-    smart: bool
-    #: Plex's visibility, Home promotion and Home order.
-    visibility: bool
-    #: The server takes labels Overture puts on members.
-    member_labels: bool
-    #: Radarr (movies) or Sonarr (shows) can take requests and tags.
-    arr: bool
     orders: list[CollectionOrder]
+    #: The orders of a smart collection, which stays regular beside Plex.
     smart_orders: list[CollectionOrder]
     fields: list[CollectionFieldRead]
     sources: list[CollectionSourceRead]
@@ -797,8 +728,6 @@ class BulkCollectionOperation(StrictBaseModel):
         "apply_sort_title_format",
         "adopt",
         "orphan",
-        "remove_artwork",
-        "remove_themes",
         "delete",
     ]
     #: What ``set_visibility`` and ``set_order`` change: those given, where null
@@ -813,8 +742,6 @@ class BulkCollectionOperation(StrictBaseModel):
     sort_title_format: SortTitleFormat | None = None
     #: Where ``delete`` removes the collections from.
     delete_target: CollectionDeleteTarget = "both"
-    #: What ``remove_artwork`` and ``remove_themes`` remove.
-    removal: AssetRemoval = Field(default_factory=AssetRemoval)
 
     @model_validator(mode="after")
     def validate_operation(self) -> Self:

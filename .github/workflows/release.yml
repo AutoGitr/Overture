@@ -11,16 +11,20 @@ on:
         required: true
         type: string
 
+env:
+  IMAGE: ghcr.io/autogitr/overture
+  DOCKERHUB_IMAGE: autogitr/overture
+  # GHCR has no referrers API, so signatures there would otherwise be tags of IMAGE.
+  SIGNATURES: ghcr.io/autogitr/overture-signatures
+
 concurrency:
   group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   quality:
-    # CI's own native job, skipped here, still needs this to be granted.
     permissions:
       contents: read
-      actions: read
     uses: $/.github/workflows/ci.yml
     with:
       ref: refs/tags/${{ inputs.tag || github.ref_name }}
@@ -33,15 +37,8 @@ jobs:
     with:
       ref: refs/tags/${{ inputs.tag || github.ref_name }}
 
-  release-validation:
-    permissions:
-      contents: read
-    uses: $/.github/workflows/release-validation.yml
-    with:
-      ref: refs/tags/${{ inputs.tag || github.ref_name }}
-
   publish:
-    needs: [quality, native, release-validation]
+    needs: [quality, native]
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     environment: release
@@ -84,13 +81,18 @@ jobs:
           # What is published is built from nothing another run cached.
           enable-cache: false
 
-      - name: Validate tag and release metadata
+      - name: Read the version the tag releases
         id: release
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          uv run --locked python -m scripts.release_metadata --tag "$TAG" \
-            --notes-file release-notes.md --github-output "$GITHUB_OUTPUT"
+          version=$(uv version --short)
+          if [ "$TAG" != "v$version" ]; then
+            echo "$TAG is not the version of the project, $version." >&2
+            exit 1
+          fi
+          uv run --locked python -m scripts.changelog --notes "$version" > release-notes.md
+          echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "created=$(git show -s --format=%cI HEAD)" >> "$GITHUB_OUTPUT"
           echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
@@ -124,8 +126,8 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: |
-            ${{ steps.release.outputs.image }}
-            ${{ steps.release.outputs.dockerhub_image }}
+            ${{ env.IMAGE }}
+            ${{ env.DOCKERHUB_IMAGE }}
           tags: |
             type=semver,pattern={{version}},value=${{ steps.release.outputs.version }}
             type=semver,pattern={{major}}.{{minor}},value=${{ steps.release.outputs.version }}
@@ -134,9 +136,7 @@ jobs:
 
       - name: Refuse to overwrite release artifacts
         env:
-          DOCKERHUB_IMAGE: ${{ steps.release.outputs.dockerhub_image }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          IMAGE: ${{ steps.release.outputs.image }}
           TAG: ${{ inputs.tag || github.ref_name }}
           VERSION: ${{ steps.release.outputs.version }}
         run: |
@@ -161,7 +161,7 @@ jobs:
         with:
           context: .
           platforms: linux/amd64,linux/arm64
-          outputs: type=image,"name=${{ steps.release.outputs.image }},docker.io/${{ steps.release.outputs.dockerhub_image }}",push-by-digest=true,name-canonical=true,push=true
+          outputs: type=image,"name=${{ env.IMAGE }},docker.io/${{ env.DOCKERHUB_IMAGE }}",push-by-digest=true,name-canonical=true,push=true
           build-args: |
             APP_VERSION=${{ steps.release.outputs.version }}
             BUILD_DATE=${{ steps.release.outputs.created }}
@@ -182,7 +182,7 @@ jobs:
           # renovate: datasource=github-releases depName=aquasecurity/trivy
           version: v0.77.0
           scan-type: image
-          image-ref: ${{ steps.release.outputs.image }}@${{ steps.build.outputs.digest }}
+          image-ref: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
           scanners: vuln
           format: table
           severity: CRITICAL,HIGH
@@ -196,7 +196,7 @@ jobs:
         with:
           skip-setup-trivy: true
           scan-type: image
-          image-ref: ${{ steps.release.outputs.image }}@${{ steps.build.outputs.digest }}
+          image-ref: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
           scanners: vuln
           format: table
           severity: CRITICAL,HIGH
@@ -214,9 +214,6 @@ jobs:
         env:
           CERTIFICATE_IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/release.yml@${{ github.ref }}
           DIGEST: ${{ steps.build.outputs.digest }}
-          DOCKERHUB_IMAGE: ${{ steps.release.outputs.dockerhub_image }}
-          IMAGE: ${{ steps.release.outputs.image }}
-          SIGNATURES: ${{ steps.release.outputs.signatures }}
         run: |
           # Verifies with the Docker config in $2, or the logged-in default.
           sign_and_verify() {
@@ -247,7 +244,6 @@ jobs:
       - name: Export the SPDX SBOMs of both platforms
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
-          IMAGE: ${{ steps.release.outputs.image }}
           VERSION: ${{ steps.release.outputs.version }}
         run: |
           for architecture in amd64 arm64; do
@@ -259,81 +255,18 @@ jobs:
 
       - name: Verify both published platforms
         env:
-          APP_PASSWORD_HASH: $argon2id$v=19$m=19456,t=2,p=1$5PshSM2LkBARR0U/VapWcQ$Cyx+v2jMhbD55bxzEKRR07qFy3RE6MU1+PXxS/nJfK4
           DIGEST: ${{ steps.build.outputs.digest }}
-          DOCKERHUB_IMAGE: ${{ steps.release.outputs.dockerhub_image }}
-          IMAGE: ${{ steps.release.outputs.image }}
-          MEDIA_SERVERS: Plex
-          MEDIA_SERVER_PLEX_API_KEY: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-          MEDIA_SERVER_PLEX_TYPE: plex
-          MEDIA_SERVER_PLEX_URL: http://127.0.0.1:32400
           VERSION: ${{ steps.release.outputs.version }}
         run: |
-          set -euo pipefail
-
           docker buildx imagetools inspect "docker.io/$DOCKERHUB_IMAGE@$DIGEST" >/dev/null
-
           for architecture in amd64 arm64; do
-            container="overture-release-$architecture"
-            volume="overture-release-${architecture}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-            network="$volume"
-            cleanup() {
-              docker rm --force "$container" >/dev/null 2>&1 || true
-              docker volume rm "$volume" >/dev/null 2>&1 || true
-              docker network rm "$network" >/dev/null 2>&1 || true
-            }
-            trap cleanup EXIT
-            docker volume create "$volume" >/dev/null
-            # An internal network has no route out; a second container of the
-            # image reaches this one there, as a host would.
-            docker network create --internal "$network" >/dev/null
-            probe() {
-              docker run --rm --network "$network" \
-                --entrypoint python "$IMAGE@$DIGEST" \
-                -c "import sys, urllib.request; body = urllib.request.urlopen(sys.argv[1], timeout=5).read().decode(); sys.exit(len(sys.argv) > 2 and sys.argv[2] not in body)" "http://$container:5885$1" "${2:-}"
-            }
-            docker run --detach --platform "linux/$architecture" --name "$container" \
-              --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=512m \
-              --cap-drop ALL --security-opt no-new-privileges:true \
-              --network "$network" \
-              --volume "$volume:/config" \
-              --env APP_PASSWORD_HASH --env MEDIA_SERVERS \
-              --env MEDIA_SERVER_PLEX_TYPE --env MEDIA_SERVER_PLEX_URL \
-              --env MEDIA_SERVER_PLEX_API_KEY \
-              "$IMAGE@$DIGEST" >/dev/null
-
-            ready=false
-            deadline=$((SECONDS + 180))
-            while (( SECONDS < deadline )); do
-              if probe /api/ready >/dev/null 2>&1; then
-                ready=true
-                break
-              fi
-              running=$(docker inspect --format '{{.State.Running}}' "$container" 2>/dev/null || true)
-              if [ "$running" != true ]; then
-                docker logs "$container" >&2 || true
-                exit 1
-              fi
-              sleep 1
-            done
-            if [ "$ready" != true ]; then
-              echo "Container did not become ready within 180 seconds." >&2
-              docker logs "$container" >&2 || true
-              exit 1
-            fi
-            probe / '<title>Overture</title>'
-            docker exec --interactive "$container" python - \
-              --expected-version "$VERSION" < scripts/container_smoke.py
-            test "$(docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' "$container")" = "$VERSION"
-            cleanup
-            trap - EXIT
+            DOCKER_DEFAULT_PLATFORM="linux/$architecture" \
+              scripts/container-smoke.sh "$IMAGE@$DIGEST" "$VERSION"
           done
 
       - name: Write release artifact metadata
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
-          DOCKERHUB_IMAGE: ${{ steps.release.outputs.dockerhub_image }}
-          IMAGE: ${{ steps.release.outputs.image }}
           VERSION: ${{ steps.release.outputs.version }}
         run: |
           printf '%s@%s\n%s@%s\n' "$IMAGE" "$DIGEST" "docker.io/$DOCKERHUB_IMAGE" "$DIGEST" > image-digest.txt

@@ -11,8 +11,6 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-from overture.migrations.sqltypes import auto_string
-
 revision: str = "c6d2e8f41a90"
 down_revision: str | Sequence[str] | None = "b3a91c4e5f27"
 branch_labels: str | Sequence[str] | None = None
@@ -47,14 +45,3 @@ def upgrade() -> None:
         )
     with op.batch_alter_table("media_collections") as batch:
         batch.alter_column("deselected", server_default=None)
-
-
-def downgrade() -> None:
-    """Keep each movie's first director and drop the set flag."""
-    with op.batch_alter_table("media_collections") as batch:
-        batch.drop_column("deselected")
-    with op.batch_alter_table("media_items") as batch:
-        batch.add_column(sa.Column("director", auto_string(), nullable=True))
-    op.execute("UPDATE media_items SET director = json_extract(directors, '$[0]')")
-    with op.batch_alter_table("media_items") as batch:
-        batch.drop_column("directors")

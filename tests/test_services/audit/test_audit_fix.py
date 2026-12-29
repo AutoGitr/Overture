@@ -1,10 +1,11 @@
 """Fixing audit findings, and verifying the server took each fix."""
 
+lazy import asyncio
 lazy from collections import deque
 lazy from collections.abc import Collection, Mapping, Sequence
 lazy from dataclasses import replace
 lazy from pathlib import Path
-lazy from typing import Any, cast, override
+lazy from typing import Any, override
 
 lazy import pytest
 
@@ -12,54 +13,39 @@ lazy from overture.config import Settings
 lazy from overture.db.ledger import read_asset
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.session import Database
-lazy from overture.domain import ArtType, JobKind, MediaType, ServerAsset, ServerType
+lazy from overture.domain import (
+    ArtType,
+    JobKind,
+    LifecycleStatus,
+    MediaType,
+    ServerAsset,
+    ServerType,
+)
 lazy from overture.media_servers.errors import MediaServerError
-lazy from overture.media_servers.jellyfin import JellyfinProvider
-lazy from overture.media_servers.plex import PlexProvider
-lazy from overture.media_servers.plex.provider import (
-    PlexCollections,
-    PlexCollectionThemes,
-)
-lazy from overture.schemas.audit import (
-    AuditRefreshTarget,
-    AuditResult,
-    AuditStatus,
-    AuditThemeDeleteTarget,
-    FixAuditRequest,
-)
+lazy from overture.media_servers.jellyfin.provider import JellyfinProvider
+lazy from overture.media_servers.plex.collections import PlexCollections
+lazy from overture.media_servers.plex.provider import PlexProvider
+lazy from overture.schemas.audit import AuditResult, AuditStatus
+lazy from overture.schemas.job_snapshots import FindingSelection
 lazy from overture.services.art.collection_art import CollectionArtService
+lazy from overture.services.audit import context as audit_context
 lazy from overture.services.audit import fix as module
 lazy from overture.services.audit.context import AuditContext
-lazy from overture.services.audit.fix import (
-    PENDING,
-    VERIFIED,
-    AuditRowKey,
-    RowFix,
-)
-lazy from overture.services.audit.work import AuditTarget, CollectionAuditTarget
-lazy from overture.services.downloads.theme import DownloadThemeHandler
-lazy from overture.services.downloads.youtube import ThemeAudio, YouTubeResolver
-lazy from overture.services.image_workers import ImageWorkers
+lazy from overture.services.audit.work import AuditTarget
 lazy from overture.services.servers.identity import ServerCopy
-lazy from overture.services.storage.assets import AssetStorage
-lazy from overture.utils.errors import ConflictError
-lazy from overture.utils.time import utc_now
-lazy from overture.ws.events import validate_event_payload
+lazy from overture.services.storage.content import Content
+lazy from overture.utils.errors import InvalidRequestError
+lazy from tests.helpers.audit_helpers import MakeContext
 lazy from tests.helpers.collection_helpers import stored_collection
-lazy from tests.helpers.factories import seed_theme
+lazy from tests.helpers.factories import seed_theme, theme_audio
 lazy from tests.helpers.media_servers import TEST_SERVER_ID, configure, server_of
-lazy from tests.helpers.publishers import NullEventPublisher
 lazy from tests.helpers.runtime_helpers import (
-    FINISHED,
     JobProbe,
     NoopProviderRegistry,
-    StaticImageClients,
     finish_run,
-    make_local_assets,
     make_runtime,
-    make_server_copies,
+    make_theme_handler,
     run_findings,
-    unused,
 )
 
 
@@ -104,7 +90,7 @@ class ServerView:
     async def audit_target(
         self, target: AuditTarget, **_kwargs: object
     ) -> list[AuditResult]:
-        key = (target.item_id, target.asset)
+        key = (target.item_id or 0, target.asset)
         self.checks.append(key)
         remaining = self._differences[key]
         difference = remaining.popleft() if len(remaining) > 1 else remaining[0]
@@ -127,30 +113,6 @@ def immediate_checks(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(module, "CHECK_INTERVAL_SECONDS", 0)
 
 
-def _context(
-    tmp_path: Path, *, app_config: Settings, database: Database
-) -> AuditContext:
-    image_workers = ImageWorkers(app_config.IMAGE_WORKERS)
-    return AuditContext(
-        collection_art=unused(CollectionArtService),
-        provider_registry=NoopProviderRegistry(),
-        asset_storage=AssetStorage(app_config=app_config),
-        local_assets=make_local_assets(
-            app_config=app_config, database=database, image_workers=image_workers
-        ),
-        image_workers=image_workers,
-        database=database,
-        server_copies=make_server_copies(
-            app_config=app_config,
-            image_clients=StaticImageClients(),
-            config_dir=tmp_path,
-            image_workers=image_workers,
-        ),
-        theme_handler=unused(DownloadThemeHandler),
-        publisher=NullEventPublisher(),
-    )
-
-
 async def _add_items(database: Database, *titles: str) -> None:
     async with database.write_session() as session:
         for item_id, title in enumerate(titles, start=1):
@@ -165,43 +127,67 @@ def _resolve_to(monkeypatch: pytest.MonkeyPatch, ids: Mapping[int, str | None]) 
         provider = provider_registry.get(TEST_SERVER_ID)
         return [] if found is None else [ServerCopy(provider, found)]
 
-    monkeypatch.setattr(module, "resolve_owners", resolve)
+    monkeypatch.setattr(audit_context, "resolve_owners", resolve)
+
+
+def _finding(
+    asset: ServerAsset = ServerAsset.POSTER,
+    *,
+    item_id: int | None = 1,
+    collection_id: int | None = None,
+    server_id: int | None = TEST_SERVER_ID,
+    server_item_id: str | None = "plex-1",
+    theme_id: str | None = None,
+    refresh_error: str | None = None,
+) -> AuditResult:
+    """A file an audit found to differ from what a server shows."""
+    theme = asset is ServerAsset.THEME
+    return AuditResult(
+        kind="theme" if theme else "art",
+        item_id=item_id if collection_id is None else None,
+        collection_id=collection_id,
+        art_type=asset,
+        status=AuditStatus.THEME_MISMATCH if theme else AuditStatus.PHASH_MISMATCH,
+        title="Movie",
+        server_id=server_id,
+        server_item_id=server_item_id,
+        theme_id=theme_id,
+        refresh_error=refresh_error,
+    )
+
+
+#: Where a fix can leave a finding, but for the reason it failed.
+PENDING, FIXED = "pending", "fixed"
 
 
 async def _run(
-    probe: JobProbe,
-    *,
-    art: Sequence[AuditRefreshTarget] = (),
-    themes: Sequence[AuditThemeDeleteTarget] = (),
-    provider: Any,
-    context: AuditContext,
-) -> list[dict[AuditRowKey, RowFix]]:
-    marks: list[dict[AuditRowKey, RowFix]] = []
+    probe: JobProbe, *findings: AuditResult, provider: Any, context: AuditContext
+) -> list[dict[int, str]]:
+    """Fix *findings*; return where each save left the findings, by their places."""
+    saves: list[dict[int, str]] = []
 
-    async def mark(fixes: Mapping[AuditRowKey, RowFix]) -> None:
-        if fixes:
-            marks.append(dict(fixes))
+    async def save(changed: Mapping[int, AuditResult]) -> None:
+        saves.append(
+            {
+                place: FIXED if finding.refreshed else finding.refresh_error or PENDING
+                for place, finding in changed.items()
+            }
+        )
 
-    await module.run_audit_fix(
-        art,
-        themes,
-        probe.context,
-        audit_context=replace(
-            context, provider_registry=NoopProviderRegistry(provider)
-        ),
-        mark=mark,
+    await probe.run(
+        module.run_audit_fix,
+        module.plan_fixes(dict(enumerate(findings))),
+        context=replace(context, provider_registry=NoopProviderRegistry(provider)),
+        save=save,
     )
-    for event, payload in probe.events:
-        validate_event_payload(event, payload)
-    return marks
+    return saves
 
 
 async def test_art_rows_turn_verified_only_once_the_server_shows_the_local_file(
-    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     *,
-    app_config: Settings,
     database: Database,
+    make_context: MakeContext,
 ) -> None:
     await _add_items(database, "Movie")
     _resolve_to(monkeypatch, {1: "plex-1"})
@@ -210,31 +196,22 @@ async def test_art_rows_turn_verified_only_once_the_server_shows_the_local_file(
     monkeypatch.setattr(module, "audit_target", server.audit_target)
     provider = FakeProvider()
     probe = JobProbe(JobKind.AUDIT_FIX, database)
-    poster = ("art", 1, None, "poster", 1)
-    background = ("art", 1, None, "background", 1)
 
-    marks = await _run(
+    saves = await _run(
         probe,
-        art=[
-            AuditRefreshTarget(server_id=1, item_id=1, art_type=ArtType.POSTER),
-            AuditRefreshTarget(server_id=1, item_id=1, art_type=ArtType.BACKGROUND),
-        ],
+        _finding(ServerAsset.POSTER),
+        _finding(ServerAsset.BACKGROUND),
         provider=provider,
-        context=_context(tmp_path, app_config=app_config, database=database),
+        context=make_context(),
     )
 
     # One refresh for the item, unlocking only the slots being fixed.
     assert provider.calls == [("refresh", "plex-1", ["background", "poster"])]
-    # Each row settles on its own check: the background first, then the poster.
-    assert marks == [
-        {poster: PENDING, background: PENDING},
-        {background: VERIFIED},
-        {poster: VERIFIED},
-    ]
+    # Each finding settles on its own check: the background first, then the poster.
+    assert saves == [{0: PENDING, 1: PENDING}, {1: FIXED}, {0: FIXED}]
     terminal = probe.terminal()
-    event = terminal.event
-    payload = terminal.payload.model_dump(mode="json")
-    assert event == "audit.fix.completed"
+    payload = terminal.model_dump(mode="json")
+    assert terminal.status is LifecycleStatus.COMPLETED
     assert (
         payload["done"],
         payload["total"],
@@ -242,32 +219,44 @@ async def test_art_rows_turn_verified_only_once_the_server_shows_the_local_file(
     ) == (2, 2, 2)
 
 
+@pytest.mark.parametrize(
+    ("server_id", "difference"),
+    [
+        (TEST_SERVER_ID, "d=12"),
+        # What fails before a server is compared is about none.
+        (None, "Local art file is missing"),
+        # Another server's copy says nothing about the one that was fixed.
+        (9, "The media server no longer holds it"),
+    ],
+)
 async def test_rows_the_server_never_takes_end_unchanged_with_the_latest_difference(
-    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    server_id: int | None,
+    difference: str,
     *,
-    app_config: Settings,
     database: Database,
+    make_context: MakeContext,
 ) -> None:
     monkeypatch.setattr(module, "IDLE_TIMEOUT_SECONDS", 0)
     await _add_items(database, "Movie")
     _resolve_to(monkeypatch, {1: "plex-1"})
-    monkeypatch.setattr(
-        module, "audit_target", ServerView({(1, "poster"): ["d=12"]}).audit_target
-    )
+    shown = _finding(server_id=server_id).model_copy(update={"reason": difference})
+
+    async def audited(*_args: object, **_kwargs: object) -> list[AuditResult]:
+        return [shown]
+
+    monkeypatch.setattr(module, "audit_target", audited)
     probe = JobProbe(JobKind.AUDIT_FIX, database)
 
-    marks = await _run(
+    saves = await _run(
         probe,
-        art=[AuditRefreshTarget(server_id=1, item_id=1, art_type=ArtType.POSTER)],
+        _finding(),
         provider=FakeProvider(),
-        context=_context(tmp_path, app_config=app_config, database=database),
+        context=make_context(),
     )
 
-    assert marks[-1] == {
-        ("art", 1, None, "poster", 1): RowFix(error="Still differs after refresh: d=12")
-    }
-    payload = probe.terminal().payload.model_dump(mode="json")
+    assert saves[-1] == {0: f"Still differs after refresh: {difference}"}
+    payload = probe.terminal().model_dump(mode="json")
     assert (
         payload["done"],
         payload["log_targets"].get("Mismatch", 0),
@@ -275,59 +264,68 @@ async def test_rows_the_server_never_takes_end_unchanged_with_the_latest_differe
     ) == (1, 1, 0)
 
 
-async def test_a_stopped_fix_leaves_unsettled_rows_without_an_outcome(
-    tmp_path: Path,
+async def test_a_stopped_fix_lets_the_server_finish_and_leaves_the_rest(
     monkeypatch: pytest.MonkeyPatch,
     *,
-    app_config: Settings,
     database: Database,
+    make_context: MakeContext,
 ) -> None:
     await _add_items(database, "Movie")
     _resolve_to(monkeypatch, {1: "plex-1"})
     server = ServerView({(1, "poster"): ["d=12"]})
     monkeypatch.setattr(module, "audit_target", server.audit_target)
-    probe = JobProbe(JobKind.AUDIT_FIX, database, stop_requested=True)
+    probe = JobProbe(JobKind.AUDIT_FIX, database)
+    asked, answered = asyncio.Event(), asyncio.Event()
 
-    marks = await _run(
-        probe,
-        art=[AuditRefreshTarget(server_id=1, item_id=1, art_type=ArtType.POSTER)],
-        provider=FakeProvider(),
-        context=_context(tmp_path, app_config=app_config, database=database),
+    class SlowProvider(FakeProvider):
+        @override
+        async def refresh_item(
+            self, item_id: str, *, unlock: Collection[ServerAsset]
+        ) -> None:
+            asked.set()
+            await answered.wait()
+            await super().refresh_item(item_id, unlock=unlock)
+
+    provider = SlowProvider()
+    fixing = asyncio.create_task(
+        _run(
+            probe,
+            _finding(),
+            provider=provider,
+            context=make_context(),
+        )
     )
+    await asked.wait()
+    assert probe.slot.stop()
+    await asyncio.sleep(0)
+    answered.set()
 
-    assert marks == [{("art", 1, None, "poster", 1): PENDING}]
+    assert await fixing == [{0: PENDING}]
+    assert provider.calls == [("refresh", "plex-1", ["poster"])]
     assert server.checks == []
-    assert probe.terminal().event == "audit.fix.stopped"
+    assert probe.terminal().status is LifecycleStatus.STOPPED
 
 
 async def test_themes_are_deleted_before_one_refresh_that_unlocks_the_theme(
-    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     *,
-    app_config: Settings,
     database: Database,
+    make_context: MakeContext,
 ) -> None:
     await _add_items(database, "Show")
+    _resolve_to(monkeypatch, {1: "jf-1"})
     monkeypatch.setattr(
         module, "audit_target", ServerView({(1, "theme"): [None]}).audit_target
     )
     provider = FakeProvider()
     probe = JobProbe(JobKind.AUDIT_FIX, database)
-    first = ("theme", 1, "jf-1", "theme-a", 1)
-    second = ("theme", 1, "jf-1", "theme-b", 1)
 
-    marks = await _run(
+    saves = await _run(
         probe,
-        themes=[
-            AuditThemeDeleteTarget(
-                server_id=1, item_id=1, server_item_id="jf-1", theme_id="theme-a"
-            ),
-            AuditThemeDeleteTarget(
-                server_id=1, item_id=1, server_item_id="jf-1", theme_id="theme-b"
-            ),
-        ],
+        _finding(ServerAsset.THEME, server_item_id="jf-1", theme_id="theme-a"),
+        _finding(ServerAsset.THEME, server_item_id="jf-1", theme_id="theme-b"),
         provider=provider,
-        context=_context(tmp_path, app_config=app_config, database=database),
+        context=make_context(),
     )
 
     assert provider.calls == [
@@ -335,19 +333,19 @@ async def test_themes_are_deleted_before_one_refresh_that_unlocks_the_theme(
         ("delete", "jf-1", "theme-b"),
         ("refresh", "jf-1", ["theme"]),
     ]
-    assert marks[-1] == {first: VERIFIED, second: VERIFIED}
+    assert saves[-1] == {0: FIXED, 1: FIXED}
     # Both server themes belong to one local file, so the run fixes one target.
-    assert probe.terminal().payload.model_dump(mode="json")["total"] == 1
+    assert probe.terminal().model_dump(mode="json")["total"] == 1
 
 
 async def test_a_failed_theme_delete_skips_the_refresh_and_marks_its_rows(
-    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     *,
-    app_config: Settings,
     database: Database,
+    make_context: MakeContext,
 ) -> None:
     await _add_items(database, "Show")
+    _resolve_to(monkeypatch, {1: "jf-1"})
     server = ServerView({(1, "theme"): [None]})
     monkeypatch.setattr(module, "audit_target", server.audit_target)
     provider = FakeProvider(
@@ -355,63 +353,48 @@ async def test_a_failed_theme_delete_skips_the_refresh_and_marks_its_rows(
     )
     probe = JobProbe(JobKind.AUDIT_FIX, database)
 
-    marks = await _run(
+    saves = await _run(
         probe,
-        themes=[
-            AuditThemeDeleteTarget(
-                server_id=1, item_id=1, server_item_id="plex-1", theme_id="plex-1"
-            )
-        ],
+        _finding(ServerAsset.THEME, server_item_id="jf-1", theme_id="theme-a"),
         provider=provider,
-        context=_context(tmp_path, app_config=app_config, database=database),
+        context=make_context(),
     )
 
-    assert provider.calls == [("delete", "plex-1", "plex-1")]
-    assert marks[-1] == {
-        ("theme", 1, "plex-1", "plex-1", 1): RowFix(
-            error="Media server returned an error"
-        )
-    }
+    assert provider.calls == [("delete", "jf-1", "theme-a")]
+    assert saves[-1] == {0: "Media server returned an error"}
     assert server.checks == []
-    assert (
-        probe.terminal().payload.model_dump(mode="json")["log_targets"].get("Error", 0)
-        == 1
-    )
+    assert probe.terminal().model_dump(mode="json")["log_targets"].get("Error", 0) == 1
 
 
 async def test_fix_failures_settle_as_errors_without_a_check(
-    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     *,
-    app_config: Settings,
     database: Database,
+    make_context: MakeContext,
 ) -> None:
-    await _add_items(database, "Unresolved", "Refused")
-    _resolve_to(monkeypatch, {1: None, 2: "plex-2"})
+    await _add_items(database, "Unresolved", "Refused", "Replaced")
+    _resolve_to(monkeypatch, {1: None, 2: "plex-2", 3: "plex-4"})
     server = ServerView({})
     monkeypatch.setattr(module, "audit_target", server.audit_target)
     provider = FakeProvider(refresh_error=MediaServerError("Media server is offline"))
     probe = JobProbe(JobKind.AUDIT_FIX, database)
 
-    marks = await _run(
+    saves = await _run(
         probe,
-        art=[
-            AuditRefreshTarget(server_id=1, item_id=1, art_type=ArtType.POSTER),
-            AuditRefreshTarget(server_id=1, item_id=2, art_type=ArtType.POSTER),
-            AuditRefreshTarget(server_id=1, item_id=3, art_type=ArtType.POSTER),
-        ],
+        _finding(item_id=1, server_item_id="plex-1"),
+        _finding(item_id=2, server_item_id="plex-2"),
+        _finding(item_id=3, server_item_id="plex-3"),
         provider=provider,
-        context=_context(tmp_path, app_config=app_config, database=database),
+        context=make_context(),
     )
 
-    errors = {key: fix.error for key, fix in marks[-1].items()}
-    assert (
-        errors["art", 1, None, "poster", 1] == "Could not resolve media-server item ID"
-    )
-    assert errors["art", 2, None, "poster", 1]
-    assert errors["art", 3, None, "poster", 1] == "Item not found"
+    assert saves[-1] == {
+        0: "Could not resolve media-server item ID",
+        1: "Media server is offline",
+        2: "Could not resolve media-server item ID",
+    }
     assert server.checks == []
-    payload = probe.terminal().payload.model_dump(mode="json")
+    payload = probe.terminal().model_dump(mode="json")
     assert (payload["done"], payload["log_targets"].get("Error", 0)) == (3, 3)
 
 
@@ -436,56 +419,30 @@ async def test_the_service_fixes_art_and_themes_in_one_run_and_marks_the_rows(
         database=database,
         provider_registry=NoopProviderRegistry(provider),
     )
-    audit = runtime.background_jobs.audit
-    await finish_run(
+    audit = runtime.jobs[JobKind.AUDIT]
+    chosen = await finish_run(
         audit,
         database,
-        AuditResult(
-            kind="art",
-            item_id=1,
-            art_type=ServerAsset.POSTER,
-            status=AuditStatus.PHASH_MISMATCH,
-            title="Movie",
-            server_id=1,
-            refresh_error="Still differs after refresh: d=12",
-        ),
-        AuditResult(
-            kind="theme",
-            item_id=1,
-            art_type=ServerAsset.THEME,
-            status=AuditStatus.THEME_MISMATCH,
-            title="Movie",
-            server_id=1,
-            server_item_id="plex-1",
-            theme_id="plex-1",
-        ),
+        _finding(refresh_error="Still differs after refresh: d=12"),
+        _finding(ServerAsset.BACKGROUND),
+        _finding(ServerAsset.THEME, theme_id="theme-a"),
     )
 
     response = await runtime.audit.fix(
-        FixAuditRequest(
-            snapshot_finished_at=FINISHED,
-            targets=[
-                AuditRefreshTarget(server_id=1, item_id=1, art_type=ArtType.POSTER)
-            ],
-            themes=[
-                AuditThemeDeleteTarget(
-                    server_id=1, item_id=1, server_item_id="plex-1", theme_id="plex-1"
-                )
-            ],
-        )
+        FindingSelection(run_id=chosen.run_id, findings=[0, 2])
     )
-    await runtime.background_jobs.audit_fix.wait_idle()
+    await runtime.jobs[JobKind.AUDIT_FIX].wait_idle()
 
     assert response.status == "started"
     # One item is refreshed once, unlocking both fixed assets.
     assert provider.calls == [
-        ("delete", "plex-1", "plex-1"),
+        ("delete", "plex-1", "theme-a"),
         ("refresh", "plex-1", ["poster", "theme"]),
     ]
     assert [
-        (row["kind"], row["refreshed"], row["refresh_error"])
+        (row["art_type"], row["refreshed"], row["refresh_error"])
         for row in await run_findings(audit, database)
-    ] == [("art", True, None), ("theme", True, None)]
+    ] == [("poster", True, None), ("background", None, None), ("theme", True, None)]
 
 
 class Reuploads(CollectionArtService):
@@ -500,11 +457,10 @@ class Reuploads(CollectionArtService):
 
 
 async def test_a_collection_image_is_uploaded_again_then_verified(
-    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     *,
-    app_config: Settings,
     database: Database,
+    make_context: MakeContext,
 ) -> None:
     async with database.write_session() as session:
         session.add(
@@ -513,14 +469,11 @@ async def test_a_collection_image_is_uploaded_again_then_verified(
                 server_item_id="box",
                 media_type=MediaType.MOVIE,
                 title="Saga",
-                last_synced_at=utc_now(),
             )
         )
 
-    async def audited(
-        target: CollectionAuditTarget, **_kwargs: object
-    ) -> list[AuditResult]:
-        assert target == CollectionAuditTarget(4, ServerAsset.POSTER)
+    async def audited(target: AuditTarget, **_kwargs: object) -> list[AuditResult]:
+        assert target == AuditTarget(ServerAsset.POSTER, collection_id=4)
         return [
             AuditResult(
                 kind="art",
@@ -536,29 +489,27 @@ async def test_a_collection_image_is_uploaded_again_then_verified(
     reuploads = Reuploads()
     provider = FakeProvider()
 
-    marks = await _run(
+    saves = await _run(
         JobProbe(JobKind.AUDIT_FIX, database),
-        art=[AuditRefreshTarget(server_id=1, collection_id=4, art_type=ArtType.POSTER)],
+        _finding(collection_id=4),
         provider=provider,
         context=replace(
-            _context(tmp_path, app_config=app_config, database=database),
+            make_context(),
             collection_art=reuploads,
         ),
     )
 
-    row = ("collection", 4, None, "poster", 1)
     assert reuploads.sent == [(4, ArtType.POSTER)]
     # Nothing of an item is refreshed for a collection.
     assert provider.calls == []
-    assert marks == [{row: PENDING}, {row: VERIFIED}]
+    assert saves == [{0: PENDING}, {0: FIXED}]
 
 
 async def test_a_collection_image_fixed_across_servers_uploads_once(
-    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     *,
-    app_config: Settings,
     database: Database,
+    make_context: MakeContext,
 ) -> None:
     async with database.write_session() as session:
         session.add(
@@ -567,14 +518,11 @@ async def test_a_collection_image_fixed_across_servers_uploads_once(
                 server_item_id="box",
                 media_type=MediaType.MOVIE,
                 title="Saga",
-                last_synced_at=utc_now(),
             )
         )
 
-    async def audited(
-        target: CollectionAuditTarget, **_kwargs: object
-    ) -> list[AuditResult]:
-        assert target == CollectionAuditTarget(4, ServerAsset.POSTER)
+    async def audited(target: AuditTarget, **_kwargs: object) -> list[AuditResult]:
+        assert target == AuditTarget(ServerAsset.POSTER, collection_id=4)
         return [
             AuditResult(
                 kind="art",
@@ -590,28 +538,19 @@ async def test_a_collection_image_fixed_across_servers_uploads_once(
     monkeypatch.setattr(module, "audit_target", audited)
     reuploads = Reuploads()
 
-    marks = await _run(
+    saves = await _run(
         JobProbe(JobKind.AUDIT_FIX, database),
-        art=[
-            AuditRefreshTarget(
-                server_id=server_id, collection_id=4, art_type=ArtType.POSTER
-            )
-            for server_id in (1, 2)
-        ],
+        _finding(collection_id=4, server_id=1),
+        _finding(collection_id=4, server_id=2),
         provider=FakeProvider(),
         context=replace(
-            _context(tmp_path, app_config=app_config, database=database),
+            make_context(),
             collection_art=reuploads,
         ),
     )
 
-    first = ("collection", 4, None, "poster", 1)
-    second = ("collection", 4, None, "poster", 2)
     assert reuploads.sent == [(4, ArtType.POSTER)]
-    assert marks == [
-        {first: PENDING, second: PENDING},
-        {first: VERIFIED, second: VERIFIED},
-    ]
+    assert saves == [{0: PENDING, 1: PENDING}, {0: FIXED, 1: FIXED}]
 
 
 class _FakeCollectionThemeResolver:
@@ -627,37 +566,26 @@ class _FakeCollectionThemeResolver:
         progress_callback: object = None,
         *,
         normalize_loudness: bool = False,
-    ) -> ThemeAudio:
+    ) -> tuple[Content, str | None]:
         del youtube_id, min_duration, max_duration, progress_callback
         del normalize_loudness
-        return ThemeAudio(
-            audio_bytes=self._audio_bytes,
-            title="Saga Theme",
-            duration=90,
-            fingerprint=self._fingerprint,
-        )
+        return theme_audio(self._audio_bytes, self._fingerprint, 90), "Saga Theme"
 
 
 async def test_a_plex_collection_theme_is_uploaded_again_then_verified(
-    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     *,
     app_config: Settings,
     database: Database,
+    make_context: MakeContext,
 ) -> None:
     uploaded: list[tuple[str, bytes]] = []
 
-    class Themes(PlexCollectionThemes):
+    class Themes(PlexCollections):
         @override
         async def upload(self, server_item_id: str, mp3_bytes: bytes) -> str:
             uploaded.append((server_item_id, mp3_bytes))
             return "/library/metadata/box/theme/2"
-
-    class PlexThemeProvider(PlexProvider):
-        def __init__(self, **options: Any) -> None:
-            super().__init__(**options)
-            self.collections = PlexCollections(self)
-            self.collections.themes = Themes(self.client)
 
     async with database.write_session() as session:
         session.add(
@@ -667,17 +595,14 @@ async def test_a_plex_collection_theme_is_uploaded_again_then_verified(
                     server_item_id="box",
                     media_type=MediaType.MOVIE,
                     title="Saga",
-                    last_synced_at=utc_now(),
                 ),
                 "VENZKx1iFzA",
                 uploaded_as="/library/metadata/box/theme/1",
             )
         )
 
-    async def audited(
-        target: CollectionAuditTarget, **_kwargs: object
-    ) -> list[AuditResult]:
-        assert target == CollectionAuditTarget(4, ServerAsset.THEME)
+    async def audited(target: AuditTarget, **_kwargs: object) -> list[AuditResult]:
+        assert target == AuditTarget(ServerAsset.THEME, collection_id=4)
         return [
             AuditResult(
                 kind="theme",
@@ -691,41 +616,29 @@ async def test_a_plex_collection_theme_is_uploaded_again_then_verified(
         ]
 
     monkeypatch.setattr(module, "audit_target", audited)
-    handler = DownloadThemeHandler(
-        asset_storage=unused(AssetStorage),
-        youtube_resolver=cast(
-            "YouTubeResolver", _FakeCollectionThemeResolver(b"new-mp3", "new-fp")
-        ),
-        database=database,
+    provider = PlexProvider(
+        server_of(app_config), server_id=TEST_SERVER_ID, app_config=app_config
     )
-    marks = await _run(
+    provider.collections = Themes(provider)
+    handler = make_theme_handler(
+        _FakeCollectionThemeResolver(b"new-mp3", "new-fp"), provider, database=database
+    )
+    saves = await _run(
         JobProbe(JobKind.AUDIT_FIX, database),
-        themes=[
-            AuditThemeDeleteTarget(
-                server_id=1,
-                collection_id=4,
-                server_item_id="box",
-                theme_id="box",
-            )
-        ],
-        provider=PlexThemeProvider(
-            server=server_of(app_config),
-            server_id=TEST_SERVER_ID,
-            app_config=app_config,
-        ),
+        _finding(ServerAsset.THEME, collection_id=4, server_item_id="box"),
+        provider=provider,
         context=replace(
-            _context(tmp_path, app_config=app_config, database=database),
+            make_context(),
             theme_handler=handler,
         ),
     )
 
-    row_key = ("collection", 4, None, "theme", 1)
     assert uploaded == [("box", b"new-mp3")]
     async with database.read_session() as session:
         stored = await session.get(type(stored_collection(server_item_id="x")), 4)
         assert stored is not None
         assert read_asset(stored, ServerAsset.THEME).fingerprint == "new-fp"
-    assert marks == [{row_key: PENDING}, {row_key: VERIFIED}]
+    assert saves == [{0: PENDING}, {0: FIXED}]
 
 
 async def test_a_jellyfin_collection_theme_is_written_to_folder_then_verified(
@@ -734,6 +647,7 @@ async def test_a_jellyfin_collection_theme_is_written_to_folder_then_verified(
     *,
     app_config: Settings,
     database: Database,
+    make_context: MakeContext,
 ) -> None:
     refreshed: list[str] = []
 
@@ -757,16 +671,13 @@ async def test_a_jellyfin_collection_theme_is_written_to_folder_then_verified(
                     media_type=MediaType.MOVIE,
                     title="Saga",
                     server_path="/config/collections/Saga [boxset]",
-                    last_synced_at=utc_now(),
                 ),
                 "VENZKx1iFzA",
             )
         )
 
-    async def audited(
-        target: CollectionAuditTarget, **_kwargs: object
-    ) -> list[AuditResult]:
-        assert target == CollectionAuditTarget(4, ServerAsset.THEME)
+    async def audited(target: AuditTarget, **_kwargs: object) -> list[AuditResult]:
+        assert target == AuditTarget(ServerAsset.THEME, collection_id=4)
         assert (folder / "theme.mp3").read_bytes() == b"jf-mp3"
         return [
             AuditResult(
@@ -781,101 +692,92 @@ async def test_a_jellyfin_collection_theme_is_written_to_folder_then_verified(
         ]
 
     monkeypatch.setattr(module, "audit_target", audited)
-    handler = DownloadThemeHandler(
-        asset_storage=unused(AssetStorage),
-        youtube_resolver=cast(
-            "YouTubeResolver", _FakeCollectionThemeResolver(b"jf-mp3", "jf-fp")
-        ),
-        database=database,
+    provider = JellyfinThemeProvider(
+        server=server_of(app_config, ServerType.JELLYFIN),
+        server_id=TEST_SERVER_ID,
+        app_config=app_config,
     )
-    marks = await _run(
+    handler = make_theme_handler(
+        _FakeCollectionThemeResolver(b"jf-mp3", "jf-fp"), provider, database=database
+    )
+    saves = await _run(
         JobProbe(JobKind.AUDIT_FIX, database),
-        themes=[
-            AuditThemeDeleteTarget(
-                server_id=1,
-                collection_id=4,
-                server_item_id="box",
-            )
-        ],
-        provider=JellyfinThemeProvider(
-            server=server_of(app_config, ServerType.JELLYFIN),
-            server_id=TEST_SERVER_ID,
-            app_config=app_config,
-        ),
+        _finding(ServerAsset.THEME, collection_id=4, server_item_id="box"),
+        provider=provider,
         context=replace(
-            _context(tmp_path, app_config=app_config, database=database),
+            make_context(),
             theme_handler=handler,
         ),
     )
 
-    row_key = ("collection", 4, None, "theme", 1)
     assert refreshed == ["box"]
-    assert marks == [{row_key: PENDING}, {row_key: VERIFIED}]
+    assert saves == [{0: PENDING}, {0: FIXED}]
 
 
 async def test_a_fix_keeps_checking_until_the_server_takes_it(
-    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     *,
-    app_config: Settings,
     database: Database,
+    make_context: MakeContext,
 ) -> None:
     """A failed check, or a server that shows nothing yet, is not the end of it."""
     await _add_items(database, "Movie")
+    _resolve_to(monkeypatch, {1: "jf-1"})
     server = ServerView({(1, "theme"): [None]})
-    answers: deque[object] = deque([ConflictError("busy"), []])
+    failed = _finding(ServerAsset.THEME, server_id=None)
+    answers = deque([[failed], []])
 
-    async def audit_target(target: AuditTarget, **options: object) -> Any:
-        if not answers:
-            return await server.audit_target(target, **options)
-        answer = answers.popleft()
-        if isinstance(answer, Exception):
-            raise answer
-        return answer
+    async def audit_target(target: AuditTarget, **options: object) -> list[AuditResult]:
+        if answers:
+            return answers.popleft()
+        return await server.audit_target(target, **options)
 
     monkeypatch.setattr(module, "audit_target", audit_target)
     provider = FakeProvider()
     probe = JobProbe(JobKind.AUDIT_FIX, database)
 
-    marks = await _run(
+    saves = await _run(
         probe,
-        themes=[AuditThemeDeleteTarget(server_id=1, item_id=1, server_item_id="jf-1")],
+        _finding(ServerAsset.THEME, server_item_id="jf-1"),
         provider=provider,
-        context=_context(tmp_path, app_config=app_config, database=database),
+        context=make_context(),
     )
 
     # The server has no theme to delete, so it is only refreshed.
     assert provider.calls == [("refresh", "jf-1", ["theme"])]
-    assert marks[-1] == {("theme", 1, "jf-1", None, 1): VERIFIED}
+    assert saves[-1] == {0: FIXED}
 
 
 async def test_a_fix_of_what_is_gone_fails_at_once(
     tmp_path: Path, *, app_config: Settings, database: Database
 ) -> None:
-    await _add_items(database, "Movie")
-    probe = JobProbe(JobKind.AUDIT_FIX, database)
-
-    marks = await _run(
-        probe,
-        art=[
-            AuditRefreshTarget(server_id=9, item_id=1, art_type=ArtType.POSTER),
-            AuditRefreshTarget(server_id=1, collection_id=7, art_type=ArtType.POSTER),
-        ],
-        provider=FakeProvider(),
-        context=_context(tmp_path, app_config=app_config, database=database),
+    runtime = make_runtime(
+        config_dir=tmp_path,
+        app_config=app_config,
+        database=database,
+        provider_registry=NoopProviderRegistry(FakeProvider()),
+    )
+    audit = runtime.jobs[JobKind.AUDIT]
+    chosen = await finish_run(
+        audit,
+        database,
+        _finding(server_id=9),
+        _finding(item_id=7),
+        _finding(collection_id=7),
+        _finding(ServerAsset.THEME, collection_id=7),
     )
 
-    assert marks[-1] == {
-        ("art", 1, None, "poster", 9): RowFix(
-            error="That media server is no longer configured"
-        ),
-        ("collection", 7, None, "poster", 1): RowFix(error="Collection not found"),
-    }
+    await runtime.audit.fix(chosen)
+    await runtime.jobs[JobKind.AUDIT_FIX].wait_idle()
+
+    assert [row["refresh_error"] for row in await run_findings(audit, database)] == [
+        "That media server is no longer configured in MEDIA_SERVERS",
+        "Could not resolve media-server item ID",
+        "Collection not found",
+        "Collection not found",
+    ]
 
 
-def test_a_collections_result_row_has_its_fixs_key() -> None:
-    target = AuditRefreshTarget(
-        server_id=1, collection_id=7, art_type=ArtType.BACKGROUND
-    )
-    row = {"collection_id": 7, "art_type": "background", "server_id": 1}
-    assert module.audit_row_key(row) == module.audit_row_key(target)
+def test_a_finding_about_no_server_cannot_be_fixed() -> None:
+    with pytest.raises(InvalidRequestError, match=r"No media server holds Movie"):
+        module.plan_fixes({0: _finding(server_id=None, server_item_id=None)})

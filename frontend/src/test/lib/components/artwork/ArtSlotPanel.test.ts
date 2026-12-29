@@ -7,7 +7,6 @@ import PasteArtButton from "../../../../lib/components/artwork/PasteArtButton.sv
 import UploadArtButton from "../../../../lib/components/artwork/UploadArtButton.svelte";
 import { queryClient } from "../../../../lib/rest/queryClient";
 import { navigate } from "../../../../lib/router/routes";
-import { artPreviewState } from "../../../../lib/stores/artPreviewState.svelte";
 import { downloadState } from "../../../../lib/stores/downloadState.svelte";
 import { settingsState } from "../../../../lib/stores/settingsState.svelte";
 import type { ArtSetSlot, ArtSetSummary } from "../../../../generated/rest/types.gen";
@@ -25,7 +24,13 @@ vi.mock("../../../../generated/rest/sdk.gen", async (importOriginal) => ({
 }));
 
 const item = mediaItem({ id: 1, title: "Alien" });
-const itemSlot = { kind: "item", artType: "poster", itemId: 1, seasonId: null } as const;
+const itemSlot = {
+  kind: "item",
+  artType: "poster",
+  itemId: 1,
+  seasonNum: null,
+  seasonId: null,
+} as const;
 const tmdbSlot = {
   kind: "tmdb",
   artType: "poster",
@@ -65,7 +70,6 @@ const setSummary: ArtSetSummary = {
 describe("ArtSlotPanel", () => {
   beforeEach(async () => {
     queryClient.clear();
-    artPreviewState.reset();
     downloadState.replaceSnapshot([]);
     settingsState.load(appSettings({ auto_match_art: false }));
     await navigate("/movies/:itemSlug/art/:subtab", {
@@ -129,8 +133,7 @@ describe("ArtSlotPanel", () => {
       "/api/library/items/1/art/season_poster": selection(null),
     });
     renderWithQueryClient(ArtSlotPanel, {
-      slot: { ...itemSlot, artType: "season_poster", seasonId: 3 },
-      item,
+      slot: { ...itemSlot, artType: "season_poster", seasonNum: 1, seasonId: 3 },
     });
     await fireEvent.click(await screen.findByRole("button", { name: /^Use artwork/ }));
 
@@ -139,6 +142,7 @@ describe("ArtSlotPanel", () => {
         "Saved the season poster; the title has no folder to download it into.",
       ),
     );
+    expect(downloadState.activeCount).toBe(0);
   });
 
   it("takes one upload at a time, and says what is wrong with one", async () => {

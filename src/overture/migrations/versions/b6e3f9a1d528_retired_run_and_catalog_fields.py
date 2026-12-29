@@ -62,13 +62,3 @@ def upgrade() -> None:
     for table in _CATALOG_TABLES:
         with op.batch_alter_table(table) as batch:
             batch.drop_column("catalog_synced_at")
-
-
-def downgrade() -> None:
-    """Restore the catalog columns, which the next OvertureDB sync fills again.
-
-    The earlier app reads a figure a run's summary leaves out as none.
-    """
-    for table in _CATALOG_TABLES:
-        with op.batch_alter_table(table) as batch:
-            batch.add_column(sa.Column("catalog_synced_at", sa.DateTime()))

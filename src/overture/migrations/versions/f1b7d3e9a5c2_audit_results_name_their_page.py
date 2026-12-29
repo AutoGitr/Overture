@@ -33,11 +33,3 @@ def upgrade() -> None:
         )
         WHERE run_id IN (SELECT id FROM job_runs WHERE kind = 'audit')
     """)
-
-
-def downgrade() -> None:
-    op.execute("""
-        UPDATE job_results
-        SET payload = json_remove(payload, '$.media_type', '$.season_num')
-        WHERE run_id IN (SELECT id FROM job_runs WHERE kind = 'audit')
-    """)

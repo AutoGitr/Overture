@@ -1,33 +1,21 @@
+import type { Slot } from "../utils/artTypes";
 import type { SidebarTab } from "../utils/sidebar/sidebarShared";
 
-/**
- * A slot of a collection or catalog entry: its art, one season's poster (or
- * the seasons as a whole, before their list is known), or its theme.
- */
-export type RecordSlot = "poster" | "background" | "seasons" | `season:${number}` | "theme";
-
-/**
- * A collection or catalog entry as auto-advance sees it, which moves through
- * them as it does through items: the same settings, order, skips and delay.
- */
+/** A title, collection or catalog entry as auto-advance moves through them. */
 export type AdvanceRecord = {
   /** The same for its sidebar row and its page. */
   key: string;
   /** Its slots in the order they are visited, and which are complete. */
-  slots: readonly { slot: RecordSlot; complete: boolean }[];
-  open: (slot: RecordSlot) => void;
+  readonly slots: readonly { slot: Slot; complete: boolean }[];
+  open: (slot: Slot) => void;
+  /** Fetch what its page shows first when it opens on *slot*. */
+  preload?: (slot: Slot) => void;
 };
-
-/** A row auto-advance can move to: a stored item, or a TMDB title not yet stored. */
-export type AdvanceEntry =
-  | { kind: "item"; id: number }
-  | { kind: "tmdb"; tmdb_id: number; title: string; media_type: SidebarTab };
 
 /** The sidebar's rows as auto-advance walks them from the row at *key*. */
 export type AdvanceWalk = {
   key: string | null;
   view: string | null;
-  items: readonly AdvanceEntry[];
   records: readonly AdvanceRecord[];
 };
 
@@ -41,15 +29,8 @@ export type SidebarListed = {
   /** The library titles listed, including rows outside the virtual viewport. */
   readonly current: { type: SidebarTab; itemIds: number[] } | null;
   readonly listedCollections: { type: SidebarTab; collectionIds: number[] } | null;
-  /** The collections or catalog entries listed, in order. */
-  readonly records: AdvanceRecord[] | null;
-};
-
-/** What the sidebar's TMDB search shows, in order. */
-export type SidebarSearched = {
-  readonly results: AdvanceEntry[];
-  /** The results that open as a collection or catalog entry. */
-  readonly records: AdvanceRecord[];
+  /** Its rows, including those outside the virtual viewport, in order. */
+  readonly records: readonly AdvanceRecord[];
 };
 
 /**
@@ -58,9 +39,10 @@ export type SidebarSearched = {
  */
 class SidebarState {
   listed = $state.raw<SidebarListed | null>(null);
-  searched = $state.raw<SidebarSearched | null>(null);
+  /** The rows of the TMDB search, while it is shown. */
+  searched = $state.raw<{ readonly records: readonly AdvanceRecord[] } | null>(null);
   /** The order auto-advance goes through, kept from when it reached the open row. */
-  walk = $state<AdvanceWalk | null>(null);
+  walk = $state.raw<AdvanceWalk | null>(null);
 
   get view() {
     return this.listed?.view ?? null;
@@ -72,14 +54,9 @@ class SidebarState {
   get collections() {
     return this.listed?.listedCollections ?? null;
   }
+  /** The rows auto-advance moves through: the TMDB results, else the list's. */
   get records() {
-    return this.listed?.records ?? null;
-  }
-  get tmdbResults() {
-    return this.searched?.results ?? null;
-  }
-  get tmdbRecords() {
-    return this.searched?.records ?? null;
+    return (this.searched ?? this.listed)?.records ?? [];
   }
 
   /** Show *listed* until the returned cleanup, as an effect returns it, runs. */
@@ -91,7 +68,7 @@ class SidebarState {
   }
 
   /** Show *searched* until the returned cleanup runs. */
-  search(searched: SidebarSearched) {
+  search(searched: { readonly records: readonly AdvanceRecord[] }) {
     this.searched = searched;
     return () => {
       if (this.searched === searched) this.searched = null;
@@ -100,16 +77,3 @@ class SidebarState {
 }
 
 export const sidebarState = new SidebarState();
-
-/** The rows auto-advance moves through: the TMDB results, else the library's. */
-export function advanceOrder(): AdvanceEntry[] {
-  return (
-    sidebarState.tmdbResults ??
-    (sidebarState.current?.itemIds ?? []).map((id) => ({ kind: "item" as const, id }))
-  );
-}
-
-/** The collections or catalog entries auto-advance moves through: the TMDB results', else the list's. */
-export function advanceRecords(): AdvanceRecord[] {
-  return sidebarState.tmdbRecords ?? sidebarState.records ?? [];
-}

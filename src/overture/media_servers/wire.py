@@ -12,7 +12,6 @@ lazy from pydantic import Field, TypeAdapter, ValidationError
 lazy from overture.media_servers.errors import MediaServerError
 
 type Identifier = Annotated[str, Field(min_length=1)]
-type Count = Annotated[int, Field(ge=0)]
 
 
 @dataclass(slots=True, frozen=True)
@@ -72,7 +71,6 @@ class PlexMedia(TypedDict, total=False):
     videoResolution: str | None
     videoCodec: str | None
     audioCodec: str | None
-    audioChannels: int | None
     audioProfile: str | None
     videoProfile: str | None
     bitrate: int | None
@@ -137,7 +135,6 @@ class PlexMetadata(TypedDict, total=False):
     Producer: list[PlexDirector] | None
     Country: list[PlexDirector] | None
     Label: list[PlexDirector] | None
-    librarySectionID: str | int
     addedAt: int | None
     updatedAt: int | None
     Guid: list[PlexGuid] | None
@@ -183,7 +180,6 @@ class MediaBrowserStream(TypedDict, total=False):
     Hdr10PlusPresentFlag: bool | None
     AudioSpatialFormat: str | None
     ExtendedVideoType: str | None
-    ExtendedVideoSubType: str | None
     DisplayTitle: str | None
     Title: str | None
 
@@ -231,7 +227,6 @@ class MediaBrowserItem(TypedDict, total=False):
     IndexNumber: int | None
     RunTimeTicks: int | None
     MediaSources: list[MediaBrowserMediaSource] | None
-    MediaStreams: list[MediaBrowserStream] | None
 
 
 class MediaBrowserImage(TypedDict, total=False):
@@ -268,31 +263,6 @@ class RemoteImage(TypedDict, total=False):
     Height: int | None
 
 
-class RemoteImages(TypedDict, total=False):
-    """A page of the images Jellyfin or Emby providers offer."""
-
-    Images: Required[list[RemoteImage] | None]
-    TotalRecordCount: Count
-
-
-class PlexContainer(TypedDict, total=False):
-    """One page of a Plex listing."""
-
-    Metadata: list[PlexMetadata]
-    totalSize: Count
-    offset: Count
-    size: int | str
-
-
-class PlexSectionsContainer(TypedDict, total=False):
-    """One page of Plex library sections."""
-
-    Directory: list[PlexSection]
-    totalSize: Count
-    offset: Count
-    size: int | str
-
-
 class PlexArtwork(TypedDict, total=False):
     """An image Plex offers for a title."""
 
@@ -300,21 +270,6 @@ class PlexArtwork(TypedDict, total=False):
     thumb: str
     width: int | None
     height: int | None
-
-
-class PlexArtworkContainer(TypedDict, total=False):
-    """One page of the images Plex offers."""
-
-    Metadata: list[PlexArtwork]
-    totalSize: Count
-    offset: Count
-    size: int | str
-
-
-class PlexArtworkResponse(TypedDict):
-    """Plex's answer listing the images it offers."""
-
-    MediaContainer: PlexArtworkContainer
 
 
 class MediaBrowserPolicy(TypedDict, total=False):
@@ -336,19 +291,13 @@ class MediaBrowserIdentity(TypedDict):
     Id: Identifier
 
 
-class PlexIdentityContainer(TypedDict):
-    """The container of what a Plex server says about itself."""
+class PlexIdentity(TypedDict):
+    """What a Plex server says about itself."""
 
     machineIdentifier: Identifier
 
 
-class PlexIdentity(TypedDict):
-    """What a Plex server says about itself."""
-
-    MediaContainer: PlexIdentityContainer
-
-
-class PlexConnection(TypedDict, total=False):
+class PlexAddress(TypedDict, total=False):
     """An address plex.tv offers for reaching a server."""
 
     uri: str
@@ -363,103 +312,50 @@ class PlexResource(TypedDict, total=False):
     provides: str
     clientIdentifier: str
     owned: bool
-    connections: list[PlexConnection] | None
+    connections: list[PlexAddress] | None
 
 
-class PlexResponse(TypedDict):
-    """Plex's answer to a listing."""
-
-    MediaContainer: PlexContainer
-
-
-class PlexSectionsResponse(TypedDict):
-    """Plex's answer listing its library sections."""
-
-    MediaContainer: PlexSectionsContainer
-
-
-class MediaBrowserResponse(TypedDict, total=False):
-    """Jellyfin's or Emby's answer to a listing."""
-
-    Items: Required[list[MediaBrowserItem] | None]
-    TotalRecordCount: Count
-    StartIndex: Count
-
-
-class MediaBrowserSections(TypedDict, total=False):
-    """Jellyfin's or Emby's answer listing its libraries."""
-
-    Items: Required[list[MediaBrowserSection]]
-    TotalRecordCount: Count
-
-
-_PLEX_RESPONSE = TypeAdapter(PlexResponse)
-_PLEX_SECTIONS_RESPONSE = TypeAdapter(PlexSectionsResponse)
-_MEDIA_BROWSER_RESPONSE = TypeAdapter(MediaBrowserResponse)
-_MEDIA_BROWSER_SECTIONS = TypeAdapter(MediaBrowserSections)
-MEDIA_BROWSER_SECTION_LIST = TypeAdapter(list[MediaBrowserSection])
-_REMOTE_IMAGES = TypeAdapter(RemoteImages)
-_PLEX_ARTWORK = TypeAdapter(PlexArtworkResponse)
+PLEX_ITEMS = TypeAdapter(list[PlexMetadata])
+PLEX_SECTIONS = TypeAdapter(list[PlexSection])
+PLEX_ARTWORK = TypeAdapter(list[PlexArtwork])
+MEDIA_BROWSER_ITEMS = TypeAdapter(list[MediaBrowserItem])
+MEDIA_BROWSER_SECTIONS = TypeAdapter(list[MediaBrowserSection])
+REMOTE_IMAGES = TypeAdapter(list[RemoteImage])
+_COUNT: TypeAdapter[int | None] = TypeAdapter(Annotated[int | None, Field(ge=0)])
 _MEDIA_BROWSER_IDENTITY = TypeAdapter(MediaBrowserIdentity)
 _MEDIA_BROWSER_USERS = TypeAdapter(list[MediaBrowserUser])
 _PLEX_IDENTITY = TypeAdapter(PlexIdentity)
 _PLEX_RESOURCES = TypeAdapter(list[PlexResource])
 
 
-def plex_items(payload: object) -> list[PlexMetadata]:
-    """Return the items of a complete Plex listing."""
-    return plex_page(payload).items
-
-
-def _plex_container_page(
-    adapter: TypeAdapter[Any], payload: object, key: str, malformed: str
-) -> Page[Any]:
-    """Return one page of a Plex ``MediaContainer`` listing under *key*.
+def plex_page[T](
+    payload: object, rows: TypeAdapter[list[T]], key: str = "Metadata"
+) -> Page[T]:
+    """Return one page of a Plex listing, which holds its rows by *key*.
 
     Plex leaves the list out of an empty page, so a missing list is only
     accepted alongside an explicit zero size.
     """
-    container = parse_wire(adapter, payload)["MediaContainer"]
+    container = wire_object(payload)
     if key not in container and container.get("size") not in {0, "0"}:
-        raise MediaServerError(malformed)
+        raise MediaServerError(
+            f"Plex returned no {key} listing or explicit empty count"
+        )
     return Page(
-        container.get(key, []), container.get("totalSize"), container.get("offset")
+        parse_wire(rows, container.get(key, [])),
+        parse_wire(_COUNT, container.get("totalSize")),
+        parse_wire(_COUNT, container.get("offset")),
     )
 
 
-def plex_page(payload: object) -> Page[PlexMetadata]:
-    """Return one page of a Plex listing."""
-    page: Page[PlexMetadata] = _plex_container_page(
-        _PLEX_RESPONSE,
-        payload,
-        "Metadata",
-        "Plex returned no metadata listing or explicit empty count",
-    )
-    return page
-
-
-def plex_sections_page(payload: object) -> Page[PlexSection]:
-    """Return one page of Plex library sections."""
-    page: Page[PlexSection] = _plex_container_page(
-        _PLEX_SECTIONS_RESPONSE,
-        payload,
-        "Directory",
-        "Media server returned malformed library sections",
-    )
-    return page
-
-
-def plex_artwork_page(payload: object) -> Page[PlexArtwork]:
-    """Return one page of the images Plex offers."""
-    page: Page[PlexArtwork] = _plex_container_page(
-        _PLEX_ARTWORK, payload, "Metadata", "Plex returned malformed artwork metadata"
-    )
-    return page
+def plex_items(payload: object) -> list[PlexMetadata]:
+    """Return the items of a complete Plex listing."""
+    return plex_page(payload, PLEX_ITEMS).items
 
 
 def plex_machine_identifier(payload: object) -> str:
     """Return the Plex server's machine identifier."""
-    return parse_wire(_PLEX_IDENTITY, payload)["MediaContainer"]["machineIdentifier"]
+    return parse_wire(_PLEX_IDENTITY, payload)["machineIdentifier"]
 
 
 def plex_resources(payload: object) -> list[PlexResource]:
@@ -477,35 +373,27 @@ def media_browser_users(payload: object) -> list[MediaBrowserUser]:
     return parse_wire(_MEDIA_BROWSER_USERS, payload)
 
 
+def media_browser_page[T](
+    payload: object, rows: TypeAdapter[list[T]], key: str = "Items"
+) -> Page[T]:
+    """Return one page of a Jellyfin or Emby listing, which holds its rows by *key*."""
+    listing = wire_object(payload)
+    if key not in listing:
+        raise MediaServerError(f"Media server returned no {key} listing")
+    return Page(
+        [] if listing[key] is None else parse_wire(rows, listing[key]),
+        parse_wire(_COUNT, listing.get("TotalRecordCount")),
+        parse_wire(_COUNT, listing.get("StartIndex")),
+    )
+
+
 def media_browser_items(payload: object) -> list[MediaBrowserItem]:
     """Return the items of a complete Jellyfin or Emby listing.
 
     Raises:
         MediaServerError: The listing is a page of a longer one.
     """
-    page = media_browser_page(payload)
+    page = media_browser_page(payload, MEDIA_BROWSER_ITEMS)
     if page.offset not in {None, 0} or page.total not in {None, len(page.items)}:
         raise MediaServerError("Media server returned an incomplete listing")
     return page.items
-
-
-def media_browser_page(payload: object) -> Page[MediaBrowserItem]:
-    """Return one page of a Jellyfin or Emby listing."""
-    response = parse_wire(_MEDIA_BROWSER_RESPONSE, payload)
-    return Page(
-        response["Items"] or [],
-        response.get("TotalRecordCount"),
-        response.get("StartIndex"),
-    )
-
-
-def media_browser_sections_page(payload: object) -> Page[MediaBrowserSection]:
-    """Return one page of Jellyfin or Emby libraries."""
-    response = parse_wire(_MEDIA_BROWSER_SECTIONS, payload)
-    return Page(response["Items"], response.get("TotalRecordCount"))
-
-
-def remote_images_page(payload: object) -> Page[RemoteImage]:
-    """Return one page of the images Jellyfin or Emby providers offer."""
-    response = parse_wire(_REMOTE_IMAGES, payload)
-    return Page(response["Images"] or [], response.get("TotalRecordCount"))

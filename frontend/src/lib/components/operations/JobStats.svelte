@@ -1,11 +1,13 @@
 <script lang="ts" module>
+  import type { Tone } from "../../utils/tone";
+
   /** One figure a run reports beside its progress. */
   export type JobStat = {
     label: string;
     value: number;
     /** What the figure counts, when the label alone does not say. */
     title?: string;
-    tone?: "info" | "accent" | "danger" | "success" | "warning" | "violet";
+    tone?: Tone;
   };
 
   /** The progress and timing every run reports. */
@@ -71,7 +73,7 @@
   {#each stats as stat (stat.label)}
     <div class="stat" title={stat.title}>
       <dt>{stat.label}</dt>
-      <dd class={["stat-value", stat.tone && `text-${stat.tone}`]}>{stat.value}</dd>
+      <dd class="stat-value" data-tone={stat.tone}>{stat.value}</dd>
     </div>
   {/each}
   <div
@@ -113,7 +115,7 @@
     font-size: var(--text-sm);
     font-weight: 600;
     font-variant-numeric: tabular-nums;
-    color: var(--text-primary);
+    color: var(--tone, var(--text-primary));
   }
 
   .stat-value.progress {
@@ -127,29 +129,5 @@
   .stat-total {
     color: var(--text-tertiary);
     font-weight: 500;
-  }
-
-  .stat-value.text-info {
-    color: var(--info);
-  }
-
-  .stat-value.text-accent {
-    color: var(--accent);
-  }
-
-  .stat-value.text-danger {
-    color: var(--danger);
-  }
-
-  .stat-value.text-success {
-    color: var(--success);
-  }
-
-  .stat-value.text-warning {
-    color: var(--warning);
-  }
-
-  .stat-value.text-violet {
-    color: var(--violet);
   }
 </style>

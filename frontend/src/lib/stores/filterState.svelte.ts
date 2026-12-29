@@ -1,61 +1,21 @@
-import { routeScope } from "../router/routes";
 import {
   ART_FILTER_SLOTS,
   ART_SOURCES,
+  CHOICE_FILTERS,
   METADATA_ISSUE_FLAGS,
   THEME_SOURCES,
-  defaultCatalogFilters,
-  defaultTmdbFilters,
-  type CatalogFilters,
   type FilterState,
-  type TmdbFilters,
 } from "../utils/sidebar/sidebarFilters";
 import type { NumberRange } from "../utils/sidebar/sidebarShared";
 import { isRecord, isString } from "../utils/guards";
 import { keysOf, mapKeys } from "../utils/records";
 import { readJson, stringOption, writeJson } from "../utils/storage";
-import {
-  CATALOG_SELECTION_FILTERS,
-  SELECTION_AGREEMENTS,
-  type SelectionAgreement,
-} from "../utils/catalog/catalogSelections";
+import { uiState } from "./uiState.svelte";
 
-const DEFAULT_FILTERS: FilterState = {
-  monitored: "all",
-  collectionSize: "all",
-  collectionKind: "all",
-  collectionHolds: "all",
-  collectionOrigin: "all",
-  collectionMembers: "all",
-  collectionSync: "all",
-  art: "all",
-  theme: "all",
-  seasonPosters: "all",
-  overtureDb: "all",
-  themerrDb: "all",
-  ...mapKeys(CATALOG_SELECTION_FILTERS, (): SelectionAgreement => "all"),
-  aspectRatio: "all",
-  mediaServer: "all",
-  libraryIds: [],
-  collectionId: null,
-  customFilter: null,
-  themeSources: [],
-  artSource: { sources: [], artType: "any" },
-  metadataIssues: { flags: [], mode: "all" },
-  resolution: { artType: "any", min: null, max: null },
-  themeLength: { min: null, max: null },
-};
-
-export function defaultFilters(): FilterState {
-  return structuredClone(DEFAULT_FILTERS);
-}
-
-const MONITORED_FILTERS = ["all", "monitored", "unmonitored"] as const;
-const COMPLETENESS_FILTERS = ["all", "complete", "incomplete"] as const;
-const ASPECT_RATIO_FILTERS = ["all", "correct", "incorrect"] as const;
-const MEDIA_SERVER_FILTERS = ["all", "present", "missing"] as const;
 const METADATA_ISSUE_MODES = ["all", "any"] as const;
 const ART_FILTER_TYPES = keysOf(ART_FILTER_SLOTS);
+
+const STORED_AS = { collections: "collection", overturedb: "catalog", tmdb: "tmdb" } as const;
 
 function record(value: unknown): Record<string, unknown> {
   return isRecord(value) ? value : {};
@@ -89,68 +49,34 @@ function normalizeFilters(value: unknown): FilterState {
   const metadataIssues = record(source.metadataIssues);
   const resolution = record(source.resolution);
   const artSource = record(source.artSource);
-  const defaults = DEFAULT_FILTERS;
 
   return {
-    monitored: stringOption(source.monitored, MONITORED_FILTERS, defaults.monitored),
-    collectionSize: stringOption(
-      source.collectionSize,
-      ["all", "empty", "below_minimum"],
-      defaults.collectionSize,
-    ),
-    collectionHolds: stringOption(
-      source.collectionHolds,
-      ["all", "movie", "show", "both"],
-      defaults.collectionHolds,
-    ),
-    collectionOrigin: stringOption(
-      source.collectionOrigin,
-      ["all", "single", "set"],
-      defaults.collectionOrigin,
-    ),
-    collectionKind: stringOption(
-      source.collectionKind,
-      ["all", "regular", "smart"],
-      defaults.collectionKind,
-    ),
-    collectionMembers: stringOption(
-      source.collectionMembers,
-      ["all", "managed", "unmanaged"],
-      defaults.collectionMembers,
-    ),
-    collectionSync: stringOption(
-      source.collectionSync,
-      ["all", "synced", "failed"],
-      defaults.collectionSync,
-    ),
-    art: stringOption(source.art, COMPLETENESS_FILTERS, defaults.art),
-    theme: stringOption(source.theme, COMPLETENESS_FILTERS, defaults.theme),
-    seasonPosters: stringOption(source.seasonPosters, COMPLETENESS_FILTERS, defaults.seasonPosters),
-    overtureDb: stringOption(source.overtureDb, COMPLETENESS_FILTERS, defaults.overtureDb),
-    themerrDb: stringOption(source.themerrDb, COMPLETENESS_FILTERS, defaults.themerrDb),
-    ...mapKeys(CATALOG_SELECTION_FILTERS, (key) =>
-      stringOption(source[key], SELECTION_AGREEMENTS, defaults[key]),
-    ),
-    aspectRatio: stringOption(source.aspectRatio, ASPECT_RATIO_FILTERS, defaults.aspectRatio),
-    mediaServer: stringOption(source.mediaServer, MEDIA_SERVER_FILTERS, defaults.mediaServer),
+    ...mapKeys(CHOICE_FILTERS, (key) => {
+      const allowed = CHOICE_FILTERS[key].options.map(([option]) => option);
+      return stringOption<string>(source[key], allowed, "all");
+    }),
     libraryIds: stringArray(source.libraryIds),
     collectionId: savedId(source.collectionId),
     customFilter: savedId(source.customFilter),
     themeSources: allowedValues(source.themeSources, THEME_SOURCES),
     artSource: {
       sources: allowedValues(artSource.sources, ART_SOURCES),
-      artType: stringOption(artSource.artType, ART_FILTER_TYPES, defaults.artSource.artType),
+      artType: stringOption(artSource.artType, ART_FILTER_TYPES, "any"),
     },
     metadataIssues: {
       flags: allowedValues(metadataIssues.flags, METADATA_ISSUE_FLAGS),
-      mode: stringOption(metadataIssues.mode, METADATA_ISSUE_MODES, defaults.metadataIssues.mode),
+      mode: stringOption(metadataIssues.mode, METADATA_ISSUE_MODES, "all"),
     },
     resolution: {
-      artType: stringOption(resolution.artType, ART_FILTER_TYPES, defaults.resolution.artType),
+      artType: stringOption(resolution.artType, ART_FILTER_TYPES, "any"),
       ...numberRange(resolution),
     },
     themeLength: numberRange(source.themeLength),
   };
+}
+
+export function defaultFilters(): FilterState {
+  return normalizeFilters({});
 }
 
 function loadFilters(key: string): FilterState {
@@ -162,14 +88,18 @@ class Filters {
   movie = $state<FilterState>(loadFilters("movieFilters"));
   show = $state<FilterState>(loadFilters("showFilters"));
   collection = $state<FilterState>(loadFilters("collectionFilters"));
-  catalog = $state<CatalogFilters>(defaultCatalogFilters());
-  tmdb = $state<TmdbFilters>(defaultTmdbFilters());
+  catalog = $state<FilterState>(defaultFilters());
+  tmdb = $state<FilterState>(defaultFilters());
+
+  /** Which of them the list the sidebar shows has. */
+  get #shown(): "movie" | "show" | "collection" | "catalog" | "tmdb" {
+    const scope = uiState.listScope;
+    return scope === "library" ? uiState.sidebarTab : STORED_AS[scope];
+  }
 
   /** The filters of the list the sidebar shows. */
   get current(): FilterState {
-    const { mode, tab } = routeScope();
-    if (mode === "collections") return this.collection;
-    return tab === "movie" ? this.movie : this.show;
+    return this[this.#shown];
   }
 
   save() {
@@ -181,11 +111,7 @@ class Filters {
   /** Replace the current list's filters and keep them. */
   set(value: FilterState) {
     // Number inputs can bind zero or negative bounds; those mean "no bound".
-    const filters = normalizeFilters(value);
-    const { mode, tab } = routeScope();
-    if (mode === "collections") this.collection = filters;
-    else if (tab === "movie") this.movie = filters;
-    else this.show = filters;
+    this[this.#shown] = normalizeFilters(value);
     this.save();
   }
 

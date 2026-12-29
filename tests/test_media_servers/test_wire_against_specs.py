@@ -14,46 +14,40 @@ lazy import pytest
 lazy from overture.media_servers import wire
 lazy from tests.helpers.provider_specs import ProviderSpec
 
-#: Each wire type, and where each server's specification describes it: a
-#: schema name, then the property path inside it.
-SCHEMAS: dict[str, dict[str, tuple[str, ...]]] = {
-    "MediaBrowserItem": {"jellyfin": ("BaseItemDto",), "emby": ("BaseItemDto",)},
-    "MediaBrowserImage": {"jellyfin": ("ImageInfo",), "emby": ("ImageInfo",)},
+#: Each wire type, and the schema describing it in each server's specification.
+SCHEMAS: dict[str, dict[str, str]] = {
+    "MediaBrowserItem": {"jellyfin": "BaseItemDto", "emby": "BaseItemDto"},
+    "MediaBrowserImage": {"jellyfin": "ImageInfo", "emby": "ImageInfo"},
     "MediaBrowserPerson": {
-        "jellyfin": ("BaseItemPerson",),
-        "emby": ("BaseItemPerson",),
+        "jellyfin": "BaseItemPerson",
+        "emby": "BaseItemPerson",
     },
-    "MediaBrowserNamed": {"jellyfin": ("NameGuidPair",), "emby": ("NameIdPair",)},
+    "MediaBrowserNamed": {"jellyfin": "NameGuidPair", "emby": "NameIdPair"},
     "MediaBrowserMediaSource": {
-        "jellyfin": ("MediaSourceInfo",),
-        "emby": ("MediaSourceInfo",),
+        "jellyfin": "MediaSourceInfo",
+        "emby": "MediaSourceInfo",
     },
     "MediaBrowserStream": {
-        "jellyfin": ("MediaStream",),
-        "emby": ("MediaStream",),
+        "jellyfin": "MediaStream",
+        "emby": "MediaStream",
     },
     "MediaBrowserSection": {
-        "jellyfin": ("VirtualFolderInfo",),
-        "emby": ("VirtualFolderInfo",),
+        "jellyfin": "VirtualFolderInfo",
+        "emby": "VirtualFolderInfo",
     },
-    "RemoteImage": {"jellyfin": ("RemoteImageInfo",), "emby": ("RemoteImageInfo",)},
-    "RemoteImages": {
-        "jellyfin": ("RemoteImageResult",),
-        "emby": ("RemoteImageResult",),
-    },
-    "MediaBrowserPolicy": {"jellyfin": ("UserPolicy",), "emby": ("UserPolicy",)},
-    "MediaBrowserUser": {"jellyfin": ("UserDto",), "emby": ("UserDto",)},
-    "PlexMetadata": {"plex": ("Metadata",)},
-    "PlexMedia": {"plex": ("Media",)},
-    "PlexPart": {"plex": ("Part",)},
-    "PlexStream": {"plex": ("Stream",)},
-    "PlexSection": {"plex": ("Directory",)},
-    "PlexGuid": {"plex": ("Tag",)},
-    "PlexDirector": {"plex": ("Tag",)},
-    "PlexContainer": {"plex": ("mediaContainerWithMetadata", "MediaContainer")},
+    "RemoteImage": {"jellyfin": "RemoteImageInfo", "emby": "RemoteImageInfo"},
+    "MediaBrowserPolicy": {"jellyfin": "UserPolicy", "emby": "UserPolicy"},
+    "MediaBrowserUser": {"jellyfin": "UserDto", "emby": "UserDto"},
+    "PlexMetadata": {"plex": "Metadata"},
+    "PlexMedia": {"plex": "Media"},
+    "PlexPart": {"plex": "Part"},
+    "PlexStream": {"plex": "Stream"},
+    "PlexSection": {"plex": "Directory"},
+    "PlexGuid": {"plex": "Tag"},
+    "PlexDirector": {"plex": "Tag"},
 }
-#: Fields Plex sends that its published specification leaves out; scripts/verify
-#: reads each from a real server.
+#: Fields Plex sends that its published specification leaves out, as read from
+#: a real server.
 UNPUBLISHED = {
     "PlexMetadata": {
         "Children",
@@ -66,7 +60,6 @@ UNPUBLISHED = {
         "collectionSort",
         "content",
         "editionTitle",
-        "librarySectionID",
         "smart",
     },
 }
@@ -81,19 +74,16 @@ def _properties(spec: ProviderSpec, schema: dict[str, Any]) -> set[str]:
     return names
 
 
-def _published(provider: str, path: tuple[str, ...]) -> set[str]:
-    spec = ProviderSpec(provider)
-    schema: dict[str, Any] = {"$ref": f"#/components/schemas/{path[0]}"}
-    for name in path[1:]:
-        schema = spec.resolve(schema)["properties"][name]
-    return _properties(spec, schema)
-
-
 @pytest.mark.parametrize("name", SCHEMAS)
 def test_every_field_read_is_one_a_server_publishes(name: str) -> None:
     read = set(typing.get_type_hints(getattr(wire, name)))
     published = set[str]().union(
-        *(_published(provider, path) for provider, path in SCHEMAS[name].items())
+        *(
+            _properties(
+                ProviderSpec(server), {"$ref": f"#/components/schemas/{schema}"}
+            )
+            for server, schema in SCHEMAS[name].items()
+        )
     )
     assert read - published == UNPUBLISHED.get(name, set())
 
@@ -109,17 +99,9 @@ def test_every_wire_type_is_checked() -> None:
         # or which hold only what the mapped types above already check.
         "PlexChildren",
         "PlexLocation",
-        "PlexSectionsContainer",
         "PlexArtwork",
-        "PlexArtworkContainer",
-        "PlexArtworkResponse",
-        "PlexIdentityContainer",
         "PlexIdentity",
-        "PlexConnection",
+        "PlexAddress",
         "PlexResource",
         "MediaBrowserIdentity",
-        "MediaBrowserResponse",
-        "MediaBrowserSections",
-        "PlexResponse",
-        "PlexSectionsResponse",
     }

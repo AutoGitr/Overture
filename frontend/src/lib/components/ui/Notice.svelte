@@ -30,7 +30,11 @@
   const showPending = delayedFlag(() => !!action?.pending);
 </script>
 
-<div class={["notice", `notice-${tone}`]} role={tone === "error" ? "alert" : "status"}>
+<div
+  class="notice"
+  data-tone={tone === "error" ? "danger" : tone}
+  role={tone === "error" ? "alert" : "status"}
+>
   <span class="notice-icon" aria-hidden="true"><Icon size={16} /></span>
   <div class="notice-text">
     {#if title}<strong class="notice-title">{title}</strong>{/if}
@@ -63,7 +67,6 @@
 
 <style>
   .notice {
-    --tone: var(--info);
     position: relative;
     display: flex;
     align-items: flex-start;
@@ -88,18 +91,6 @@
     background: var(--tone);
   }
 
-  .notice-success {
-    --tone: var(--success);
-  }
-
-  .notice-warning {
-    --tone: var(--warning);
-  }
-
-  .notice-error {
-    --tone: var(--danger);
-  }
-
   .notice-icon {
     display: grid;
     flex-shrink: 0;
@@ -107,7 +98,7 @@
     width: 28px;
     height: 28px;
     color: var(--tone);
-    background: oklch(from var(--tone) l c h / 0.14);
+    background: var(--tone-bg);
     border-radius: var(--radius-full);
   }
 

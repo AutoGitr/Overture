@@ -14,7 +14,7 @@ import {
   splitList,
 } from "../../../../lib/utils/collections/collectionCriteria";
 import { isEmptyCriteria } from "../../../../lib/utils/sidebar/libraryCriteria";
-import { collectionCapabilities } from "../../../helpers/fixtures";
+import { collectionCapabilities, criteriaTarget } from "../../../helpers/fixtures";
 
 describe("collection criteria helpers", () => {
   const capabilities = collectionCapabilities();
@@ -33,7 +33,7 @@ describe("collection criteria helpers", () => {
   });
 
   it("offers a smart collection's library without Plex the fields Overture evaluates", () => {
-    const jellyfin = { ...capabilities, smart: false, server_types: ["jellyfin" as const] };
+    const jellyfin = { ...capabilities, server_types: ["jellyfin" as const] };
     expect(availableFields(jellyfin, true)).toEqual(availableFields(jellyfin, false));
     expect(availableFields(jellyfin, true).map((entry) => entry.field)).not.toContain("hdr");
   });
@@ -92,8 +92,8 @@ describe("collection criteria helpers", () => {
   it("pastes what the target criteria can test, wherever they belong", () => {
     const fields = [{ ...field("genre"), operators: ["is" as const, "is_not" as const] }];
     const sources = capabilities.sources;
-    const movies = { fields, sources, mediaType: "movie" as const };
-    const shows = { fields, sources, mediaType: "show" as const };
+    const movies = criteriaTarget({ fields });
+    const shows = criteriaTarget({ fields, mediaType: "show" });
     const genre = {
       kind: "field" as const,
       field: "genre" as const,

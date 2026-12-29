@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { navigateTabs } from "../../utils/tabs";
   import type { Snippet } from "svelte";
   import { settingsState } from "../../stores/settingsState.svelte";
   import FallbackImage from "../ui/FallbackImage.svelte";
@@ -22,7 +23,7 @@
     /** Beside the title, such as the year. */
     meta?: Snippet;
     /** `IdBadge` links. */
-    badges: Snippet;
+    badges?: Snippet;
     /** The mode tabs, such as Configure, Art and Themes; without them the panel has no tab rows. */
     tabs?: Snippet;
     /** Record actions share a fixed position beside the mode tabs. */
@@ -57,25 +58,6 @@
     content,
     footer,
   }: Props = $props();
-
-  /** Arrow keys, Home and End move through a row's tabs, opening each; its other buttons keep their keys. */
-  function navigateTabs(event: KeyboardEvent & { currentTarget: HTMLElement }) {
-    const buttons = [
-      ...event.currentTarget.querySelectorAll<HTMLButtonElement>('button[role="tab"]'),
-    ];
-    const index = buttons.findIndex((button) => button === event.target);
-    if (index === -1) return;
-    const tab = {
-      ArrowRight: buttons[index + 1] ?? buttons[0],
-      ArrowLeft: buttons.at(index - 1),
-      Home: buttons[0],
-      End: buttons.at(-1),
-    }[event.key];
-    if (!tab) return;
-    event.preventDefault();
-    tab.focus();
-    tab.click();
-  }
 </script>
 
 <main class="detail-panel">
@@ -121,7 +103,7 @@
             {#if meta}<div class="detail-meta">{@render meta()}</div>{/if}
           </div>
           <div class="id-badges">
-            {@render badges()}
+            {@render badges?.()}
           </div>
         </div>
 

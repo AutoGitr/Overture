@@ -7,16 +7,16 @@ lazy from typing import Self
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
+lazy from overture.catalog_contract.contract import Entry
 lazy from overture.collection_rules.fields import PLEX_COLLECTION_KEY
-lazy from overture.collection_rules.formats import is_within_active_window
 lazy from overture.config import Settings
-lazy from overture.db.models.catalog import CatalogCollection
 lazy from overture.db.models.collection_group import CollectionGroup
 lazy from overture.db.models.media_collection import CollectionLibrary, MediaCollection
 lazy from overture.db.models.settings import get_app_settings
 lazy from overture.db.session import Database
 lazy from overture.domain import (
     UNMANAGED_REFUSAL,
+    CatalogMediaType,
     MediaType,
     ServerType,
     TermKind,
@@ -24,7 +24,7 @@ lazy from overture.domain import (
 )
 lazy from overture.media_servers.collections import SmartCollections
 lazy from overture.media_servers.registry import (
-    CollectionProvider,
+    Provider,
     ProviderRegistry,
 )
 lazy from overture.repositories.catalog import CatalogRepository
@@ -51,7 +51,10 @@ lazy from overture.services.collection_policy.effective import (
     RuleOrPolicy,
     resolve_policy,
 )
-lazy from overture.services.collection_policy.locks import COLLECTIONS_LOCK
+lazy from overture.services.collection_policy.locks import (
+    COLLECTIONS_LOCK,
+    collection_lock,
+)
 lazy from overture.services.collections.criteria import criteria_terms
 lazy from overture.services.needs import AssetNeeds
 lazy from overture.services.schedules.store import catalog_enabled
@@ -61,7 +64,6 @@ lazy from overture.utils.errors import (
     NotFoundError,
 )
 lazy from overture.utils.locks import KeyedLock
-lazy from overture.utils.time import local_now
 lazy from overture.ws.events import EventPublisher
 
 #: Why a separator cannot be changed on its own.
@@ -106,37 +108,20 @@ class LibraryScope:
 
 async def catalog_collections(
     session: AsyncSession, tmdb_ids: set[int]
-) -> dict[int, CatalogCollection]:
+) -> dict[int, Entry]:
     """Return the catalog's entries for these TMDB collections, if it is enabled."""
     if not tmdb_ids or not await catalog_enabled(session):
         return {}
-    return await CatalogRepository(session).collections_by_tmdb_id(tmdb_ids)
+    return await CatalogRepository(session).by_tmdb_id(
+        CatalogMediaType.COLLECTION, tmdb_ids
+    )
 
 
 class CollectionServers:
-    """The configured servers with collections, and the copies one needs there."""
+    """The configured servers, and the copies one needs there."""
 
     def __init__(self, provider_registry: ProviderRegistry) -> None:
         self._registry = provider_registry
-
-    def require_collections(self) -> None:
-        """Refuse to serve collections where no server has any.
-
-        Raises:
-            ConflictError: When no configured server has collections.
-        """
-        if not self._registry.collections_supported:
-            raise ConflictError("No configured media server supports collections.")
-
-    def provider(self, server_id: int) -> CollectionProvider:
-        """Return a configured server's provider when it supports collections.
-
-        Raises:
-            ConflictError: When that server is not configured or has no
-                collections.
-        """
-        self._registry.collections(server_id)
-        return self._registry.get(server_id)
 
     def smart(self, library_id: str) -> SmartCollections:
         """Return the filters of the server holding a library.
@@ -144,24 +129,23 @@ class CollectionServers:
         Raises:
             ConflictError: When its server evaluates no filters of its own.
         """
-        smart = self._registry.collections(self._server_of(library_id)).smart
+        smart = self.library_provider(library_id).collections.smart
         if smart is None:
             title = self.library_provider(library_id).server.title
             raise ConflictError(f"{title} has no smart filters.")
         return smart
 
-    def library_provider(self, library_id: str) -> CollectionProvider:
+    def library_provider(self, library_id: str) -> Provider:
         """Return the provider of the server holding a library.
 
         Raises:
-            OvertureError: When its server is not configured or has no
-                collections.
+            ConflictError: When its server is not configured.
         """
-        return self.provider(self._server_of(library_id))
+        return self._registry.get(self._server_of(library_id))
 
     def server_type(self, library_id: str) -> ServerType:
         """Return the kind of server holding a library."""
-        return self._registry.type_of(self._server_of(library_id))
+        return self.library_provider(library_id).server_type
 
     def plex(self, library_id: str) -> bool:
         """Whether a library is on a configured Plex server."""
@@ -174,9 +158,10 @@ class CollectionServers:
         MEDIA_SERVERS, for its return.
         """
         return {
-            self.server_type(library_id)
+            provider.server_type
             for library_id in library_ids
-            if self._registry.configured_server_id(self._server_of(library_id))
+            if (provider := self._registry.find(self._server_of(library_id)))
+            is not None
         }
 
     def configured_types(self) -> set[ServerType]:
@@ -197,16 +182,15 @@ class CollectionServers:
         A part on a server no longer configured waits for its return, or for
         a sync to move it to the server that holds its titles now.
         """
+        spanning = {
+            provider.server_id
+            for provider in self._registry.providers()
+            if provider.collections_span_libraries
+        }
         return [
             copy
-            for copy in server_copies(
-                row,
-                spans_libraries=lambda server_id: (
-                    self._registry.configured_server_id(server_id)
-                    and self.provider(server_id).collections_span_libraries
-                ),
-            )
-            if self._registry.configured_server_id(copy.server_id)
+            for copy in server_copies(row, spans_libraries=spanning.__contains__)
+            if self._registry.find(copy.server_id) is not None
         ]
 
     @staticmethod
@@ -356,11 +340,6 @@ class CollectionLibraries:
             if rating_key in copies
         ]
 
-    async def region(self) -> str:
-        """The region TMDB charts and streaming services are read for."""
-        async with self.database.read_session() as session:
-            return (await get_app_settings(session)).tmdb_region
-
 
 class CollectionAccess:
     """Reach stored collections, their policy and locks; tell clients of changes."""
@@ -391,20 +370,20 @@ class CollectionAccess:
         """Hold the listing lock and the collection's own asset lock."""
         async with (
             self.asset_locks.acquire(COLLECTIONS_LOCK),
-            self.asset_locks.acquire(f"collection:{collection_id}"),
+            self.asset_locks.acquire(collection_lock(collection_id)),
         ):
             yield
 
     async def require(
         self, session: AsyncSession, collection_id: int
     ) -> MediaCollection:
-        """Return a listed collection.
+        """Return a collection.
 
         Raises:
-            NotFoundError: When the last sync listed no such collection.
+            NotFoundError: When there is no such collection.
         """
-        self.servers.require_collections()
-        row = await CollectionRepository(session).get_listed(collection_id)
+        self.provider_registry.require_configured()
+        row = await CollectionRepository(session).get(collection_id)
         if row is None:
             raise NotFoundError("Collection not found")
         return row
@@ -412,7 +391,7 @@ class CollectionAccess:
     async def require_managed(
         self, session: AsyncSession, collection_id: int
     ) -> MediaCollection:
-        """Return a listed collection Overture manages; only adoption changes others.
+        """Return a collection Overture manages; only adoption changes others.
 
         Raises:
             ConflictError: When the collection has not been adopted.
@@ -443,17 +422,12 @@ class CollectionAccess:
         """Return the policy *rule* has in *group*, over the app's settings."""
         return resolve_policy(await get_app_settings(session), group, rule)
 
-    def active(self, start: str | None, end: str | None) -> bool:
-        """Return whether today falls between *start* and *end*."""
-        today = local_now(self.app_config.tzinfo).date()
-        return is_within_active_window(start, end, today)
-
-    async def updated(self, collection_id: int | None, *, titles: bool) -> None:
+    def updated(self, collection_id: int, *, titles: bool) -> None:
         """Tell clients a collection changed; *titles* when the titles it links did."""
-        await self.publisher.broadcast(
+        self.publisher.publish(
             "collection.updated", {"collection_id": collection_id, "titles": titles}
         )
 
-    async def changed(self) -> None:
+    def changed(self) -> None:
         """Tell clients the list of collections changed."""
-        await self.publisher.broadcast("collections.changed")
+        self.publisher.publish("collections.changed")

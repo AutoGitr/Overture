@@ -18,7 +18,6 @@ lazy from overture.utils.errors import (
 lazy from tests.helpers.http_mock import (
     MockHandler,
     RecordingMockTransport,
-    mock_client_factory,
 )
 
 _REQUEST = ArrRequest(root_folder="/media", quality_profile_id=4, search=False)
@@ -36,12 +35,12 @@ def _client(
             return httpx2.Response(201, json={})
         return httpx2.Response(200, json=results)
 
-    factory, _transport = mock_client_factory(handle)
+    transport = RecordingMockTransport(handle)
     client = ArrClient(
         kind=kind,
         base_url="http://arr.test",
         api_key=SecretStr("key"),
-        client_factory=factory,
+        transport=transport,
     )
     return client, added
 
@@ -55,21 +54,15 @@ async def test_add_skips_search_results_for_other_titles(
     client, added = _client(
         kind, [{field: 999, "title": "Another"}, {field: 603, "title": "Wanted"}]
     )
-    try:
-        await client.add(603, _REQUEST)
-    finally:
-        await client.close()
+    await client.add(603, _REQUEST)
     assert [(body[field], body["title"]) for body in added] == [(603, "Wanted")]
     assert added[0]["rootFolderPath"] == "/media"
 
 
 async def test_add_refuses_when_no_result_has_the_id() -> None:
     client, added = _client(Integration.RADARR, [{"tmdbId": 999, "title": "Another"}])
-    try:
-        with pytest.raises(NotFoundError, match="does not know this title"):
-            await client.add(603, _REQUEST)
-    finally:
-        await client.close()
+    with pytest.raises(NotFoundError, match="does not know this title"):
+        await client.add(603, _REQUEST)
     assert added == []
 
 
@@ -77,10 +70,7 @@ async def test_add_keeps_the_lookup_tags_and_adds_the_requested_ones() -> None:
     client, added = _client(
         Integration.RADARR, [{"tmdbId": 603, "title": "Wanted", "tags": [2]}]
     )
-    try:
-        await client.add(603, ArrRequest("/media", 4, search=False, tag_ids=(7,)))
-    finally:
-        await client.close()
+    await client.add(603, ArrRequest("/media", 4, search=False, tag_ids=(7,)))
     assert added[0]["tags"] == [2, 7]
 
 
@@ -94,18 +84,15 @@ async def test_add_keeps_the_lookup_tags_and_adds_the_requested_ones() -> None:
 async def test_an_answer_that_is_not_a_lookup_is_reported_as_the_servers(
     answer: httpx2.Response,
 ) -> None:
-    factory, _transport = mock_client_factory(lambda _: answer)
+    transport = RecordingMockTransport(lambda _: answer)
     client = ArrClient(
         kind=Integration.RADARR,
         base_url="http://arr.test",
         api_key=SecretStr("key"),
-        client_factory=factory,
+        transport=transport,
     )
-    try:
-        with pytest.raises(UpstreamError):
-            await client.add(603, _REQUEST)
-    finally:
-        await client.close()
+    with pytest.raises(UpstreamError):
+        await client.add(603, _REQUEST)
 
 
 async def test_titles_and_root_folders_are_read_as_the_server_names_them() -> None:
@@ -117,18 +104,15 @@ async def test_titles_and_root_folders_are_read_as_the_server_names_them() -> No
             json=[{"id": 7, "tmdbId": 603, "path": "/data/movies/The Matrix (1999)"}],
         )
 
-    factory, _transport = mock_client_factory(handle)
+    transport = RecordingMockTransport(handle)
     client = ArrClient(
         kind=Integration.RADARR,
         base_url="http://arr.test",
         api_key=SecretStr("key"),
-        client_factory=factory,
+        transport=transport,
     )
-    try:
-        assert await client.root_folders() == ["/data/movies/"]
-        [title] = await client.titles()
-    finally:
-        await client.close()
+    assert await client.root_folders() == ["/data/movies/"]
+    [title] = await client.titles()
     assert (title.tmdb_id, title.path) == (603, "/data/movies/The Matrix (1999)")
 
 
@@ -138,12 +122,12 @@ def _serving(
     *,
     key: str = "key",
 ) -> tuple[ArrClient, RecordingMockTransport]:
-    factory, transport = mock_client_factory(handle)
+    transport = RecordingMockTransport(handle)
     client = ArrClient(
         kind=kind,
         base_url="http://arr.test",
         api_key=SecretStr(key),
-        client_factory=factory,
+        transport=transport,
     )
     return client, transport
 
@@ -161,15 +145,12 @@ async def test_tagged_titles_give_the_external_ids_the_server_knows() -> None:
         Integration.RADARR,
         lambda request: httpx2.Response(200, json=answers[request.url.path]),
     )
-    try:
-        assert [tag.label for tag in await client.list_tags()] == ["4k", "Kids"]
-        assert await client.external_ids_for_tags([" kids"]) == ArrTagMatches(
-            tmdb_ids=(603,), imdb_ids=("tt0133093",)
-        )
-        read = transport.call_count
-        assert await client.external_ids_for_tags(["gone"]) == ArrTagMatches()
-    finally:
-        await client.close()
+    assert [tag.label for tag in await client.list_tags()] == ["4k", "Kids"]
+    assert await client.external_ids_for_tags([" kids"]) == ArrTagMatches(
+        tmdb_ids=(603,), imdb_ids=("tt0133093",)
+    )
+    read = transport.call_count
+    assert await client.external_ids_for_tags(["gone"]) == ArrTagMatches()
     # A tag no title can carry needs no library.
     assert transport.call_count == read + 1
 
@@ -187,14 +168,11 @@ async def test_a_tag_is_made_once_and_set_on_the_kinds_own_titles() -> None:
         )
 
     client, _ = _serving(Integration.SONARR, handle)
-    try:
-        assert await client.tag_id("Overture") == 3
-        assert await client.tag_id("new") == 8
-        await client.edit_tag(8, [], add=True)
-        await client.edit_tag(8, [5, 6], add=True)
-        await client.edit_tag(8, [5], add=False)
-    finally:
-        await client.close()
+    assert await client.tag_id("Overture") == 3
+    assert await client.tag_id("new") == 8
+    await client.edit_tag(8, [], add=True)
+    await client.edit_tag(8, [5, 6], add=True)
+    await client.edit_tag(8, [5], add=False)
     assert bodies == [
         ("POST", "/api/v3/tag", {"label": "new"}),
         (
@@ -217,10 +195,7 @@ async def test_options_name_the_profiles_in_order() -> None:
             200, json=[{"id": 2, "name": "ultra"}, {"id": 1, "name": "HD"}]
         ),
     )
-    try:
-        profiles = await client.quality_profiles()
-    finally:
-        await client.close()
+    profiles = await client.quality_profiles()
     assert [profile.label for profile in profiles] == ["HD", "ultra"]
 
 
@@ -233,18 +208,13 @@ async def test_a_failure_says_whether_the_server_refused_or_never_answered() -> 
     unset, unset_transport = _serving(
         Integration.RADARR, lambda _: httpx2.Response(200), key=""
     )
-    try:
-        with pytest.raises(UpstreamError, match="refused the request"):
-            await refusing.titles()
-        with pytest.raises(UnavailableError, match="Could not reach Sonarr"):
-            await silent.titles()
-        assert not unset.configured
-        with pytest.raises(ConflictError, match="RADARR_URL and RADARR_API_KEY"):
-            await unset.list_tags()
-    finally:
-        await refusing.close()
-        await silent.close()
-        await unset.close()
+    with pytest.raises(UpstreamError, match="refused the request"):
+        await refusing.titles()
+    with pytest.raises(UnavailableError, match="Could not reach Sonarr"):
+        await silent.titles()
+    assert not unset.configured
+    with pytest.raises(ConflictError, match="RADARR_URL and RADARR_API_KEY"):
+        await unset.list_tags()
     assert not unset_transport.called
 
 
@@ -252,15 +222,12 @@ async def test_a_tag_the_server_answers_unreadably_for_is_its_failure() -> None:
     def handle(request: httpx2.Request) -> httpx2.Response:
         return httpx2.Response(200, json={} if request.method == "POST" else [])
 
-    factory, _transport = mock_client_factory(handle)
+    transport = RecordingMockTransport(handle)
     client = ArrClient(
         kind=Integration.RADARR,
         base_url="http://arr.test",
         api_key=SecretStr("key"),
-        client_factory=factory,
+        transport=transport,
     )
-    try:
-        with pytest.raises(UpstreamError, match="Radarr returned an unreadable answer"):
-            await client.tag_id("overture")
-    finally:
-        await client.close()
+    with pytest.raises(UpstreamError, match="Radarr returned an unreadable answer"):
+        await client.tag_id("overture")

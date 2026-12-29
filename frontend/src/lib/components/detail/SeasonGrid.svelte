@@ -1,47 +1,39 @@
 <script lang="ts">
   import { countOf } from "../../utils/plural";
-  import type {
-    MediaItemRead,
-    SeasonRead,
-    TmdbItemPreview,
-    TmdbSeasonPreview,
-  } from "../../../generated/rest/types.gen";
-  import { createTitleSeasons } from "../../rest/queries";
-  import { seasonView, type ItemView } from "../../router/routes";
-  import type { CatalogContext } from "../../features/catalogDraft";
+  import type { SeasonRead, TmdbSeasonPreview } from "../../../generated/rest/types.gen";
+  import { createSubjectSeasons, type DetailSubject } from "../../features/detailSubject";
   import { remotePosterUrl, seasonPosterUrls } from "../../rest/artDisplay";
+  import { artSlot, type Slot } from "../../utils/artTypes";
   import { MEDIA_ICONS } from "../../utils/mediaIcons";
   import PosterCard from "./PosterCard.svelte";
   import DataStatus from "../ui/DataStatus.svelte";
   import ImageGrid from "../ui/ImageGrid.svelte";
 
   let {
-    item,
-    preview,
-    catalog = null,
-    onview,
+    subject,
+    onopen,
   }: {
-    item: MediaItemRead | null;
-    preview: TmdbItemPreview | null;
-    catalog?: CatalogContext | null;
+    subject: DetailSubject;
     /** Open a season's art. */
-    onview: (view: ItemView) => void;
+    onopen: (slot: Slot) => void;
   } = $props();
 
-  const titleSeasons = createTitleSeasons(() => ({ item, preview, catalog }));
+  const titleSeasons = createSubjectSeasons(() => subject);
   const seasonsQuery = titleSeasons.query;
   let seasons = $derived(titleSeasons.seasons);
   let seasonsLoaded = $derived(titleSeasons.loaded);
 
+  let stored = $derived(subject.kind === "item" ? subject.shown : null);
+
   function posterUrls(season: SeasonRead | TmdbSeasonPreview) {
     return "id" in season
-      ? seasonPosterUrls(item, season)
+      ? seasonPosterUrls(stored, season)
       : { src: remotePosterUrl(season), fallbackSrc: null };
   }
 </script>
 
 <div class="season-grid">
-  {#if item}
+  {#if stored}
     <DataStatus label="seasons" query={seasonsQuery} />
   {/if}
   {#if seasonsLoaded && seasons.length === 0}
@@ -59,7 +51,7 @@
           icon={MEDIA_ICONS.season}
           {src}
           {fallbackSrc}
-          onselect={() => onview(seasonView(season.season_num))}
+          onselect={() => onopen(artSlot("season_poster", season.season_num))}
           meta={"episode_count" in season && season.episode_count
             ? countOf(season.episode_count, "episode")
             : null}

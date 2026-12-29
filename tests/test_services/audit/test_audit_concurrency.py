@@ -3,78 +3,33 @@
 lazy import asyncio
 lazy from dataclasses import replace
 lazy from datetime import date
-lazy from pathlib import Path
-lazy from types import SimpleNamespace
 lazy from typing import Any
 
 lazy import pytest
 
-lazy from overture.config import Settings
-lazy from overture.db.ledger import FileFacts
 lazy from overture.db.session import Database
-lazy from overture.domain import ArtType, JobKind, MediaServerState, ServerAsset
-lazy from overture.media_servers.errors import MediaServerError
+lazy from overture.domain import JobKind, MediaServerState, ServerAsset
 lazy from overture.schemas.audit import (
     AuditRequest,
     AuditResult,
     AuditStatus,
 )
-lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.audit import compare as audit
-lazy from overture.services.audit import item_art
-lazy from overture.services.audit.context import AuditContext
 lazy from overture.services.audit.work import AuditTarget
-lazy from overture.services.downloads.theme import DownloadThemeHandler
-lazy from overture.services.image_workers import ImageWorkers
-lazy from overture.services.storage.assets import AssetStorage
-lazy from overture.utils.phash import PHASH_HEX_LENGTH
-lazy from tests.helpers.publishers import NullEventPublisher
+lazy from tests.helpers.audit_helpers import MakeContext
 lazy from tests.helpers.runtime_helpers import (
     JobProbe,
     NoopProviderRegistry,
-    StaticImageClients,
-    make_local_assets,
-    make_server_copies,
-    unused,
 )
 
 
-def _audit_context(
-    tmp_path: Path,
-    *,
-    app_config: Settings,
-    database: Database,
-    image_workers: ImageWorkers,
-) -> AuditContext:
-    registry = NoopProviderRegistry(SimpleNamespace())
-    return AuditContext(
-        collection_art=unused(CollectionArtService),
-        provider_registry=registry,
-        asset_storage=AssetStorage(app_config=app_config),
-        local_assets=make_local_assets(
-            app_config=app_config, database=database, image_workers=image_workers
-        ),
-        image_workers=image_workers,
-        database=database,
-        server_copies=make_server_copies(
-            app_config=app_config,
-            image_clients=StaticImageClients(),
-            config_dir=tmp_path,
-            image_workers=image_workers,
-        ),
-        theme_handler=unused(DownloadThemeHandler),
-        publisher=NullEventPublisher(),
-    )
-
-
 async def test_audit_reports_overlapping_targets_in_plan_order(
-    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     *,
-    app_config: Settings,
     database: Database,
+    make_context: MakeContext,
 ) -> None:
-    targets = [AuditTarget(item_id, ArtType.POSTER) for item_id in range(1, 6)]
+    targets = [AuditTarget(ServerAsset.POSTER, item_id) for item_id in range(1, 6)]
     running = 0
     peak = 0
 
@@ -86,7 +41,7 @@ async def test_audit_reports_overlapping_targets_in_plan_order(
         running += 1
         peak = max(peak, running)
         # Earlier targets take more event-loop turns, so they finish last.
-        for _ in range(6 - target.item_id):
+        for _ in range(6 - (target.item_id or 0)):
             await asyncio.sleep(0)
         running -= 1
         result = AuditResult(
@@ -100,18 +55,13 @@ async def test_audit_reports_overlapping_targets_in_plan_order(
         return [result]
 
     monkeypatch.setattr(audit, "plan_audit", fake_plan)
-    monkeypatch.setattr(audit, "audit_item_art", fake_audit)
+    monkeypatch.setattr(audit, "audit_target", fake_audit)
     probe = JobProbe(JobKind.AUDIT, database)
 
-    await audit.run_audit(
+    await probe.run(
+        audit.run_audit,
         AuditRequest(),
-        probe.context,
-        audit_context=_audit_context(
-            tmp_path,
-            app_config=app_config,
-            database=database,
-            image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
-        ),
+        audit_context=make_context(),
         today=date(2026, 1, 1),
     )
 
@@ -125,57 +75,11 @@ async def test_audit_reports_overlapping_targets_in_plan_order(
     assert peak > 1
 
 
-async def test_local_fingerprint_reuses_the_record_until_the_file_changes(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    *,
-    app_config: Settings,
-    database: Database,
-) -> None:
-    poster = tmp_path / "poster.jpg"
-    poster.write_bytes(b"poster")
-    stat = poster.stat()
-    recorded = "a" * PHASH_HEX_LENGTH
-    known = FileFacts(
-        file_hash="hash",
-        file_mtime_ns=stat.st_mtime_ns,
-        file_size=stat.st_size,
-        fingerprint=recorded,
-        width=None,
-        height=None,
-    )
-    image_workers = ImageWorkers(app_config.IMAGE_WORKERS)
-    computed: list[str] = []
-
-    async def fingerprint(path: str) -> str:
-        computed.append(path)
-        return "b" * PHASH_HEX_LENGTH
-
-    monkeypatch.setattr(image_workers, "compute_from_file", fingerprint)
-    context = _audit_context(
-        tmp_path, app_config=app_config, database=database, image_workers=image_workers
-    )
-
-    assert (
-        await item_art.local_fingerprint(poster, tmp_path, known, context) == recorded
-    )
-    assert computed == []
-
-    poster.write_bytes(b"a changed poster")
-
-    assert (
-        await item_art.local_fingerprint(poster, tmp_path, known, context)
-        == "b" * PHASH_HEX_LENGTH
-    )
-    assert computed == [str(poster)]
-
-
 async def test_audit_fails_at_once_while_the_media_server_is_down(
-    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     *,
-    app_config: Settings,
     database: Database,
+    make_context: MakeContext,
 ) -> None:
     class DownProvider:
         async def test_connection(self) -> bool:
@@ -185,73 +89,20 @@ async def test_audit_fails_at_once_while_the_media_server_is_down(
         raise AssertionError("A run against a down server must not plan targets")
 
     monkeypatch.setattr(audit, "plan_audit", unplanned)
-    context = _audit_context(
-        tmp_path,
-        app_config=app_config,
-        database=database,
-        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
-    )
+    context = make_context()
     registry = NoopProviderRegistry(DownProvider())
     registry.get(1).health.record(
         MediaServerState.REJECTED, "check MEDIA_SERVER_PLEX_API_KEY"
     )
     probe = JobProbe(JobKind.AUDIT, database)
 
-    await audit.run_audit(
+    await probe.run(
+        audit.run_audit,
         AuditRequest(),
-        probe.context,
         audit_context=replace(context, provider_registry=registry),
         today=date(2026, 1, 1),
     )
 
     assert probe.names()[-1].endswith(".failed")
-    payload = probe.terminal().payload.model_dump(mode="json")
-    assert payload["job"]["error"]["message"] == "check MEDIA_SERVER_PLEX_API_KEY"
-
-
-async def test_a_target_the_server_fails_to_answer_for_leaves_the_rest_audited(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    *,
-    app_config: Settings,
-    database: Database,
-) -> None:
-    targets = [AuditTarget(item_id, ArtType.POSTER) for item_id in range(1, 4)]
-
-    async def fake_plan(*_args: object, **_kwargs: object) -> list[AuditTarget]:
-        return targets
-
-    async def fake_audit(target: AuditTarget, *_args: object, **_kwargs: object) -> Any:
-        if target.item_id == 2:
-            # Such as a copy deleted on the server since the last sync.
-            raise MediaServerError("Jellyfin returned an unsuccessful response")
-        return [
-            AuditResult(
-                kind="art",
-                item_id=target.item_id,
-                art_type=ServerAsset.POSTER,
-                status=AuditStatus.PHASH_MATCH,
-                title=f"Movie {target.item_id}",
-            )
-        ]
-
-    monkeypatch.setattr(audit, "plan_audit", fake_plan)
-    monkeypatch.setattr(audit, "audit_item_art", fake_audit)
-    probe = JobProbe(JobKind.AUDIT, database)
-
-    await audit.run_audit(
-        AuditRequest(),
-        probe.context,
-        audit_context=_audit_context(
-            tmp_path,
-            app_config=app_config,
-            database=database,
-            image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
-        ),
-        today=date(2026, 1, 1),
-    )
-
-    assert probe.names()[-1].endswith(".completed")
-    payload = probe.terminal().payload.model_dump(mode="json")
-    assert payload["done"] == 3
-    assert payload["log_targets"] == {"Matched": 2, "Error": 1}
+    payload = probe.terminal().model_dump(mode="json")
+    assert payload["error"] == "check MEDIA_SERVER_PLEX_API_KEY"

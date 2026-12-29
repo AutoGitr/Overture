@@ -41,15 +41,3 @@ def upgrade() -> None:
             "ck_download_jobs_poster_style",
             "poster_style IN ({})".format(", ".join(f"'{s}'" for s in _STYLES)),
         )
-
-
-def downgrade() -> None:
-    """Drop collection art jobs, which the earlier schema cannot hold."""
-    op.execute("DELETE FROM download_jobs WHERE job_type = 'collection_art'")
-    with op.batch_alter_table("download_jobs") as batch:
-        batch.drop_constraint("ck_download_jobs_poster_style", type_="check")
-        batch.drop_column("poster_style")
-        batch.drop_constraint("ck_download_jobs_job_type", type_="check")
-        batch.create_check_constraint(
-            "ck_download_jobs_job_type", _job_types("art", "theme", "collection_theme")
-        )

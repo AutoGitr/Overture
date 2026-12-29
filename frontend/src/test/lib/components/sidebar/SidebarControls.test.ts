@@ -1,9 +1,9 @@
-import { fireEvent, render, screen, within } from "@testing-library/svelte";
+import { fireEvent, render, screen } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import type { ComponentProps } from "svelte";
 import SidebarControls from "../../../../lib/components/sidebar/SidebarControls.svelte";
 import {
-  searchFieldGroups,
+  searchFieldOptions,
   searchPlaceholder,
 } from "../../../../lib/utils/sidebar/sidebarSearches";
 import type { SidebarMode, SidebarTab } from "../../../../lib/utils/sidebar/sidebarShared";
@@ -28,11 +28,9 @@ function renderControls(props: Partial<ComponentProps<typeof SidebarControls>> &
   };
   render(SidebarControls, {
     props: {
-      section: `library:${tab}:${mode}`,
-      searchGroups: searchFieldGroups("library", mode, tab, tmdbConfigured),
+      searchFields: searchFieldOptions("library", mode, tab, tmdbConfigured),
       placeholder: searchPlaceholder(mode, tab, searchField, 3),
-      sortFields:
-        searchField === "tmdb" ? [] : sortMenu(mode === "collections" ? "collections" : "library"),
+      sortFields: sortMenu(mode === "collections" ? "collections" : "library"),
       filtersOpen: false,
       activeFilters: 0,
       searchQuery: "",
@@ -66,43 +64,31 @@ describe("SidebarControls menus", () => {
     expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
   });
 
-  it("opens the sort menu on its checked option and moves through options by keyboard", async () => {
+  it("sorts by the field chosen, in the order that suits it", async () => {
     const { onSetSort } = renderControls({ sortField: "year", sortDir: "desc" });
-    const button = screen.getByRole("button", { name: "Choose sort order" });
+    await fireEvent.click(screen.getByRole("combobox", { name: "Choose sort order" }));
+    expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Year");
 
-    await fireEvent.click(button);
-    const menu = screen.getByRole("menu", { name: "Sort by" });
-    expect(button).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("menuitemradio", { name: /Year/ })).toHaveFocus();
-    expect(screen.getByRole("menuitemradio", { name: /Year/ })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
-
-    await fireEvent.keyDown(menu, { key: "ArrowDown" });
-    expect(screen.getByRole("menuitemradio", { name: "Date added" })).toHaveFocus();
-    await fireEvent.keyDown(menu, { key: "End" });
-    expect(screen.getByRole("menuitemradio", { name: "Theme length" })).toHaveFocus();
-    await fireEvent.keyDown(menu, { key: "ArrowDown" });
-    expect(screen.getByRole("menuitemradio", { name: "Title" })).toHaveFocus();
-
-    await fireEvent.click(screen.getByRole("menuitemradio", { name: "Last matched" }));
+    await fireEvent.click(screen.getByRole("option", { name: "Last matched" }));
     expect(onSetSort).toHaveBeenCalledWith("last_matched_at", "desc");
-    expect(screen.queryByRole("menu")).toBeNull();
-    expect(button).toHaveFocus();
+    expect(screen.queryByRole("listbox")).toBeNull();
   });
 
-  it("closes a menu with Escape and returns focus to its button", async () => {
-    renderControls();
-    const button = screen.getByRole("button", { name: "Choose search field" });
+  it("moves on to the search box once a field to search is chosen, the same one too", async () => {
+    const { onSearchFieldChange } = renderControls({ searchQuery: "Alien" });
+    const button = screen.getByRole("combobox", { name: "Choose search field" });
+    const input = screen.getByRole("textbox", { name: "Search sidebar" });
 
-    await fireEvent.keyDown(button, { key: "ArrowDown" });
-    const menu = screen.getByRole("menu", { name: "Search by" });
-    expect(screen.getByRole("menuitemradio", { name: "Title" })).toHaveFocus();
+    await fireEvent.click(button);
+    await fireEvent.click(screen.getByRole("option", { name: "Title" }));
+    expect(input).toHaveFocus();
+    expect(onSearchFieldChange).not.toHaveBeenCalled();
 
-    await fireEvent.keyDown(menu, { key: "Escape" });
-    expect(screen.queryByRole("menu")).toBeNull();
-    expect(button).toHaveFocus();
+    input.blur();
+    await fireEvent.click(button);
+    await fireEvent.click(screen.getByRole("option", { name: "Studio" }));
+    expect(input).toHaveFocus();
+    expect(onSearchFieldChange).toHaveBeenCalledWith("studio");
   });
 
   it("offers ID and YouTube search on both tabs and director search on movies only", async () => {
@@ -112,36 +98,14 @@ describe("SidebarControls menus", () => {
       "placeholder",
       "Search YouTube...",
     );
-    await fireEvent.click(screen.getByRole("button", { name: "Choose search field" }));
-    expect(screen.getAllByRole("menuitemradio").map((option) => option.textContent.trim())).toEqual(
-      ["Title", "Studio", "Year", "TMDB, TVDB or IMDb ID", "YouTube link, ID or title"],
-    );
-    // Without TMDB there is one group, so no headings or separator.
-    expect(screen.queryByRole("separator")).toBeNull();
-    expect(screen.queryByText("Library")).toBeNull();
-  });
-
-  it("lists TMDB search apart from the library fields", async () => {
-    renderControls({ tmdbConfigured: true });
-    await fireEvent.click(screen.getByRole("button", { name: "Choose search field" }));
-
-    const library = screen.getByRole("group", { name: "Library" });
-    const tmdb = screen.getByRole("group", { name: "TMDB" });
-    expect(screen.getByRole("separator")).toBeInTheDocument();
-    expect(
-      within(library).getByRole("menuitemradio", { name: "TMDB, TVDB or IMDb ID" }),
-    ).toBeVisible();
-    expect(
-      within(tmdb)
-        .getAllByRole("menuitemradio")
-        .map((option) => option.textContent.trim()),
-    ).toEqual(["Title or ID", "Person", "Company", "Keyword", "List"]);
-
-    // Arrow keys move across both groups.
-    const menu = screen.getByRole("menu", { name: "Search by" });
-    within(library).getByRole("menuitemradio", { name: "YouTube link, ID or title" }).focus();
-    await fireEvent.keyDown(menu, { key: "ArrowDown" });
-    expect(within(tmdb).getByRole("menuitemradio", { name: "Title or ID" })).toHaveFocus();
+    await fireEvent.click(screen.getByRole("combobox", { name: "Choose search field" }));
+    expect(screen.getAllByRole("option").map((option) => option.textContent.trim())).toEqual([
+      "Title",
+      "Studio",
+      "Year",
+      "TMDB, TVDB or IMDb ID",
+      "YouTube link, ID or title",
+    ]);
   });
 
   it("counts active filters and resets them in one click", async () => {
@@ -154,22 +118,11 @@ describe("SidebarControls menus", () => {
     expect(onResetFilters).toHaveBeenCalledOnce();
   });
 
-  it("hides the filters and sort while searching TMDB", () => {
-    renderControls({ tmdbConfigured: true, searchField: "tmdb", activeFilters: 1 });
-
-    expect(screen.queryByRole("button", { name: "Open filters" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Choose sort order" })).toBeNull();
-    expect(screen.getByRole("textbox", { name: "Search sidebar" })).toHaveAttribute(
-      "placeholder",
-      "Search TMDB by title or ID...",
-    );
-  });
-
   it("marks a chosen search field by colour only, leaving the hint to name it", () => {
     renderControls({ searchField: "studio" });
 
-    const button = screen.getByRole("button", { name: "Choose search field" });
-    expect(button).toHaveClass("active");
+    const button = screen.getByRole("combobox", { name: "Choose search field" });
+    expect(button).toHaveClass("accented");
     expect(button).toHaveTextContent("");
     expect(screen.getByRole("textbox", { name: "Search sidebar" })).toHaveAttribute(
       "placeholder",
@@ -184,13 +137,15 @@ describe("SidebarControls menus", () => {
       "placeholder",
       "Search 3 collections...",
     );
-    await fireEvent.click(screen.getByRole("button", { name: "Choose search field" }));
-    expect(screen.getAllByRole("menuitemradio").map((option) => option.textContent.trim())).toEqual(
-      ["Title or TMDB collection ID", "Group", "YouTube link, ID or title"],
-    );
-    await fireEvent.keyDown(screen.getByRole("menu", { name: "Search by" }), { key: "Escape" });
-    await fireEvent.click(screen.getByRole("button", { name: "Choose sort order" }));
-    await fireEvent.click(screen.getByRole("menuitemradio", { name: "Number of items" }));
+    await fireEvent.click(screen.getByRole("combobox", { name: "Choose search field" }));
+    expect(screen.getAllByRole("option").map((option) => option.textContent.trim())).toEqual([
+      "Title or TMDB collection ID",
+      "Group",
+      "YouTube link, ID or title",
+    ]);
+    await fireEvent.pointerDown(document.body);
+    await fireEvent.click(screen.getByRole("combobox", { name: "Choose sort order" }));
+    await fireEvent.click(screen.getByRole("option", { name: "Number of items" }));
     expect(onSetSort).toHaveBeenCalledWith("child_count", "desc");
   });
 
@@ -198,7 +153,10 @@ describe("SidebarControls menus", () => {
     renderControls();
     const input = screen.getByRole("textbox", { name: "Search sidebar" });
 
-    await fireEvent.keyDown(window, { key: "/" });
+    // The sort button keeps focus after a choice; / is no option's first letter.
+    await fireEvent.keyDown(screen.getByRole("combobox", { name: "Choose sort order" }), {
+      key: "/",
+    });
     expect(input).toHaveFocus();
 
     input.blur();
@@ -210,33 +168,29 @@ describe("SidebarControls menus", () => {
 
   it("turns the order round when the field sorted by is chosen again", async () => {
     const { onSetSort } = renderControls({ sortField: "year", sortDir: "asc" });
-    const button = screen.getByRole("button", { name: "Choose sort order" });
+    const button = screen.getByRole("combobox", { name: "Choose sort order" });
     expect(button).toHaveTextContent("Year");
     await fireEvent.click(button);
-    expect(screen.getByText("Asc")).toBeInTheDocument();
-    await fireEvent.click(screen.getByRole("menuitemradio", { name: /Year/ }));
+    expect(screen.getByText("Ascending")).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("option", { name: /Year/ }));
     expect(onSetSort).toHaveBeenCalledWith("year", "desc");
   });
 
   it("sorts ascending again from descending", async () => {
     const { onSetSort } = renderControls({ sortField: "year", sortDir: "desc" });
-    await fireEvent.click(screen.getByRole("button", { name: "Choose sort order" }));
-    await fireEvent.click(screen.getByRole("menuitemradio", { name: /Year/ }));
+    await fireEvent.click(screen.getByRole("combobox", { name: "Choose sort order" }));
+    await fireEvent.click(screen.getByRole("option", { name: /Year/ }));
     expect(onSetSort).toHaveBeenCalledWith("year", "asc");
   });
 
-  it("offers no field menu for a single search field", () => {
-    renderControls({
-      searchGroups: [
-        { label: "Library", fields: [{ id: "title", label: "Title", shortLabel: "Title" }] },
-      ],
-    });
-
-    expect(screen.queryByRole("button", { name: "Choose search field" })).toBeNull();
-  });
-
-  it("leaves / to the field being typed in, and other keys to the page", async () => {
+  it("leaves / to an open list and the field being typed in, and other keys to the page", async () => {
     renderControls();
+    const sort = screen.getByRole("combobox", { name: "Choose sort order" });
+    await fireEvent.click(sort);
+    expect(await fireEvent.keyDown(sort, { key: "/" })).toBe(false);
+    expect(screen.getByRole("textbox", { name: "Search sidebar" })).not.toHaveFocus();
+    await fireEvent.click(sort);
+
     const input = screen.getByRole("textbox", { name: "Search sidebar" });
     input.focus();
 

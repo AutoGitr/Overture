@@ -15,12 +15,10 @@ lazy from sqlalchemy import ColumnElement, event
 lazy from sqlalchemy.engine import Connection
 lazy from sqlalchemy.engine.interfaces import DBAPIConnection
 lazy from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
-lazy from sqlalchemy.orm import Session as OrmSession
 lazy from sqlalchemy.pool import AsyncAdaptedQueuePool
-lazy from sqlmodel import col, func, select
+lazy from sqlmodel import col, create_engine, func, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from overture.db.ledger import verify_flush
 lazy from overture.db.models.settings import SETTINGS_ROW_ID, AppSettings
 
 logger = logging.getLogger(__name__)
@@ -60,7 +58,9 @@ lock only briefly, so these batches are sized for fewer round trips instead.
 """
 
 
-def id_in(column: int | None, ids: Collection[int]) -> ColumnElement[bool]:
+def id_in[IdT: (int, str)](
+    column: IdT | None, ids: Collection[IdT]
+) -> ColumnElement[bool]:
     """Whether the model's *column* holds one of *ids*, bound as one parameter.
 
     SQLite allows 32,766 parameters a statement, and a request may name every
@@ -119,11 +119,6 @@ def _begin(conn: Connection) -> None:
         conn.exec_driver_sql("BEGIN IMMEDIATE")
 
 
-# Every session, whoever opens it, refuses to store an asset status that
-# disagrees with the asset's rows.
-event.listen(OrmSession, "before_flush", verify_flush)
-
-
 def configure_sqlite(engine: AsyncEngine) -> AsyncEngine:
     """Bind Overture's connection and transaction handling to an engine."""
     event.listen(engine.sync_engine, "connect", _on_connect)
@@ -155,6 +150,16 @@ def run_migrations(connection: Connection) -> tuple[str | None, str | None]:
     before = MigrationContext.configure(connection).get_current_revision()
     command.upgrade(config, "head")
     return before, MigrationContext.configure(connection).get_current_revision()
+
+
+def stored_revision(path: Path) -> str | None:
+    """Return the revision of the database file at *path*; ``None`` without a schema."""
+    engine = create_engine(f"sqlite:///{path}")
+    try:
+        with engine.connect() as connection:
+            return MigrationContext.configure(connection).get_current_revision()
+    finally:
+        engine.dispose()
 
 
 def pending_upgrade(connection: Connection) -> str | None:
@@ -259,23 +264,16 @@ class Database:
 
     @asynccontextmanager
     async def write_session(self) -> AsyncGenerator[AsyncSession]:
-        """Serialize writers and commit on success, rolling back on failure."""
+        """Serialize writers and commit on success.
+
+        A block that fails leaves its transaction to the session, which rolls
+        it back as it closes.
+        """
         async with (
             self.write_lock,
             AsyncSession(self._write_engine, expire_on_commit=False) as session,
         ):
-            try:
-                yield session
-            except BaseException:
-                if session.in_transaction():
-                    try:
-                        await session.rollback()
-                    except Exception:
-                        logger.exception(
-                            "Rollback failed while handling transaction failure"
-                        )
-                session.info.clear()
-                raise
-            else:
-                await session.commit()
-                self._commits += 1
+            # ruff: ignore[fallible-context-manager] -- a failed block must not commit
+            yield session
+            await session.commit()
+            self._commits += 1

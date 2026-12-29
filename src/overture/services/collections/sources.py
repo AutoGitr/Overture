@@ -1,8 +1,11 @@
 """Resolve source conditions against TMDB, MDBList, Radarr and Sonarr."""
 
 lazy from collections.abc import Sequence
+lazy from dataclasses import dataclass
 
 lazy from overture.config import Settings
+lazy from overture.db.models.settings import get_app_settings
+lazy from overture.db.session import Database
 lazy from overture.domain import (
     FilterOperator,
     Integration,
@@ -17,12 +20,10 @@ lazy from overture.repositories.collection_items import CollectionItem
 lazy from overture.schemas.collections import CollectionLibraryCriteria
 lazy from overture.schemas.criteria import (
     CollectionSource,
-    FieldCondition,
     ListingSource,
     MdblistSource,
     RadarrTagSource,
     SonarrTagSource,
-    SourceCondition,
     TmdbChartSource,
     TmdbCollectionSource,
     TmdbItemSource,
@@ -33,89 +34,49 @@ lazy from overture.utils.errors import (
     InvalidRequestError,
     NotFoundError,
 )
-lazy from overture.utils.hashing import text_digest
 
-SOURCE_LABELS: frozendict[SourceType, str] = frozendict(
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SourceSpec:
+    """What a source is called, reads and holds."""
+
+    label: str
+    #: The integration it reads its titles from; None when it names them itself.
+    integration: Integration | None = None
+    #: The only media type it holds; None when it holds both.
+    only: MediaType | None = None
+
+    def holds(self, media_type: MediaType) -> bool:
+        """Whether it holds titles of the media type at all, configured or not."""
+        return self.only in {None, media_type}
+
+
+SOURCES: frozendict[SourceType, SourceSpec] = frozendict(
     {
-        SourceType.TMDB_COLLECTION: "TMDB franchise",
-        SourceType.TMDB_LIST: "TMDB list",
-        SourceType.TMDB_ITEM: "TMDB title list",
-        SourceType.TMDB_PERSON: "TMDB person",
-        SourceType.TMDB_CHART: "TMDB chart",
-        SourceType.MDBLIST: "MDBList",
-        SourceType.RADARR_TAG: "Radarr tags",
-        SourceType.SONARR_TAG: "Sonarr tags",
+        SourceType.TMDB_COLLECTION: SourceSpec(
+            label="TMDB franchise", integration=Integration.TMDB, only=MediaType.MOVIE
+        ),
+        SourceType.TMDB_ITEM: SourceSpec(label="TMDB title list"),
+        SourceType.TMDB_LIST: SourceSpec(
+            label="TMDB list", integration=Integration.TMDB
+        ),
+        SourceType.TMDB_PERSON: SourceSpec(
+            label="TMDB person", integration=Integration.TMDB
+        ),
+        SourceType.TMDB_CHART: SourceSpec(
+            label="TMDB chart", integration=Integration.TMDB
+        ),
+        SourceType.MDBLIST: SourceSpec(
+            label="MDBList", integration=Integration.MDBLIST
+        ),
+        SourceType.RADARR_TAG: SourceSpec(
+            label="Radarr tags", integration=Integration.RADARR, only=MediaType.MOVIE
+        ),
+        SourceType.SONARR_TAG: SourceSpec(
+            label="Sonarr tags", integration=Integration.SONARR, only=MediaType.SHOW
+        ),
     }
 )
-
-#: Labels Overture keeps on Plex items for smart collections' sources and fields.
-SOURCE_LABEL_PREFIX = "overture:"
-
-_MOVIE_SOURCES = frozenset({SourceType.TMDB_COLLECTION, SourceType.RADARR_TAG})
-_SHOW_SOURCES = frozenset({SourceType.SONARR_TAG})
-
-
-def source_integration(source: SourceType) -> Integration | None:
-    """The integration a source reads its titles from, if any."""
-    if source is SourceType.MDBLIST:
-        return Integration.MDBLIST
-    if source is SourceType.RADARR_TAG:
-        return Integration.RADARR
-    if source is SourceType.SONARR_TAG:
-        return Integration.SONARR
-    # A title list names TMDB IDs that sync already stores, so it reads nothing.
-    if source is not SourceType.TMDB_ITEM and source.value.startswith("tmdb"):
-        return Integration.TMDB
-    return None
-
-
-def selects_media(source: SourceType, media_type: MediaType) -> bool:
-    """Whether a source holds items of the media type at all, configured or not."""
-    if source in _MOVIE_SOURCES:
-        return media_type is MediaType.MOVIE
-    if source in _SHOW_SOURCES:
-        return media_type is MediaType.SHOW
-    return True
-
-
-def source_label(condition: SourceCondition) -> str:
-    """The label marking a source's items, for Plex smart collections to filter on.
-
-    A source with one identifier names it, so the label stays readable and
-    stable (``overture:tmdb_person:5292:director``); others fall back to a
-    digest of the whole source. Collections with the same source share it.
-    """
-    return f"{SOURCE_LABEL_PREFIX}{condition.source.type}:{_source_identity(condition)}"
-
-
-def condition_label(condition: FieldCondition) -> str:
-    """The label marking the items a field condition matches, for smart collections.
-
-    Plex tests it in place of a field it cannot test itself; collections
-    testing the same condition share it.
-    """
-    return (
-        f"{SOURCE_LABEL_PREFIX}field:{condition.field.value}:"
-        f"{condition.operator.value}:{condition.value}"
-    )
-
-
-def _source_identity(condition: SourceCondition) -> str:
-    match condition.source:
-        case TmdbCollectionSource(collection_id=identity):
-            return str(identity)
-        case TmdbPersonSource(person_id=identity, roles=roles):
-            return f"{identity}:{'+'.join(sorted(roles))}"
-        case TmdbListSource(list_ids=[identity]):
-            return str(identity)
-        case TmdbChartSource(chart=chart, limit=limit):
-            return f"{chart}:{limit}"
-        case MdblistSource(identifiers=[identity]):
-            return identity
-        case RadarrTagSource(tags=[identity]) | SonarrTagSource(tags=[identity]):
-            return identity
-        case _:
-            return text_digest(condition.key, 8)
 
 
 class SourceResolver:
@@ -124,12 +85,14 @@ class SourceResolver:
     def __init__(
         self,
         *,
+        database: Database,
         app_config: Settings,
         tmdb: TMDBClient,
         mdblist: MDBListClient,
         radarr: ArrClient | None = None,
         sonarr: ArrClient | None = None,
     ) -> None:
+        self._database = database
         self._config = app_config
         self._tmdb = tmdb
         self._mdblist = mdblist
@@ -154,13 +117,10 @@ class SourceResolver:
 
     def unavailable(self, source: SourceType, media_type: MediaType) -> str | None:
         """Why a source cannot select items of the media type, if it cannot."""
-        if not selects_media(source, media_type):
-            only = "movies" if source in _MOVIE_SOURCES else "shows"
-            return f"{SOURCE_LABELS[source]} select {only} only"
-        integration = source_integration(source)
-        if integration is not None:
-            return self.setup(integration)
-        return None
+        spec = SOURCES[source]
+        if spec.only and not spec.holds(media_type):
+            return f"{spec.label} select {spec.only.plural} only"
+        return self.setup(spec.integration) if spec.integration else None
 
     def setup(self, integration: Integration) -> str | None:
         """What to set up before the integration can be used; None once it is."""
@@ -232,8 +192,6 @@ class SourceResolver:
         source: CollectionSource,
         media_type: MediaType,
         items: Sequence[CollectionItem],
-        *,
-        region: str,
     ) -> list[int]:
         """Return the IDs of the library items the source holds, in source order.
 
@@ -253,7 +211,7 @@ class SourceResolver:
                 for item in items
                 if item.tmdb_id in tmdb or item.tvdb_id in tvdb or item.imdb_id in imdb
             ]
-        ranked = await self.tmdb_ids(source, media_type, region=region)
+        ranked = await self.tmdb_ids(source, media_type)
         rank = {tmdb_id: index for index, tmdb_id in enumerate(dict.fromkeys(ranked))}
         return [
             item.id
@@ -267,8 +225,6 @@ class SourceResolver:
         self,
         source: ListingSource,
         media_type: MediaType,
-        *,
-        region: str,
     ) -> list[int]:
         """The TMDB IDs a list holds, in its order, in the library or not."""
         match source:
@@ -280,6 +236,8 @@ class SourceResolver:
                     )
                 return [part.tmdb_id for part in franchise.parts]
             case TmdbChartSource():
+                async with self._database.read_session() as session:
+                    region = (await get_app_settings(session)).tmdb_region
                 return list(
                     await self._tmdb.get_chart_ids(
                         media_type, source.chart, source.limit, region
@@ -293,16 +251,16 @@ class SourceResolver:
                 ]
             case TmdbListSource():
                 return [
-                    tmdb_id
+                    title.tmdb_id
                     for list_id in source.list_ids
-                    for tmdb_id in await self._tmdb.get_list_ids(list_id, media_type)
+                    for title in await self._tmdb.list_titles(list_id, media_type)
                 ]
             case TmdbItemSource():
                 return list(source.tmdb_ids)
             case _:
                 return list(
                     await self._tmdb.get_person_credits(
-                        source.person_id, media_type, set(source.roles)
+                        source.person_id, media_type, frozenset(source.roles)
                     )
                 )
 

@@ -2,7 +2,7 @@ import { NamedError } from "../../helpers/errors";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { client } from "../../../generated/rest/client.gen";
 import {
-  removeCollectionTheme,
+  deleteCollection,
   getSettings,
   logout,
   updateBackupSchedule,
@@ -27,7 +27,7 @@ describe("REST transport", () => {
 
     await overtureFetch(`${location.origin}/api/settings`);
 
-    expect(calls[0]?.init.credentials).toBe("include");
+    expect(calls[0]?.init.credentials).toBe("same-origin");
   });
 
   it("adds csrf to mutating requests when the cookie exists", async () => {
@@ -162,12 +162,9 @@ describe("REST transport", () => {
     client.setConfig({ baseUrl: location.origin });
     const { calls } = mockFetch({ status: "ok" });
 
-    await removeCollectionTheme({
-      path: { collection_id: 12 },
-      query: { forget: true, delete_from_server: true },
-    });
+    await deleteCollection({ path: { collection_id: 12 }, query: { target: "server" } });
 
-    expect(calls[0]?.url).toBe("/api/collections/12/theme?forget=true&delete_from_server=true");
+    expect(calls[0]?.url).toBe("/api/collections/12?target=server");
   });
 
   it("supports generated reads through the configured transport", async () => {

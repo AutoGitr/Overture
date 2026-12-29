@@ -27,13 +27,3 @@ def upgrade() -> None:
     op.execute("UPDATE media_items SET duration_seconds = duration_minutes * 60")
     with op.batch_alter_table("media_items") as batch:
         batch.drop_column("duration_minutes")
-
-
-def downgrade() -> None:
-    """Return durations to whole minutes and drop sort titles."""
-    with op.batch_alter_table("media_items") as batch:
-        batch.add_column(sa.Column("duration_minutes", sa.Integer(), nullable=True))
-    op.execute("UPDATE media_items SET duration_minutes = duration_seconds / 60")
-    with op.batch_alter_table("media_items") as batch:
-        batch.drop_column("duration_seconds")
-        batch.drop_column("sort_title")

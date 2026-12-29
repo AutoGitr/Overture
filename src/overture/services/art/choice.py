@@ -2,26 +2,21 @@
 
 lazy from dataclasses import dataclass
 
-lazy from sqlmodel.ext.asyncio.session import AsyncSession
-
 lazy from overture.catalog_contract.contract import canonical_art_url
 lazy from overture.config import Settings
-lazy from overture.db.ledger import ContentFacts
 lazy from overture.db.models.settings import get_app_settings
 lazy from overture.db.session import Database
 lazy from overture.domain import ArtType
-lazy from overture.integrations.proxy import ProxyClientManager
-lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.schemas.art import SaveArtRequest
-lazy from overture.services.storage.uploads import ArtUploads
+lazy from overture.services.servers.images import RemoteImages
+lazy from overture.services.storage.content import Content
+lazy from overture.services.storage.image_cache import ImageCache
 lazy from overture.utils.art_urls import PublicArtUrl, public_art_url
 lazy from overture.utils.errors import InvalidRequestError, UnavailableError
 lazy from overture.utils.image import is_valid_aspect_ratio
 lazy from overture.utils.image_fetch import (
     RemoteImageError,
     is_valid_image_format,
-    raise_if_rate_limited,
-    sniff_image_size,
 )
 lazy from overture.utils.security import remove_sensitive_url_params
 lazy from overture.utils.ssrf import is_private_url
@@ -42,23 +37,6 @@ async def _validate_art_url(target_url: str, *, trusted_media_server: bool) -> N
         )
 
 
-async def require_valid_aspect_ratio(
-    db: AsyncSession, art_type: ArtType, width: int, height: int
-) -> None:
-    """Check the image's shape against the configured tolerance.
-
-    Raises:
-        InvalidRequestError: When the aspect ratio is outside the tolerance.
-    """
-    settings_row = await get_app_settings(db)
-    if not is_valid_aspect_ratio(
-        width, height, art_type, settings_row.aspect_ratio_tolerance
-    ):
-        raise InvalidRequestError(
-            f"Invalid aspect ratio for {art_type.replace('_', ' ')}.",
-        )
-
-
 @dataclass(frozen=True, slots=True)
 class ArtSelection:
     """A validated artwork choice, ready to record for any slot.
@@ -69,7 +47,7 @@ class ArtSelection:
     records the slot when it lands.
     """
 
-    source: str | ContentFacts
+    source: str | Content
     stored_url: PublicArtUrl | None = None
 
 
@@ -81,15 +59,13 @@ class ArtSelector:
         *,
         app_config: Settings,
         database: Database,
-        provider_registry: ProviderRegistry,
-        image_clients: ProxyClientManager,
-        uploads: ArtUploads,
+        images: RemoteImages,
+        image_cache: ImageCache,
     ) -> None:
         self._config = app_config
         self._database = database
-        self._provider_registry = provider_registry
-        self._image_clients = image_clients
-        self._uploads = uploads
+        self._images = images
+        self._image_cache = image_cache
 
     async def _resolve_art_dimensions(
         self,
@@ -97,7 +73,6 @@ class ArtSelector:
         *,
         width: int | None,
         height: int | None,
-        trusted_media_server: bool,
     ) -> tuple[int, int]:
         """Return the image's dimensions, fetching them when the client omitted them.
 
@@ -109,18 +84,39 @@ class ArtSelector:
         if width is not None and height is not None:
             return width, height
 
-        raise_if_rate_limited(target_url)
         try:
-            return await sniff_image_size(
-                target_url,
-                await self._image_clients.get_client(target_url),
-                allow_private=trusted_media_server,
-                headers=self._provider_registry.download_headers(target_url),
-            )
+            return await self._images.size(target_url)
         except UnavailableError:
             raise
         except RemoteImageError as exc:
             raise InvalidRequestError(f"{exc}.") from exc
+
+    async def _require_shape(
+        self, art_type: ArtType, width: int | None, height: int | None
+    ) -> None:
+        """Check an image's shape against the configured tolerance.
+
+        Raises:
+            InvalidRequestError: When the aspect ratio is outside the tolerance.
+        """
+        async with self._database.read_session() as db:
+            tolerance = (await get_app_settings(db)).aspect_ratio_tolerance
+        if not is_valid_aspect_ratio(width or 0, height or 0, art_type, tolerance):
+            raise InvalidRequestError(
+                f"Invalid aspect ratio for {art_type.replace('_', ' ')}.",
+            )
+
+    async def fetch(self, art_type: ArtType, url: str, *, wait: bool) -> Content:
+        """Fetch a chosen link and keep its image.
+
+        Raises:
+            InvalidRequestError: When its shape is outside the tolerance.
+            RemoteImageError: When it cannot be fetched.
+        """
+        image = await self._images.fetch(url, wait=wait)
+        content = await self._image_cache.keep(image.data)
+        await self._require_shape(art_type, content.facts.width, content.facts.height)
+        return content
 
     async def prepare(self, art_type: ArtType, body: SaveArtRequest) -> ArtSelection:
         """Validate the chosen artwork, measuring a link, before anything is recorded.
@@ -137,15 +133,9 @@ class ArtSelector:
         if not isinstance(selection.source, str):
             return selection
         width, height = await self._resolve_art_dimensions(
-            selection.source,
-            width=body.width,
-            height=body.height,
-            trusted_media_server=self._config.is_trusted_media_server_url(
-                selection.source
-            ),
+            selection.source, width=body.width, height=body.height
         )
-        async with self._database.read_session() as db:
-            await require_valid_aspect_ratio(db, art_type, width, height)
+        await self._require_shape(art_type, width, height)
         return selection
 
     async def select(self, art_type: ArtType, body: SaveArtRequest) -> ArtSelection:
@@ -159,11 +149,8 @@ class ArtSelector:
                 chooses the upload.
         """
         if body.upload_hash is not None:
-            upload = await self._uploads.facts(body.upload_hash)
-            async with self._database.read_session() as db:
-                await require_valid_aspect_ratio(
-                    db, art_type, upload.width or 0, upload.height or 0
-                )
+            upload = await self._image_cache.read(body.upload_hash)
+            await self._require_shape(art_type, upload.facts.width, upload.facts.height)
             return ArtSelection(source=upload)
         # A request names a link, an upload or a style, so without the first two
         # it asks for generated art.

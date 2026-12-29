@@ -85,7 +85,6 @@ async def _stock(database: Database, first: int, count: int) -> None:
                 collection = MediaCollection(
                     id=item_id,
                     title=f"Collection {item_id}",
-                    last_synced_at=now,
                     created_at=now,
                 )
                 collection.libraries = [

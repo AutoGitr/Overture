@@ -83,17 +83,14 @@ async function refusal(
     if (new URL(request.url).pathname !== "/api/auth/login") reportUnauthorized();
     return new ApiError("Your session has expired. Please sign in again.", 401);
   }
-  const payload: unknown = await response
-    .clone()
-    .json()
-    .catch(() => null);
+  const payload: unknown = await response.json().catch(() => null);
   signal.throwIfAborted();
   return new ApiError(responseErrorMessage(payload, response.status), response.status);
 }
 
 /** Send a request of this session, throwing an `ApiError` for any answer but a success. */
 export async function overtureFetch(input: RequestInfo | URL, init?: RequestInit) {
-  const request = new Request(input, { ...init, credentials: "include" });
+  const request = new Request(input, init);
   const signal = AbortSignal.any([sessionController.signal, request.signal]);
   signal.throwIfAborted();
 

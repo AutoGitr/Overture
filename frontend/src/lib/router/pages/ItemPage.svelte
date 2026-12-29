@@ -6,18 +6,19 @@
     getTmdbItemOptions,
   } from "../../../generated/rest/@tanstack/svelte-query.gen";
   import DataStatus from "../../components/ui/DataStatus.svelte";
+  import DetailEmpty from "../../components/detail/DetailEmpty.svelte";
   import DetailPanel from "../../components/detail/DetailPanel.svelte";
   import { findCachedLibraryItem } from "../../rest/cache";
   import { isApiError } from "../../rest/transport";
-  import { settingsState } from "../../stores/settingsState.svelte";
   import { uiState } from "../../stores/uiState.svelte";
-  import { cancelPendingAutoAdvance, preloadNextItem } from "../../features/autoAdvance";
-  import { goToItemView, goToLibrary, route, routedItem, routedItemView } from "../routes";
+  import { preloadNext } from "../../features/autoAdvance";
+  import type { DetailSubject } from "../../features/detailSubject";
+  import { goToLibrary, replaceWithItem, routedItem, routedSlot } from "../routes";
 
-  let slug = $derived(routedItem());
-  let itemId = $derived(slug?.kind === "item" ? slug.id : 0);
-  let tmdbId = $derived(slug?.kind === "tmdb" ? slug.tmdbId : 0);
-  let view = $derived(routedItemView());
+  let routed = $derived(routedItem());
+  let itemId = $derived(routed?.kind === "item" ? routed.id : 0);
+  let tmdbId = $derived(routed?.kind === "tmdb" ? routed.tmdbId : 0);
+  let view = $derived(routedSlot());
 
   const itemQuery = createQuery(() => ({
     ...getItemOptions({ path: { item_id: itemId } }),
@@ -34,8 +35,8 @@
   // only data for the routed ID is shown. The list summary renders header and
   // artwork immediately while full copies, deliveries and candidates load.
   let item = $derived(itemQuery.data?.id === itemId ? itemQuery.data : null);
-  let summary = $derived(
-    itemId > 0 && !itemQuery.isError ? (findCachedLibraryItem(itemId) ?? null) : null,
+  let shown = $derived(
+    item ?? (itemId > 0 && !itemQuery.isError ? findCachedLibraryItem(itemId) : null),
   );
   // A stale cached title may since have been stored, so it waits for the
   // re-check rather than opening as new; a fresh one opens at once.
@@ -46,7 +47,12 @@
       ? previewQuery.data
       : null,
   );
-  let preview = $derived(checkedPreview?.existing_item_id === null ? checkedPreview : null);
+  let subject = $derived.by((): DetailSubject | null => {
+    if (shown) return { kind: "item", shown, item };
+    return checkedPreview?.existing_item_id === null
+      ? { kind: "tmdb", preview: checkedPreview }
+      : null;
+  });
 
   onMount(() => {
     uiState.mobileShowDetail = true;
@@ -54,21 +60,14 @@
 
   // Auto-advance opens the next item from here: its images load meanwhile.
   $effect(() => {
-    const current = item ?? summary;
-    if (current) preloadNextItem(current, settingsState.current);
-  });
-
-  // Cancel both delayed navigation and in-flight selections when the route changes.
-  $effect(() => {
-    void route.pathname;
-    return cancelPendingAutoAdvance;
+    if (shown) preloadNext();
   });
 
   // A title that is already stored opens as its item.
   $effect(() => {
     const existingId = checkedPreview?.existing_item_id;
     if (checkedPreview && existingId != null) {
-      goToItemView({ ...checkedPreview, id: existingId }, view, { replace: true });
+      replaceWithItem({ ...checkedPreview, id: existingId }, view);
     }
   });
 
@@ -82,6 +81,10 @@
 <DataStatus
   label={tmdbId ? "TMDB title" : "item"}
   query={activeQuery}
-  hasData={!!(item ?? summary ?? checkedPreview)}
+  hasData={!!(shown ?? checkedPreview)}
 />
-<DetailPanel {item} {summary} {preview} {view} />
+{#if subject}
+  <DetailPanel {subject} {view} />
+{:else}
+  <DetailEmpty />
+{/if}

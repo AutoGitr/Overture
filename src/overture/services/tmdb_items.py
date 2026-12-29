@@ -13,9 +13,9 @@ lazy from typing import Literal
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
+lazy from overture.catalog_contract.contract import Entry
 lazy from overture.config import Settings
 lazy from overture.db.models.media_item import MediaItem
-lazy from overture.db.models.season import Season
 lazy from overture.db.session import Database
 lazy from overture.db.stored import stored_id
 lazy from overture.domain import (
@@ -26,20 +26,18 @@ lazy from overture.domain import (
     MediaType,
     TmdbSearchBy,
 )
-lazy from overture.integrations.tmdb import (
-    TMDBClient,
-    TmdbCollection,
-    TmdbDetails,
-    TmdbNamedKind,
-    TmdbPerson,
-    TmdbTitle,
+lazy from overture.integrations.tmdb import TMDBClient, TmdbNamedKind
+lazy from overture.integrations.tmdb_wire import (
+    CollectionAnswer,
+    DetailsAnswer,
+    PersonRecord,
+    TitleRecord,
 )
+lazy from overture.repositories.catalog import external_ids
 lazy from overture.repositories.media_items import MediaItemRepository
 lazy from overture.repositories.seasons import SeasonRepository
 lazy from overture.schemas.art import ArtSourcesResponse, SaveArtRequest
-lazy from overture.schemas.catalog import CatalogSources
-lazy from overture.schemas.common import SaveSelectionResponse
-lazy from overture.schemas.library import ItemSelectionResponse, LibraryChangeSource
+lazy from overture.schemas.library import ItemSelectionResponse
 lazy from overture.schemas.themes import SelectThemeRequest
 lazy from overture.schemas.tmdb import (
     CollectionArtworkSource,
@@ -53,10 +51,15 @@ lazy from overture.schemas.tmdb import (
     TmdbSearchResult,
     TmdbSeasonPreview,
 )
+lazy from overture.services.art.choice import ArtSelector
 lazy from overture.services.art.service import ArtService
 lazy from overture.services.catalog.browse import CatalogBrowser
-lazy from overture.services.catalog.lookup import sources_for
-lazy from overture.services.downloads.queue import DownloadQueue, QueuedJob
+lazy from overture.services.catalog.lookup import find_own_entry
+lazy from overture.services.downloads.queue import (
+    DownloadQueue,
+    QueuedJob,
+    selection_response,
+)
 lazy from overture.services.items.library import emit_library_item_upserted
 lazy from overture.services.needs import apply_needs
 lazy from overture.services.themes import ThemesService
@@ -71,10 +74,10 @@ lazy from overture.utils.tmdb_links import tmdb_page_id
 lazy from overture.ws.events import EventPublisher
 
 
-def unsaved_item(details: TmdbDetails) -> MediaItem:
+def unsaved_item(media_type: MediaType, details: DetailsAnswer) -> MediaItem:
     """Return the media item a TMDB movie or show becomes, not yet stored."""
     return MediaItem(
-        media_type=details.media_type,
+        media_type=media_type,
         title=details.title,
         year=details.year,
         tmdb_id=details.tmdb_id,
@@ -83,18 +86,17 @@ def unsaved_item(details: TmdbDetails) -> MediaItem:
     )
 
 
-def _guids(details: TmdbDetails) -> dict[str, str]:
-    """Return the external IDs that sync also matches stored items by."""
-    guids = {"tmdb": str(details.tmdb_id)}
-    if details.tvdb_id is not None:
-        guids["tvdb"] = str(details.tvdb_id)
-    if details.imdb_id is not None:
-        guids["imdb"] = details.imdb_id
-    return guids
+async def _stored(
+    db: AsyncSession, media_type: MediaType, details: DetailsAnswer
+) -> MediaItem | None:
+    """Return the stored item a sync would match by the title's external IDs."""
+    ids = external_ids(unsaved_item(media_type, details))
+    matches = await MediaItemRepository(db).find_by_external_ids(ids, media_type)
+    return next(iter(matches), None)
 
 
 def _season_num(
-    details: TmdbDetails, art_type: ArtType, season_num: int | None
+    details: DetailsAnswer, art_type: ArtType, season_num: int | None
 ) -> int | None:
     """Return the slot's season number, refusing one the show does not have.
 
@@ -115,7 +117,7 @@ def _preview(url: str | None, art_type: ArtType) -> str | None:
 
 
 def tmdb_item_result(
-    media_type: MediaType, title: TmdbTitle, existing_item_id: int | None
+    media_type: MediaType, title: TitleRecord, existing_item_id: int | None
 ) -> TmdbItemResult:
     """Map a TMDB movie or show to its search result."""
     return TmdbItemResult(
@@ -129,7 +131,7 @@ def tmdb_item_result(
     )
 
 
-def tmdb_collection_result(title: TmdbTitle) -> TmdbCollectionResult:
+def tmdb_collection_result(title: TitleRecord) -> TmdbCollectionResult:
     """Map a TMDB collection to its search result."""
     return TmdbCollectionResult(
         tmdb_id=title.tmdb_id,
@@ -139,7 +141,7 @@ def tmdb_collection_result(title: TmdbTitle) -> TmdbCollectionResult:
     )
 
 
-def tmdb_person_result(person: TmdbPerson) -> TmdbPersonResult:
+def tmdb_person_result(person: PersonRecord) -> TmdbPersonResult:
     """Map a TMDB person to its search result."""
     return TmdbPersonResult(
         tmdb_id=person.tmdb_id,
@@ -151,7 +153,7 @@ def tmdb_person_result(person: TmdbPerson) -> TmdbPersonResult:
 
 
 def tmdb_collection_response(
-    collection: TmdbCollection, existing_item_ids: Mapping[int, int]
+    collection: CollectionAnswer, existing_item_ids: Mapping[int, int]
 ) -> TmdbCollectionResponse:
     """Map a collection to its response, oldest movie first."""
     return TmdbCollectionResponse(
@@ -165,11 +167,14 @@ def tmdb_collection_response(
 
 
 def tmdb_item_preview(
-    details: TmdbDetails, existing_item_id: int | None
+    media_type: MediaType,
+    details: DetailsAnswer,
+    existing_item_id: int | None,
+    entry: Entry | None,
 ) -> TmdbItemPreview:
     """Map TMDB details to the unsaved item's preview."""
     return TmdbItemPreview(
-        media_type=details.media_type,
+        media_type=media_type,
         tmdb_id=details.tmdb_id,
         title=details.title,
         year=details.year,
@@ -178,6 +183,8 @@ def tmdb_item_preview(
         poster_url=details.poster_url,
         poster_preview_url=_preview(details.poster_url, ArtType.POSTER),
         background_url=details.background_url,
+        youtube_id_overturedb=entry["youtube_id_overturedb"] if entry else None,
+        youtube_id_themerrdb=entry["youtube_id_themerrdb"] if entry else None,
         seasons=[
             TmdbSeasonPreview(
                 season_num=season.season_num,
@@ -201,6 +208,7 @@ class TmdbItemsService:
         database: Database,
         tmdb_client: TMDBClient,
         art: ArtService,
+        art_selector: ArtSelector,
         themes: ThemesService,
         downloads: DownloadQueue,
         asset_locks: KeyedLock[int | str],
@@ -211,6 +219,7 @@ class TmdbItemsService:
         self._database = database
         self._tmdb = tmdb_client
         self._art = art
+        self._art_selector = art_selector
         self._themes = themes
         self._downloads = downloads
         self._asset_locks = asset_locks
@@ -226,7 +235,7 @@ class TmdbItemsService:
         if not self._config.tmdb_configured:
             raise ConflictError(Integration.TMDB.setup)
 
-    async def _details(self, media_type: MediaType, tmdb_id: int) -> TmdbDetails:
+    async def _details(self, media_type: MediaType, tmdb_id: int) -> DetailsAnswer:
         """Return a movie or show from TMDB.
 
         Raises:
@@ -243,7 +252,7 @@ class TmdbItemsService:
         media_type: MediaType,
         query: str,
         by: TmdbNamedKind | Literal[TmdbSearchBy.PERSON, TmdbSearchBy.LIST],
-    ) -> tuple[str | None, tuple[TmdbTitle, ...]]:
+    ) -> tuple[str | None, tuple[TitleRecord, ...]]:
         """The first match of a person, company, keyword or list, and its titles."""
         tmdb_id = tmdb_page_id(query)
         if by is TmdbSearchBy.LIST:
@@ -274,7 +283,7 @@ class TmdbItemsService:
 
     async def _title_search(
         self, media_type: MediaType, query: str
-    ) -> tuple[tuple[TmdbTitle, ...], tuple[TmdbTitle, ...]]:
+    ) -> tuple[tuple[TitleRecord, ...], tuple[TitleRecord, ...]]:
         """Return the titles, and for movies the collections, matching *query*."""
         if media_type != MediaType.MOVIE:
             return await self._tmdb.search("tv", query), ()
@@ -285,7 +294,7 @@ class TmdbItemsService:
 
     async def _id_lookup(
         self, media_type: MediaType, tmdb_id: int
-    ) -> tuple[tuple[TmdbTitle, ...], tuple[TmdbTitle, ...]]:
+    ) -> tuple[tuple[TitleRecord, ...], tuple[TitleRecord, ...]]:
         """Return the title, and for movies the collection, with this TMDB ID."""
         if media_type == MediaType.MOVIE:
             details, collection = await asyncio.gather(
@@ -296,8 +305,8 @@ class TmdbItemsService:
             details = await self._tmdb.get_details(media_type, tmdb_id)
             collection = None
         return (
-            (details.summary,) if details else (),
-            (collection.summary,) if collection else (),
+            (details,) if details else (),
+            (collection,) if collection else (),
         )
 
     async def search(
@@ -348,7 +357,7 @@ class TmdbItemsService:
         )
 
     async def _item_results(
-        self, media_type: MediaType, titles: tuple[TmdbTitle, ...]
+        self, media_type: MediaType, titles: tuple[TitleRecord, ...]
     ) -> list[TmdbSearchResult]:
         """The titles as results, each naming the library item it is, if any."""
         async with self._database.read_session() as db:
@@ -421,10 +430,11 @@ class TmdbItemsService:
         """Describe a TMDB movie or show, naming the stored item it matches."""
         details = await self._details(media_type, tmdb_id)
         async with self._database.read_session() as db:
-            existing = await MediaItemRepository(db).find_by_external_guids(
-                _guids(details), media_type
-            )
-        return tmdb_item_preview(details, existing.id if existing else None)
+            existing = await _stored(db, media_type, details)
+            entry = await find_own_entry(db, unsaved_item(media_type, details))
+        return tmdb_item_preview(
+            media_type, details, existing.id if existing else None, entry
+        )
 
     async def art_sources(
         self,
@@ -442,47 +452,33 @@ class TmdbItemsService:
             if art_type.owned_by_season:
                 raise InvalidRequestError("Collections have no season posters.")
             return await self._art.sources_for_collection(tmdb_id, art_type)
-        details = await self._details(MediaType(media_type), tmdb_id)
+        kind = MediaType(media_type)
+        details = await self._details(kind, tmdb_id)
         return await self._art.sources_for(
-            unsaved_item(details), art_type, _season_num(details, art_type, season_num)
+            unsaved_item(kind, details),
+            art_type,
+            _season_num(details, art_type, season_num),
         )
-
-    async def catalog_sources(
-        self, media_type: MediaType, tmdb_id: int
-    ) -> CatalogSources:
-        """Return what OvertureDB holds for an unsaved item."""
-        details = await self._details(media_type, tmdb_id)
-        async with self._database.read_session() as db:
-            return await sources_for(db, unsaved_item(details), [])
 
     @staticmethod
-    async def _stored_item(db: AsyncSession, details: TmdbDetails) -> MediaItem:
+    async def _stored_item(
+        db: AsyncSession, media_type: MediaType, details: DetailsAnswer
+    ) -> MediaItem:
         """Return the item these IDs name, creating it and its seasons if new."""
-        existing = await MediaItemRepository(db).find_by_external_guids(
-            _guids(details), details.media_type
-        )
+        existing = await _stored(db, media_type, details)
         if existing is not None:
             return existing
-        item = unsaved_item(details)
+        item = unsaved_item(media_type, details)
         db.add(item)
         await db.flush()
-        item_id = stored_id(item)
-        db.add_all(
-            Season(
-                media_item_id=item_id,
-                season_num=season.season_num,
-                title=season.title,
-            )
-            for season in details.tracked_seasons
-        )
-        await db.flush()
+        await SeasonRepository(db).name_seasons(stored_id(item), details.season_titles)
         await apply_needs(db, items=[item])
         db.add(item)
         return item
 
     @asynccontextmanager
     async def _storing(
-        self, details: TmdbDetails
+        self, media_type: MediaType, details: DetailsAnswer
     ) -> AsyncGenerator[tuple[AsyncSession, MediaItem]]:
         """Yield a write session with the stored item, under its asset lock.
 
@@ -490,30 +486,25 @@ class TmdbItemsService:
         Queued downloads start once the transaction commits.
         """
         async with self._database.read_session() as db:
-            existing = await MediaItemRepository(db).find_by_external_guids(
-                _guids(details), details.media_type
-            )
+            existing = await _stored(db, media_type, details)
         async with (
             self._asset_locks.acquire(existing.id)
             if existing is not None and existing.id is not None
             else nullcontext(),
             self._database.write_session() as db,
         ):
-            yield db, await self._stored_item(db, details)
-        await self._downloads.committed(db)
+            yield db, await self._stored_item(db, media_type, details)
 
     async def _selection_response(
-        self, item: MediaItem, source: LibraryChangeSource, queued: QueuedJob | None
+        self, item: MediaItem, queued: QueuedJob | None
     ) -> ItemSelectionResponse:
         """Announce the item and return it with the selection's outcome."""
         read = await emit_library_item_upserted(
-            stored_id(item), source, self._publisher, database=self._database
+            stored_id(item), self._publisher, database=self._database
         )
         if read is None:
             raise NotFoundError("Item not found")
-        return ItemSelectionResponse(
-            selection=SaveSelectionResponse.of(queued), item=read
-        )
+        return ItemSelectionResponse(selection=selection_response(queued), item=read)
 
     async def save_art(
         self,
@@ -526,8 +517,8 @@ class TmdbItemsService:
         """Record a TMDB item's artwork, storing the item first if it is new."""
         details = await self._details(media_type, tmdb_id)
         slot_season = _season_num(details, art_type, season_num)
-        selection = await self._art.selector.prepare(art_type, body)
-        async with self._storing(details) as (db, item):
+        selection = await self._art_selector.prepare(art_type, body)
+        async with self._storing(media_type, details) as (db, item):
             target = (
                 item
                 if slot_season is None
@@ -542,7 +533,7 @@ class TmdbItemsService:
             queued = await self._art.record_selection(
                 db, item, target, art_type, selection
             )
-        return await self._selection_response(item, "tmdb.art", queued)
+        return await self._selection_response(item, queued)
 
     async def select_theme(
         self, media_type: MediaType, tmdb_id: int, body: SelectThemeRequest
@@ -550,8 +541,8 @@ class TmdbItemsService:
         """Record a TMDB item's theme, storing the item first if it is new."""
         details = await self._details(media_type, tmdb_id)
         metadata = await self._themes.video_metadata(body.youtube_id)
-        async with self._storing(details) as (db, item):
+        async with self._storing(media_type, details) as (db, item):
             queued = await self._themes.record_selection(
                 db, item, body.youtube_id, metadata
             )
-        return await self._selection_response(item, "tmdb.theme", queued)
+        return await self._selection_response(item, queued)

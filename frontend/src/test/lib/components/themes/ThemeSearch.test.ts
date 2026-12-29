@@ -1,6 +1,5 @@
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ThemeSearchResult } from "../../../../generated/rest/types.gen";
 import ThemeSearch from "../../../../lib/components/themes/ThemeSearch.svelte";
 import { queryClient } from "../../../../lib/rest/queryClient";
 import { settingsState } from "../../../../lib/stores/settingsState.svelte";
@@ -13,8 +12,7 @@ function renderSearch(overrides: Record<string, unknown> = {}) {
   renderWithQueryClient(ThemeSearch, {
     label: "Search themes",
     initialQuery: "Alien theme",
-    videoIds: [],
-    present: (results: ThemeSearchResult[]) => results.map((result) => ({ ...result, badges: [] })),
+    candidates: { title: "Alien", theme: null, overturedb: null, themerrdb: null },
     onselect,
     ...overrides,
   });

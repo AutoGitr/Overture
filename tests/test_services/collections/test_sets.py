@@ -17,7 +17,9 @@ lazy from overture.domain import (
     SetDimension,
     SyncMode,
 )
-lazy from overture.integrations.tmdb import TmdbCollection
+lazy from overture.integrations.tmdb_wire import (
+    CollectionAnswer,
+)
 lazy from overture.schemas.collections import (
     CollectionGenerator,
     CollectionGroupPolicy,
@@ -92,6 +94,28 @@ async def test_a_new_set_never_replaces_another_and_names_taken_titles(
         "Decades",
         generator=decades.model_copy(update={"title_format": "{value}"}),
     )
+
+
+async def test_a_new_set_keeps_the_defaults_its_group_has(manager: Manager) -> None:
+    await save_group(
+        manager,
+        "Decades",
+        minimum_items=2,
+        visible_home=True,
+        separator=True,
+        sort_title_format="{group} {title}",
+    )
+
+    saved = await save_group(
+        manager, "Decades", minimum_items=1, generator=DECADES, new_set=True
+    )
+
+    assert (saved.minimum_items, saved.visible_home) == (1, True)
+    assert (saved.separator, saved.sort_title_format) == (True, "{group} {title}")
+    assert await manager.service.groups.policy("Decades") == saved
+    # Any other save replaces what the group has.
+    await save_group(manager, "Decades", generator=DECADES)
+    assert (await manager.service.groups.policy("Decades")).visible_home is None
 
 
 async def test_set_collections_leave_only_with_their_set(manager: Manager) -> None:
@@ -590,7 +614,7 @@ async def test_a_set_says_which_title_was_taken_while_it_ran(
     franchises = movie_set(SetDimension.FRANCHISE)
     named = manager.tmdb.get_collection
 
-    async def taken_meanwhile(collection_id: int) -> TmdbCollection | None:
+    async def taken_meanwhile(collection_id: int) -> CollectionAnswer | None:
         found = await named(collection_id)
         assert found is not None
         if not await manager.service.reader.listed():
@@ -620,7 +644,7 @@ async def test_a_set_deleted_while_it_runs_records_nothing(
         row.deselected = True
     named = manager.tmdb.get_collection
 
-    async def deleted_meanwhile(collection_id: int) -> TmdbCollection | None:
+    async def deleted_meanwhile(collection_id: int) -> CollectionAnswer | None:
         async with database.write_session() as session:
             row = await session.get_one(MediaCollection, made)
             group = row.group

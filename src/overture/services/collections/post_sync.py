@@ -1,13 +1,8 @@
-"""What a sync does beyond membership, as independent steps.
+"""What a sync does beyond membership, as independent steps."""
 
-Each step decides from the synced collection whether it applies, so a new
-step is a new :class:`PostSyncStep`, not a change to the sync itself.
-"""
-
-lazy from collections.abc import Sequence
+lazy from collections.abc import Awaitable, Callable, Iterator
 lazy from contextlib import suppress
 lazy from dataclasses import dataclass
-lazy from typing import ClassVar, Protocol, override
 
 lazy from overture.collection_rules.formats import (
     InvalidFormatError,
@@ -15,7 +10,7 @@ lazy from overture.collection_rules.formats import (
     format_member_tag,
 )
 lazy from overture.db.ledger import missing_deliveries, read_asset, selection
-lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.db.models.media_collection import CollectionLibrary, MediaCollection
 lazy from overture.db.models.settings import get_app_settings
 lazy from overture.db.stored import stored_id
 lazy from overture.domain import (
@@ -49,9 +44,7 @@ lazy from overture.services.collections.access import (
     catalog_collections,
 )
 lazy from overture.services.collections.arr_requests import CollectionArr
-lazy from overture.services.collections.member_effects import MemberEffects
 lazy from overture.services.collections.membership import Membership
-lazy from overture.services.collections.sources import SourceResolver
 lazy from overture.services.collections.themes import CollectionThemes
 lazy from overture.services.needs import apply_needs
 lazy from overture.utils.errors import UpstreamError
@@ -65,8 +58,6 @@ class SyncedCollection:
     row: MediaCollection
     policy: CollectionPolicy
     members: list[CollectionItem]
-    #: The collection's libraries on Plex servers, which keep labels and Home rows.
-    plex_libraries: frozenset[str]
 
     @property
     def collection_id(self) -> int:
@@ -78,28 +69,12 @@ class SyncedCollection:
         """Whether a media server holds a copy of the collection."""
         return bool(self.row.copies)
 
-    @property
-    def plex(self) -> bool:
-        """Whether a Plex server holds any of the collection's libraries."""
-        return bool(self.plex_libraries)
+
+#: What a sync does beyond membership, for the collection it synced.
+type Step = Callable[[SyncedCollection], Awaitable[None]]
 
 
-class PostSyncStep(Protocol):
-    """One thing a sync does after membership, whatever the other steps do."""
-
-    #: What the sync names the step by when it fails.
-    name: ClassVar[str]
-
-    def applies(self, synced: SyncedCollection) -> bool:
-        """Return whether the step has anything to do for *synced*."""
-        ...
-
-    async def run(self, synced: SyncedCollection) -> None:
-        """Do the step for *synced*."""
-        ...
-
-
-class AutoAssets(PostSyncStep):
+class AutoAssets:
     """Match or generate art, and match the catalog's theme.
 
     A slot with no art chosen gets what the policy's Automatic art says: the
@@ -112,8 +87,6 @@ class AutoAssets(PostSyncStep):
     title or group it shows changed.
     """
 
-    name = "Automatic assets"
-
     def __init__(
         self,
         *,
@@ -125,12 +98,8 @@ class AutoAssets(PostSyncStep):
         self._art = art
         self._themes = themes
 
-    @override
-    def applies(self, synced: SyncedCollection) -> bool:
-        return synced.on_server
-
-    @override
     async def run(self, synced: SyncedCollection) -> None:
+        """Fill the collection's slots, and send what a copy lacks."""
         row, policy = synced.row, synced.policy
         collection_id = synced.collection_id
         for art_type in ITEM_ART_TYPES:
@@ -154,7 +123,7 @@ class AutoAssets(PostSyncStep):
         """Fill the slot from the first of the policy's sources that gives art."""
         order = synced.policy.auto_art
         found = (
-            (await self._art.found(synced.collection_id, art_type)).sources
+            (await self._art.found(synced.collection_id, art_type)).by_source
             if any(source.art_source for source in order)
             else {}
         )
@@ -163,19 +132,20 @@ class AutoAssets(PostSyncStep):
                 await self._generate(synced, art_type)
                 return
             if candidate := self._taken(synced, catalog, found.get(catalog, [])):
-                await self._art.apply(
+                await self._art.save(
                     synced.collection_id,
                     art_type,
                     SaveCollectionArtRequest(
                         url=candidate.url,
                         poster_style=chosen_poster_style(art_type, candidate),
                     ),
+                    wait=True,
                 )
                 return
 
     async def _generate(self, synced: SyncedCollection, art_type: ArtType) -> None:
         """Generate the slot's art in the policy's style, as its policy titles it."""
-        await self._art.apply(
+        await self._art.save(
             synced.collection_id,
             art_type,
             SaveCollectionArtRequest(
@@ -222,220 +192,49 @@ class AutoAssets(PostSyncStep):
         async with self._access.database.read_session() as session:
             catalog = await catalog_collections(session, {row.tmdb_collection_id})
         entry = catalog.get(row.tmdb_collection_id)
-        if entry and entry.youtube_id_overturedb and self._themes.unavailable() is None:
+        youtube_id = entry["youtube_id_overturedb"] if entry else None
+        if youtube_id and self._themes.unavailable() is None:
             await self._themes.queue(
                 synced.collection_id,
-                SetCollectionThemeRequest(youtube_id=entry.youtube_id_overturedb),
+                SetCollectionThemeRequest(youtube_id=youtube_id),
             )
 
 
-class MemberMark(PostSyncStep, Protocol):
-    """Mark the members for other apps.
-
-    Collections whose marks render alike share the mark, so it goes on the
-    members of all of them and none takes it from another's members.
-    """
-
-    _access: CollectionAccess
-
-    def mark(self, row: MediaCollection, policy: CollectionPolicy) -> str:
-        """The mark *row*'s members take; empty for none.
-
-        Raises:
-            InvalidFormatError: When its template renders none.
-        """
-        ...
-
-    async def sharing(self, synced: SyncedCollection, mark: str) -> list[int]:
-        """The IDs of the other managed collections giving their members *mark*."""
-        async with self._access.database.read_session() as session:
-            defaults = await get_app_settings(session)
-            rows = await CollectionRepository(session).list_listed()
-        sharing: list[int] = []
-        for row in rows:
-            if row.rule is None or row.id == synced.collection_id:
-                continue
-            # One whose template renders none marks no members.
-            with suppress(InvalidFormatError):
-                theirs = self.mark(row, resolve_policy(defaults, row.group, row.rule))
-                if theirs.casefold() == mark.casefold():
-                    sharing.append(stored_id(row))
-        return sharing
+def _label(row: MediaCollection, policy: CollectionPolicy) -> str:
+    """The label *row*'s members take on Plex; empty for none."""
+    template = policy.member_label
+    return (
+        format_member_tag(template, title=row.title, group=row.group_name)
+        if template
+        else ""
+    )
 
 
-class MemberLabel(MemberMark):
-    """Label the members on Plex, so smart filters and users can find them."""
-
-    name = "Member label"
-
-    def __init__(self, *, access: CollectionAccess, membership: Membership) -> None:
-        self._access = access
-        self._membership = membership
-
-    @override
-    def mark(self, row: MediaCollection, policy: CollectionPolicy) -> str:
-        template = policy.member_label
-        return (
-            format_member_tag(template, title=row.title, group=row.group_name)
-            if template
-            else ""
-        )
-
-    @override
-    def applies(self, synced: SyncedCollection) -> bool:
-        return bool(synced.policy.member_label) and synced.plex and synced.on_server
-
-    @override
-    async def run(self, synced: SyncedCollection) -> None:
-        label = self.mark(synced.row, synced.policy)
-        sharing = await self.sharing(synced, label)
-        async with self._access.database.read_session() as session:
-            items = CollectionItemRepository(session)
-            members = [
-                *synced.members,
-                *[
-                    member
-                    for collection_id in sharing
-                    for member in await items.members(collection_id)
-                ],
-            ]
-        for part in synced.row.libraries:
-            if part.library_id in synced.plex_libraries:
-                labelled = {
-                    member.id
-                    for member in members
-                    if member.library_id == part.library_id
-                }
-                await self._membership.sync_labels(
-                    part.library_id, part.media_type, {label: labelled}
-                )
-
-
-class MemberTag(MemberMark):
-    """Tag the members in Radarr or Sonarr."""
-
-    name = "Member tag"
-
-    def __init__(
-        self,
-        *,
-        access: CollectionAccess,
-        sources: SourceResolver,
-        effects: MemberEffects,
-    ) -> None:
-        self._access = access
-        self._sources = sources
-        self._effects = effects
-
-    @override
-    def mark(self, row: MediaCollection, policy: CollectionPolicy) -> str:
-        template = policy.arr_tag
-        return (
-            format_arr_tag(template, title=row.title, group=row.group_name)
-            if template
-            else ""
-        )
-
-    @override
-    def applies(self, synced: SyncedCollection) -> bool:
-        return bool(synced.policy.arr_tag) and any(
-            self._sources.arr(media_type).configured
-            for media_type in synced.row.media_types
-        )
-
-    @override
-    async def run(self, synced: SyncedCollection) -> None:
-        tag = self.mark(synced.row, synced.policy)
-        sharing = await self.sharing(synced, tag)
-        async with self._access.database.read_session() as session:
-            members = [
-                *synced.members,
-                *await CollectionItemRepository(session).members_of(sharing),
-            ]
-        for media_type in synced.row.media_types:
-            if self._sources.arr(media_type).configured:
-                await self._effects.tag(
-                    media_type,
-                    tag,
-                    [item for item in members if item.media_type is media_type],
-                )
-
-
-class RequestMissing(PostSyncStep):
-    """Ask Radarr or Sonarr for the titles the collection's lists hold."""
-
-    name = "Request missing"
-
-    def __init__(self, *, sources: SourceResolver, arr: CollectionArr) -> None:
-        self._sources = sources
-        self._arr = arr
-
-    @override
-    def applies(self, synced: SyncedCollection) -> bool:
-        return synced.policy.request_missing and any(
-            self._sources.arr(media_type).configured
-            for media_type in synced.row.media_types
-        )
-
-    @override
-    async def run(self, synced: SyncedCollection) -> None:
-        done = await self._arr.request_missing(
-            synced.collection_id, CollectionRequest()
-        )
-        if done.errors:
-            raise UpstreamError("; ".join(done.errors[:3]))
-
-
-class HomeOrder(PostSyncStep):
-    """Order the library's promoted collections on Plex's Home by Home order."""
-
-    name = "Home order"
-
-    def __init__(self, *, access: CollectionAccess) -> None:
-        self._access = access
-
-    @override
-    def applies(self, synced: SyncedCollection) -> bool:
-        return synced.plex and synced.policy.home_order is not None and synced.on_server
-
-    @override
-    async def run(self, synced: SyncedCollection) -> None:
-        for library_id in synced.plex_libraries:
-            await self._order_library(library_id)
-
-    async def _order_library(self, library_id: str) -> None:
-        async with self._access.database.read_session() as session:
-            defaults = await get_app_settings(session)
-            ordered: list[tuple[int, str, str]] = []
-            for row in await CollectionRepository(session).list_listed():
-                held = next(
-                    (
-                        part.server_item_id
-                        for part in row.libraries
-                        if part.library_id == library_id and part.server_item_id
-                    ),
-                    None,
-                )
-                if held is None:
-                    continue
-                policy = resolve_policy(defaults, row.group, row.rule)
-                if policy.home_order is not None and (
-                    row.visible_home or row.visible_shared or row.visible_library
-                ):
-                    ordered.append((policy.home_order, row.title.casefold(), held))
-        await self._access.servers.smart(library_id).order_hubs(
-            library_id, [server_id for _, _, server_id in sorted(ordered)]
-        )
+def _tag(row: MediaCollection, policy: CollectionPolicy) -> str:
+    """The tag *row*'s members take in Radarr or Sonarr; empty for none."""
+    template = policy.arr_tag
+    return (
+        format_arr_tag(template, title=row.title, group=row.group_name)
+        if template
+        else ""
+    )
 
 
 class PostSync:
     """Run every applicable step after a sync, recording the ones that fail."""
 
     def __init__(
-        self, *, access: CollectionAccess, steps: Sequence[PostSyncStep]
+        self,
+        *,
+        access: CollectionAccess,
+        membership: Membership,
+        assets: AutoAssets,
+        arr: CollectionArr,
     ) -> None:
         self._access = access
-        self._steps = steps
+        self._membership = membership
+        self._assets = assets
+        self._arr = arr
 
     async def run(self, collection_id: int) -> list[str]:
         """Run what a sync does beyond membership, each step whatever the others do.
@@ -455,19 +254,115 @@ class PostSync:
                 row=row,
                 policy=await self._access.policy(session, row.group, row.rule),
                 members=await CollectionItemRepository(session).members(collection_id),
-                plex_libraries=frozenset(
-                    part.library_id
-                    for part in row.libraries
-                    if self._access.servers.plex(part.library_id)
-                ),
             )
         failures: list[str] = []
-        for step in self._steps:
-            if not step.applies(synced):
-                continue
-            done = await attempt(
-                f"{step.name} of collection {collection_id}", step.run(synced)
-            )
+        for name, step in self._steps(synced):
+            done = await attempt(f"{name} of collection {collection_id}", step(synced))
             if isinstance(done, Failure):
-                failures.append(f"{step.name} failed: {done.reason}")
+                failures.append(f"{name} failed: {done.reason}")
         return failures
+
+    def _steps(self, synced: SyncedCollection) -> Iterator[tuple[str, Step]]:
+        """What *synced* asks for, each step named as the sync's log does."""
+        policy = synced.policy
+        on_plex = synced.on_server and bool(self._plex_parts(synced.row))
+        arr = self._arr.configured_for(synced.row.media_types)
+        if synced.on_server:
+            yield "Automatic assets", self._assets.run
+        if policy.member_label and on_plex:
+            yield "Member label", self._label_members
+        if policy.arr_tag and arr:
+            yield "Member tag", self._tag_members
+        if policy.request_missing and arr:
+            yield "Request missing", self._request_missing
+        if policy.home_order is not None and on_plex:
+            yield "Home order", self._order_home
+
+    def _plex_parts(self, row: MediaCollection) -> list[CollectionLibrary]:
+        """Its libraries on Plex servers, which keep labels and Home rows."""
+        return [
+            part for part in row.libraries if self._access.servers.plex(part.library_id)
+        ]
+
+    async def _marked(
+        self,
+        synced: SyncedCollection,
+        mark: str,
+        render: Callable[[MediaCollection, CollectionPolicy], str],
+    ) -> list[CollectionItem]:
+        """Every title that takes *mark*, which *render* gives a collection.
+
+        Collections whose marks render alike share the mark, so it goes on the
+        members of all of them and none takes it from another's members.
+        """
+        members = list(synced.members)
+        async with self._access.database.read_session() as session:
+            defaults = await get_app_settings(session)
+            for row in await CollectionRepository(session).list_all():
+                if row.rule is None or row.id == synced.collection_id:
+                    continue
+                # One whose template renders none marks no members.
+                with suppress(InvalidFormatError):
+                    theirs = render(row, resolve_policy(defaults, row.group, row.rule))
+                    if theirs.casefold() == mark.casefold():
+                        members += await CollectionItemRepository(session).members(
+                            stored_id(row)
+                        )
+        return members
+
+    async def _label_members(self, synced: SyncedCollection) -> None:
+        """Label the members on Plex, so smart filters and users can find them."""
+        label = _label(synced.row, synced.policy)
+        members = await self._marked(synced, label, _label)
+        for part in self._plex_parts(synced.row):
+            labelled = {
+                member.id for member in members if member.library_id == part.library_id
+            }
+            await self._membership.sync_labels(
+                part.library_id, part.media_type, {label: labelled}
+            )
+
+    async def _tag_members(self, synced: SyncedCollection) -> None:
+        """Tag the members in Radarr or Sonarr."""
+        tag = _tag(synced.row, synced.policy)
+        members = await self._marked(synced, tag, _tag)
+        for media_type in synced.row.media_types:
+            if self._arr.configured_for([media_type]):
+                await self._arr.tag(
+                    media_type,
+                    tag,
+                    [item for item in members if item.media_type is media_type],
+                )
+
+    async def _request_missing(self, synced: SyncedCollection) -> None:
+        """Ask Radarr or Sonarr for the titles the collection's lists hold."""
+        done = await self._arr.request_missing(
+            synced.collection_id, CollectionRequest()
+        )
+        if done.errors:
+            raise UpstreamError("; ".join(done.errors[:3]))
+
+    async def _order_home(self, synced: SyncedCollection) -> None:
+        """Order each library's promoted collections on Plex's Home by Home order."""
+        async with self._access.database.read_session() as session:
+            defaults = await get_app_settings(session)
+            promoted = [
+                (home_order, row.title.casefold(), part)
+                for row in await CollectionRepository(session).list_all()
+                if row.visible_home or row.visible_shared or row.visible_library
+                for home_order in [
+                    resolve_policy(defaults, row.group, row.rule).home_order
+                ]
+                if home_order is not None
+                for part in row.libraries
+            ]
+        promoted.sort(key=lambda entry: entry[:2])
+        for library_id in {part.library_id for part in self._plex_parts(synced.row)}:
+            await self._access.servers.smart(library_id).order_hubs(
+                library_id,
+                [
+                    part.server_item_id
+                    for _, _, part in promoted
+                    if part.library_id == library_id and part.server_item_id
+                ],
+            )

@@ -810,19 +810,6 @@ class Settings(RuntimeSettings):
         """Return whether *url* is a configured or verified server origin."""
         return any(server.is_trusted_url(url) for server in self.MEDIA_SERVERS)
 
-    def media_server_verify_tls(self, url: str | None) -> bool:
-        """Return the TLS policy for *url*: its server's, or verified elsewhere."""
-        if url is None:
-            return True
-        return next(
-            (
-                server.verify_tls_for(url)
-                for server in self.MEDIA_SERVERS
-                if server.is_trusted_url(url)
-            ),
-            True,
-        )
-
     @property
     def tmdb_configured(self) -> bool:
         """Whether TMDB access is configured."""
@@ -888,11 +875,10 @@ def write_configuration(path: Path, values: Mapping[str, str]) -> None:
     with staged_file(
         path.parent, mode=previous.st_mode & 0o640 if previous else 0o640
     ) as staged:
-        if os.name == "posix":
-            os.chown(
-                staged.path,
-                previous.st_uid if previous else -1,
-                previous.st_gid if previous else path.parent.stat().st_gid,
-            )
+        os.chown(
+            staged.path,
+            previous.st_uid if previous else -1,
+            previous.st_gid if previous else path.parent.stat().st_gid,
+        )
         staged.stream.write("".join(lines).encode())
         staged.place(path)

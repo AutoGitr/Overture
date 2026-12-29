@@ -61,7 +61,7 @@ export class SectionView {
 export const [getSectionView, setSectionView] = createContext<SectionView>();
 
 /** The sections a collection or group opens with: what it is and what it holds. */
-const CONFIGURE_OPEN = new Set(["Setup", "Content"]);
+const CONFIGURE_OPEN = new Set(["Unmanaged", "Setup", "Content"]);
 
 /**
  * A collection's or group's sections, saved or new: each time one is opened,

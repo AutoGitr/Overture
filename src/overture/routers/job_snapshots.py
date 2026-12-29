@@ -1,53 +1,40 @@
-"""Job run routes: a run's retained results and log, and clearing its snapshot."""
+"""Job run routes: stopping a run, its retained results and log, and clearing them."""
 
-lazy from datetime import datetime
 lazy from typing import Annotated
 
 lazy from fastapi import Path, Query
-lazy from pydantic import AfterValidator
 
 lazy from overture.dependencies import JobSnapshotsDep
 lazy from overture.domain import JobKind, JobOutcome
 lazy from overture.routers.auth import authenticated_router
+lazy from overture.schemas.common import Status, StatusResponse
 lazy from overture.schemas.job_snapshots import (
     JobLogPage,
     JobResults,
-    JobSnapshotClearResponse,
 )
-lazy from overture.utils.text import sentence_case
 
 router = authenticated_router(prefix="/job-snapshots", tags=["job-snapshots"])
 
 
-def _clearable(kind: JobKind) -> JobKind:
-    if not kind.clearable:
-        raise ValueError(f"{sentence_case(kind.label)} results cannot be cleared")
-    return kind
-
-
-#: A kind of job whose last result a client may clear from its view.
-ClearableJobKindPath = Annotated[
-    JobKind,
-    AfterValidator(_clearable),
-    Path(
-        description="Job kind",
-        json_schema_extra={"enum": [kind.value for kind in JobKind if kind.clearable]},
-    ),
-]
-
+JobKindPath = Annotated[JobKind, Path(description="Job kind")]
 
 #: A retained job run's identifier.
 RunIdPath = Annotated[str, Path(description="Job run ID")]
 
 
-@router.delete("/{kind}")
+@router.delete("/{run_id}")
 async def clear_job_snapshot(
-    kind: ClearableJobKindPath,
-    snapshots: JobSnapshotsDep,
-    finished_at: Annotated[datetime, Query()],
-) -> JobSnapshotClearResponse:
-    """Clear a terminal popup result only when the client token still matches."""
-    return await snapshots.clear(kind, finished_at)
+    run_id: RunIdPath, snapshots: JobSnapshotsDep
+) -> StatusResponse:
+    """Clear a finished run's result, unless another run has replaced it."""
+    await snapshots.clear(run_id)
+    return StatusResponse(status=Status.CLEARED)
+
+
+@router.post("/{kind}/stop")
+async def stop_job(kind: JobKindPath, snapshots: JobSnapshotsDep) -> StatusResponse:
+    """Stop the running job of a kind, whose last event then says how far it got."""
+    return snapshots.stop(kind)
 
 
 @router.get("/results/{run_id}")

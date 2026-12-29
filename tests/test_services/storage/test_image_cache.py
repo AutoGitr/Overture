@@ -10,8 +10,8 @@ lazy import pytest
 
 lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.storage.image_cache import CachedOriginal, ImageCache
-lazy from tests.helpers.factories import png_header
-lazy from tests.helpers.runtime_helpers import unused
+lazy from tests.helpers.factories import jpeg, png_header
+lazy from tests.helpers.runtime_helpers import cached, unused
 
 
 async def test_images_are_named_by_the_hash_of_their_bytes(tmp_path: Path) -> None:
@@ -40,13 +40,19 @@ async def test_requests_for_the_same_thumbnail_share_one_render(
             await asyncio.sleep(0)
             return b"thumbnail"
 
+        @override
+        async def compute_from_file(self, path: Path) -> str:
+            return "fingerprint"
+
     async def inline[T, **P](
         function: Callable[P, T], *args: P.args, **kwargs: P.kwargs
     ) -> T:
         return function(*args, **kwargs)
 
     cache = ImageCache(tmp_path / "cache", tmp_path / "uploads", workers=Workers(1))
-    original = await cache.store_original(png_header(2, 3))
+    original = await cached(cache, png_header(2, 3))
+    (await cache.thumb(original)).unlink()
+    rendered.clear()
     # Without threads a request only yields while it renders or waits for the
     # lock, so the second always misses the thumbnail before the first keeps it.
     monkeypatch.setattr("overture.services.storage.image_cache.owned_thread", inline)
@@ -62,9 +68,9 @@ async def test_pruning_spares_what_is_new_and_passes_over_what_has_gone(
     tmp_path: Path,
 ) -> None:
     cache = ImageCache(
-        tmp_path / "cache", tmp_path / "uploads", workers=unused(ImageWorkers)
+        tmp_path / "cache", tmp_path / "uploads", workers=ImageWorkers(1)
     )
-    kept = (await cache.store_original(png_header(2, 3))).path
+    kept = (await cached(cache, jpeg())).path
     staging = kept.parents[2] / "staging"
     old, new = (staging / f".overture-{name}.tmp" for name in ("old", "new"))
     for path in (old, new):

@@ -1,71 +1,112 @@
-import type {
-  ArtType,
-  AssetsScheduleResponse,
-  LibrarySectionRead,
-} from "../../../generated/rest/types.gen";
-import { ASSETS_MATCH_THRESHOLD_DEFAULT, CURRENT_SELECTION } from "../../../generated/settings";
+import { createQuery } from "@tanstack/svelte-query";
+import { getCatalogStatusOptions } from "../../../generated/rest/@tanstack/svelte-query.gen";
+import type { ArtType, AssetsRequestOutput, RecentUnit } from "../../../generated/rest/types.gen";
+import {
+  ASSETS_MATCH_THRESHOLD_DEFAULT,
+  CATALOG_SOURCES,
+  CURRENT_SELECTION,
+} from "../../../generated/settings";
+import { settingsState } from "../../stores/settingsState.svelte";
 import { sidebarState } from "../../stores/sidebarState.svelte";
 import { ART_TYPES, assetsInScope } from "../../utils/artTypes";
-import {
-  ART_SOURCES,
-  DEFAULT_ART_SOURCES,
-  THEME_SOURCES,
-  buildAssetsRequest,
-  clampThreshold,
-  enabledSources,
-  moveOrderedSource,
-  normaliseSelectedSources,
-  normaliseSourceOrder,
-  restoreLibrarySelection,
-  selectAllLibraries,
-  selectedIncludesShowLibrary,
-  unavailableSources,
-  type ArtAssetSource,
-  type AssetsConfig,
-  type AssetsRequest,
-  type ThemeAssetSource,
-} from "./assetsPopup";
-import { DEFAULT_CRON_EXPRESSION } from "../../utils/operations/cronPresets";
-import { persistedState } from "../../utils/persistedState.svelte";
 import { isNumber, isOneOf, isString } from "../../utils/guards";
-import { amount, choice, flag, listOf, renameInStoredList, text } from "../../utils/storage";
+import { persistedState } from "../../utils/persistedState.svelte";
 import {
   availableChoice,
   choosesCollections,
+  chosenCollections,
+  filterAvailableValues,
   toggleSelectedValue,
   type ChoosableCollection,
   type CollectionChoice,
 } from "../../utils/popupSelection";
+import { amount, choice, flag, listOf, renameInStoredList } from "../../utils/storage";
+import { choosableCollections, collectionGroupNames } from "../collectionGroups.svelte";
+import { allLibraries } from "../libraries.svelte";
+import {
+  ART_SOURCES,
+  DEFAULT_ART_SOURCES,
+  THEME_SOURCES,
+  clampThreshold,
+  moveOrderedSource,
+  orderedSources,
+  type AssetsRequest,
+  type UnavailableSources,
+} from "./assetsPopup";
 
-/** What the form reads from the server: the libraries, and whether OvertureDB and Mediux are on. */
-export type AssetsFormSource = {
-  movieLibraries: () => LibrarySectionRead[];
-  showLibraries: () => LibrarySectionRead[];
-  librariesLoaded: () => boolean;
-  catalogEnabled: () => boolean;
-  mediuxEnabled: () => boolean;
-  collectionGroups: () => string[];
-  /** The collections the run can choose one by one. */
-  collections: () => ChoosableCollection[];
-};
-
-/**
- * The Assets run the user is setting up: its remembered options, what they
- * select, and the request they make. Create it during component initialisation.
- */
 const STORAGE_PREFIX = "assetsPopup";
-
-/** Sources every run uses: they are always chosen and can only be moved. */
-const REQUIRED_SOURCES = [CURRENT_SELECTION] as const;
 
 /** Keep a renamed group chosen for the next Assets run. */
 export function renameAssetsGroup(name: string, replacement: string): void {
   renameInStoredList(`${STORAGE_PREFIX}_collectionGroups`, name, replacement);
 }
 
+/** The sources one kind of run can try, as the user orders and chooses them. */
+class RunSources<T extends string> {
+  private readonly known: readonly T[];
+  /** Why each source that cannot be used now cannot be. */
+  private readonly unavailable: () => UnavailableSources;
+  private readonly stored;
+
+  constructor(
+    kind: "art" | "theme",
+    known: readonly T[],
+    defaults: readonly T[],
+    unavailable: () => UnavailableSources,
+  ) {
+    const chosen = listOf(isOneOf(known), [...defaults]);
+    this.known = known;
+    this.unavailable = unavailable;
+    this.stored = persistedState(`${STORAGE_PREFIX}_${kind}Sources`, {
+      order: (stored) => orderedSources(listOf(isOneOf(known), [])(stored), known),
+      chosen,
+    });
+  }
+
+  get order(): readonly T[] {
+    return this.stored.order;
+  }
+
+  get chosen(): readonly T[] {
+    return this.stored.chosen;
+  }
+
+  /** The sources a run tries, in order. One that is off stays chosen, and is only left out. */
+  get active(): T[] {
+    return this.order.filter(
+      (source) =>
+        source === CURRENT_SELECTION ||
+        (this.chosen.includes(source) && this.unavailable()[source] === undefined),
+    );
+  }
+
+  readonly toggle = (source: T): void => {
+    this.stored.chosen = toggleSelectedValue(this.stored.chosen, source);
+  };
+
+  readonly move = (source: T, target: T): void => {
+    this.stored.order = moveOrderedSource(this.stored.order, source, target);
+  };
+
+  /** Choose the sources of a saved order, in that order. */
+  load(order: readonly T[]): void {
+    this.stored.order = orderedSources(order, this.known);
+    this.stored.chosen = [...order];
+  }
+
+  save(): void {
+    this.stored.save();
+  }
+}
+
+/**
+ * The Assets run the user is setting up: its remembered options, what they
+ * select, and the request they make. Create it during component initialisation.
+ */
 export class AssetsForm {
-  readonly config: AssetsConfig = persistedState(STORAGE_PREFIX, {
+  readonly config = persistedState(STORAGE_PREFIX, {
     selectedLibraries: listOf(isString, []),
+    /** Runs over what the sidebar lists, in place of the libraries and collections. */
     useSidebarItems: flag(false),
     allCollections: flag(false),
     collectionGroups: listOf(isString, []),
@@ -74,79 +115,68 @@ export class AssetsForm {
     enableArt: flag(true),
     enableThemes: flag(true),
     artTypes: listOf(isOneOf(ART_TYPES), []),
-    artSourceOrder: (stored) => normaliseSourceOrder(listOf(isString, [])(stored), ART_SOURCES),
-    selectedArtSources: (stored) =>
-      normaliseSelectedSources(
-        listOf(isString, DEFAULT_ART_SOURCES)(stored),
-        ART_SOURCES,
-        REQUIRED_SOURCES,
-      ),
-    themeSourceOrder: (stored) => normaliseSourceOrder(listOf(isString, [])(stored), THEME_SOURCES),
-    selectedThemeSources: (stored) =>
-      normaliseSelectedSources(
-        listOf(isString, THEME_SOURCES)(stored),
-        THEME_SOURCES,
-        REQUIRED_SOURCES,
-      ),
     threshold: (stored) => clampThreshold(amount(ASSETS_MATCH_THRESHOLD_DEFAULT)(stored)),
     skipRecentVal: amount(0),
-    skipRecentUnit: choice(["hours", "days"], "hours"),
-    scheduleCronExpression: text(DEFAULT_CRON_EXPRESSION),
+    skipRecentUnit: choice<RecentUnit>(["hours", "days"], "hours"),
   });
 
-  private readonly source: AssetsFormSource;
+  readonly libraries;
+  readonly catalogStatus;
+  /** The collection groups a run can choose. */
+  readonly collectionGroups: () => string[];
+  /** The collections a run can choose one by one. */
+  readonly collections: () => ChoosableCollection[];
 
-  /** Sources every run uses, which the lists keep chosen. */
-  readonly requiredSources: readonly (ArtAssetSource & ThemeAssetSource)[] = REQUIRED_SOURCES;
-
-  constructor(source: AssetsFormSource) {
-    this.source = source;
+  constructor(isActive: () => boolean) {
+    this.libraries = allLibraries(isActive);
+    this.catalogStatus = createQuery(() => ({
+      ...getCatalogStatusOptions(),
+      enabled: isActive(),
+    }));
+    const offersCollections = () => isActive() && settingsState.hasServers;
+    this.collectionGroups = collectionGroupNames(offersCollections);
+    this.collections = choosableCollections(offersCollections);
   }
 
-  get movieLibraries(): LibrarySectionRead[] {
-    return this.source.movieLibraries();
-  }
+  /** Why each source that whatever provides it being off makes unavailable is, by its key. */
+  readonly unavailableSources: UnavailableSources = $derived.by(() => ({
+    ...(!this.catalogStatus.data?.enabled &&
+      Object.fromEntries(CATALOG_SOURCES.map((source) => [source, "enable OvertureDB first"]))),
+    ...(!settingsState.current.mediux_art && { mediux: "turned off in Settings" }),
+  }));
 
-  get showLibraries(): LibrarySectionRead[] {
-    return this.source.showLibraries();
-  }
-
-  /** Every library the run can cover, movies first. */
-  get libraries(): LibrarySectionRead[] {
-    return [...this.movieLibraries, ...this.showLibraries];
-  }
-
-  /** Sources that are off stay chosen; they are only left out of the run. */
-  readonly unavailableSources = $derived.by(() =>
-    unavailableSources({
-      catalog: this.source.catalogEnabled(),
-      mediux: this.source.mediuxEnabled(),
-    }),
+  readonly artSources = new RunSources(
+    "art",
+    ART_SOURCES,
+    DEFAULT_ART_SOURCES,
+    () => this.unavailableSources,
   );
+  readonly themeSources = new RunSources(
+    "theme",
+    THEME_SOURCES,
+    THEME_SOURCES,
+    () => this.unavailableSources,
+  );
+
+  /** Every library a run can cover. */
+  readonly offeredLibraries = $derived.by(() => this.libraries.data ?? []);
+  private readonly libraryIds = $derived(this.offeredLibraries.map(({ id }) => id));
 
   /** The saved library choice, less libraries the server no longer has. */
   readonly selectedLibraries = $derived.by(() =>
-    restoreLibrarySelection(this.movieLibraries, this.showLibraries, this.config.selectedLibraries),
+    filterAvailableValues(this.config.selectedLibraries, this.libraryIds),
   );
 
-  get collectionGroupOptions(): string[] {
-    return this.source.collectionGroups();
-  }
-
-  get collectionOptions(): ChoosableCollection[] {
-    return this.source.collections();
-  }
-
   /** The saved collection choice, less what no longer exists. */
-  readonly collectionChoice = $derived(
+  readonly collectionChoice = $derived.by(() =>
     availableChoice(
       {
         all: this.config.allCollections,
         groups: this.config.collectionGroups,
         ids: this.config.collectionIds,
       },
-      this.collectionGroupOptions,
-      this.collectionOptions,
+      this.collectionGroups(),
+      this.collections(),
     ),
   );
 
@@ -164,33 +194,17 @@ export class AssetsForm {
   readonly hasShowLibraries = $derived.by(() =>
     this.config.useSidebarItems
       ? sidebarState.collections === null && sidebarState.current?.type === "show"
-      : selectedIncludesShowLibrary(this.selectedLibraries, this.showLibraries),
+      : this.offeredLibraries.some(
+          ({ id, media_type }) => media_type === "show" && this.selectedLibraries.includes(id),
+        ),
   );
 
+  /** Something is chosen for the run to cover. */
   readonly hasSelectedLibraries = $derived.by(() =>
     this.config.useSidebarItems
       ? !!sidebarState.current?.itemIds.length || !!sidebarState.collections?.collectionIds.length
-      : this.collectionsChosen ||
-        (this.source.librariesLoaded() && this.selectedLibraries.length > 0),
+      : this.collectionsChosen || this.selectedLibraries.length > 0,
   );
-
-  readonly activeArtSources = $derived.by(() =>
-    enabledSources(
-      this.config.artSourceOrder,
-      this.config.selectedArtSources,
-      this.unavailableSources,
-    ),
-  );
-
-  readonly activeThemeSources = $derived.by(() =>
-    enabledSources(
-      this.config.themeSourceOrder,
-      this.config.selectedThemeSources,
-      this.unavailableSources,
-    ),
-  );
-
-  readonly localArtMatchingEnabled = $derived(this.activeArtSources.includes("local_art_matching"));
 
   /** The chosen art types the selection has items for: season posters need shows. */
   readonly artTypesToRun = $derived(
@@ -209,47 +223,42 @@ export class AssetsForm {
     return null;
   });
 
-  readonly canRun = $derived(this.blocker === null);
+  /** What the run covers: the sidebar's rows alone, or the chosen libraries and collections. */
+  private scope(): Partial<AssetsRequest> {
+    if (!this.config.useSidebarItems) {
+      return {
+        library_ids: this.selectedLibraries,
+        all_collections: this.collectionChoice.all,
+        ...chosenCollections(this.collectionChoice),
+      };
+    }
+    return sidebarState.collections
+      ? { collection_ids: sidebarState.collections.collectionIds }
+      : { item_ids: sidebarState.current?.itemIds };
+  }
 
   request(): AssetsRequest {
     const { config } = this;
-    return buildAssetsRequest({
-      selectedLibraries: this.selectedLibraries,
-      itemIds:
-        config.useSidebarItems && !this.collectionScope
-          ? (sidebarState.current?.itemIds ?? [])
-          : undefined,
-      sidebarCollectionIds:
-        config.useSidebarItems && this.collectionScope
-          ? sidebarState.collections?.collectionIds
-          : undefined,
-      collections: this.collectionChoice,
-      includeUnmonitored: config.includeUnmonitored,
-      skipRecentVal: config.skipRecentVal,
-      skipRecentUnit: config.skipRecentUnit,
-      enableArt: config.enableArt,
-      artTypes: this.artTypesToRun,
-      activeArtSources: this.activeArtSources,
-      threshold: config.threshold,
-      enableThemes: config.enableThemes,
-      activeThemeSources: this.activeThemeSources,
-    });
+    return {
+      ...this.scope(),
+      include_unmonitored: config.includeUnmonitored,
+      skip_recent_val: config.skipRecentVal,
+      skip_recent_unit: config.skipRecentUnit,
+      art: config.enableArt
+        ? {
+            art_types: this.artTypesToRun,
+            source_order: this.artSources.active,
+            threshold: config.threshold,
+          }
+        : null,
+      themes: config.enableThemes ? { source_order: this.themeSources.active } : null,
+    };
   }
 
-  toggleAll(checked: boolean): void {
+  /** Run over the chosen libraries, in place of the sidebar's selection. */
+  chooseLibraries(ids: string[]): void {
     this.config.useSidebarItems = false;
-    this.config.selectedLibraries = selectAllLibraries(
-      checked,
-      this.movieLibraries,
-      this.showLibraries,
-    );
-  }
-
-  toggleLibrary(id: string): void {
-    this.config.selectedLibraries = this.config.useSidebarItems
-      ? [id]
-      : toggleSelectedValue(this.selectedLibraries, id);
-    this.config.useSidebarItems = false;
+    this.config.selectedLibraries = ids;
   }
 
   /** Run the chosen collections beside any libraries, in place of the sidebar's selection. */
@@ -264,73 +273,32 @@ export class AssetsForm {
     this.config.artTypes = toggleSelectedValue(this.config.artTypes, type);
   }
 
-  toggleArtSource(source: ArtAssetSource): void {
-    if (this.fixed(source)) return;
-    this.config.selectedArtSources = toggleSelectedValue(this.config.selectedArtSources, source);
+  /** Remember the options for the next visit. */
+  save(): void {
+    this.config.save();
+    this.artSources.save();
+    this.themeSources.save();
   }
 
-  toggleThemeSource(source: ThemeAssetSource): void {
-    if (this.fixed(source)) return;
-    this.config.selectedThemeSources = toggleSelectedValue(
-      this.config.selectedThemeSources,
-      source,
-    );
-  }
-
-  /** Whether a source cannot be turned on or off: one that is unavailable, or a required one. */
-  private fixed(source: string): boolean {
-    return (
-      this.unavailableSources[source] !== undefined ||
-      this.requiredSources.some((required) => required === source)
-    );
-  }
-
-  moveArtSource(source: ArtAssetSource, target: ArtAssetSource): void {
-    this.config.artSourceOrder = moveOrderedSource(this.config.artSourceOrder, source, target);
-  }
-
-  moveThemeSource(source: ThemeAssetSource, target: ThemeAssetSource): void {
-    this.config.themeSourceOrder = moveOrderedSource(this.config.themeSourceOrder, source, target);
-  }
-
-  /** Load a saved schedule's options into the form, to edit it. */
-  applySchedule(schedule: AssetsScheduleResponse): void {
+  /** Load a saved schedule's options into the form, to edit them. */
+  load(saved: AssetsRequestOutput): void {
     const { config } = this;
-    const saved = schedule.config;
-    config.useSidebarItems = false;
-    config.allCollections = saved.all_collections;
-    config.collectionGroups = saved.collection_groups ?? [];
-    config.collectionIds = saved.collection_ids ?? [];
+    config.selectedLibraries = saved.library_ids;
+    this.chooseCollections({
+      all: saved.all_collections,
+      groups: saved.collection_groups ?? [],
+      ids: saved.collection_ids ?? [],
+    });
     config.includeUnmonitored = saved.include_unmonitored;
-    config.scheduleCronExpression = schedule.cron_expression;
-    config.selectedLibraries = restoreLibrarySelection(
-      this.movieLibraries,
-      this.showLibraries,
-      saved.library_ids,
-    );
     config.skipRecentVal = saved.skip_recent_val;
     config.skipRecentUnit = saved.skip_recent_unit;
     config.enableArt = !!saved.art;
     config.enableThemes = !!saved.themes;
     if (saved.art) {
       config.artTypes = saved.art.art_types;
-      config.artSourceOrder = normaliseSourceOrder(saved.art.source_order, ART_SOURCES);
-      config.selectedArtSources = normaliseSelectedSources(
-        saved.art.source_order,
-        ART_SOURCES,
-        REQUIRED_SOURCES,
-      );
-      config.threshold = clampThreshold(saved.art.threshold);
+      config.threshold = saved.art.threshold;
+      this.artSources.load(saved.art.source_order);
     }
-    if (!saved.themes) {
-      return;
-    }
-
-    config.themeSourceOrder = normaliseSourceOrder(saved.themes.source_order, THEME_SOURCES);
-    config.selectedThemeSources = normaliseSelectedSources(
-      saved.themes.source_order,
-      THEME_SOURCES,
-      REQUIRED_SOURCES,
-    );
+    if (saved.themes) this.themeSources.load(saved.themes.source_order);
   }
 }

@@ -28,7 +28,7 @@ lazy from overture.schemas.auth import (
 lazy from overture.schemas.common import Status, StatusResponse
 lazy from overture.services.auth.credentials import new_csrf_token
 lazy from overture.services.auth.oidc import OIDCService
-lazy from overture.utils.cache import TimedRegistry
+lazy from overture.utils.cache import TimedCache
 lazy from overture.utils.errors import (
     ConflictError,
     NotFoundError,
@@ -83,9 +83,8 @@ class AuthService:
             else None
         )
         # Password and OIDC entry points share the per-client attempt budget.
-        self._login_attempts: TimedRegistry[str, list[float]] = TimedRegistry(
-            maxsize=_MAX_TRACKED_IPS,
-            ttl_seconds=_RATE_WINDOW,
+        self._login_attempts = TimedCache[str, list[float]](
+            _MAX_TRACKED_IPS, _RATE_WINDOW, clock=clock
         )
         self._login_locks = KeyedLock[str]()
         self.oidc = OIDCService(app_config) if app_config.oidc_enabled else None
@@ -94,18 +93,17 @@ class AuthService:
             str(app_config.OIDC_ISSUER_URL) if app_config.oidc_enabled else None
         )
 
-    def _recent_attempts(self, ip: str, now: float) -> list[float]:
-        attempts = self._login_attempts.get(ip, now) or []
-        return [stamp for stamp in attempts if now - stamp < _RATE_WINDOW]
+    def _recent_attempts(self, ip: str) -> list[float]:
+        since = self._clock() - _RATE_WINDOW
+        return [at for at in self._login_attempts.get(ip) or () if at > since]
 
     def _refuse_too_many(self, ip: str) -> None:
-        if len(self._recent_attempts(ip, self._clock())) >= _RATE_LIMIT:
+        if len(self._recent_attempts(ip)) >= _RATE_LIMIT:
             logger.warning("Sign-in from %s refused: too many attempts", ip)
             raise TooManyAttemptsError("Too many login attempts. Try again later.")
 
     def _count_attempt(self, ip: str) -> None:
-        now = self._clock()
-        self._login_attempts.set(ip, [*self._recent_attempts(ip, now), now], now)
+        self._login_attempts.set(ip, [*self._recent_attempts(ip), self._clock()])
 
     async def token_expiry(self, token: SecretStr) -> datetime | None:
         """Look up a live session; never cache authorization across requests."""
@@ -301,7 +299,6 @@ class AuthService:
         """Return only public login presentation settings."""
         return AuthConfig(
             auth_mode=self._config.AUTH_MODE,
-            oidc_enabled=self._config.oidc_enabled,
             display_name=self._config.OIDC_DISPLAY_NAME,
             auto_login=(
                 self._config.OIDC_AUTO_LOGIN if self._config.oidc_enabled else False

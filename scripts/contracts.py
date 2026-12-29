@@ -1,8 +1,8 @@
-"""Generate, or check, every file written from the backend's own definitions.
+"""Generate every file written from the backend's own definitions.
 
-This is the one entry point: the OpenAPI schema, the WebSocket payload types,
-the settings defaults, the documentation's collection tables, and (through Bun)
-the REST client generated from the schema.
+This is the one entry point: the OpenAPI schema, the settings defaults, the
+documentation's collection tables, and (through Bun) the client generated from
+the schema.
 """
 
 lazy import argparse
@@ -14,18 +14,14 @@ lazy from collections.abc import Callable
 lazy from pathlib import Path
 lazy from typing import Any
 
+lazy from overture.config import Settings
 lazy from overture.main import create_app
+lazy from overture.runtime import RuntimeServices
 lazy from scripts.generate_collection_tables import render_collection_tables
 lazy from scripts.generate_settings_defaults import render_settings_defaults
-lazy from scripts.generate_ws_types import render_ws_types
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 FRONTEND_DIR = ROOT_DIR / "frontend"
-REGENERATE_HINT = (
-    "Run `uv run python -m scripts.contracts` from the repository root "
-    "to regenerate generated contracts."
-)
-
 #: Rendering the OpenAPI schema boots the app, which validates configuration.
 #: Placeholders shaped to satisfy validation and nothing more: this build step
 #: never talks to a media server.
@@ -45,15 +41,13 @@ BUILD_ENVIRONMENT = frozendict(
 
 def render_openapi_schema() -> str:
     """Render the FastAPI OpenAPI schema as stable JSON text."""
-    schema: dict[str, Any] = create_app().openapi()
+    schema: dict[str, Any] = create_app(RuntimeServices(Settings())).openapi()
     return f"{json.dumps(schema, sort_keys=True, indent=2)}\n"
 
 
-#: Each generated file and what renders it, in dependency order: the WebSocket
-#: types import the REST models the OpenAPI schema names.
+#: Each generated file and what renders it.
 OUTPUTS: tuple[tuple[Path, Callable[[], str]], ...] = (
     (ROOT_DIR / "openapi" / "overture.json", render_openapi_schema),
-    (FRONTEND_DIR / "src" / "generated" / "ws.ts", render_ws_types),
     (FRONTEND_DIR / "src" / "generated" / "settings.ts", render_settings_defaults),
     (
         ROOT_DIR / "docs" / "overture" / "reference" / "_collection-tables.md",
@@ -62,53 +56,44 @@ OUTPUTS: tuple[tuple[Path, Callable[[], str]], ...] = (
 )
 
 
-def _write_or_check(path: Path, content: str, *, check: bool) -> bool:
-    """Write *content* to *path*, or report whether the file already holds it."""
-    if check:
-        return path.exists() and path.read_text(encoding="utf-8") == content
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content, encoding="utf-8", newline="\n")
-    return True
+def _contents() -> dict[Path, bytes]:
+    """Every generated file, as it is on disk."""
+    client = FRONTEND_DIR / "src" / "generated" / "rest"
+    paths = [path for path, _ in OUTPUTS] + [*client.rglob("*")]
+    return {path: path.read_bytes() for path in paths if path.is_file()}
 
 
-def _rest_client(*, check: bool) -> int:
-    command = ["bun", "scripts/generate-rest-client.ts"]
-    if check:
-        command.append("--check")
-    try:
-        return subprocess.run(command, cwd=FRONTEND_DIR, check=False).returncode
-    except FileNotFoundError:
-        print(
-            "bun is required to generate the frontend REST client. "
-            "Install Bun and run `bun install --frozen-lockfile` in frontend.",
-            file=sys.stderr,
-        )
-        return 127
+def _generate() -> None:
+    for path, render in OUTPUTS:
+        path.write_text(render(), encoding="utf-8", newline="\n")
+    subprocess.run(
+        ["bun", "run", "openapi-ts", "--silent"],  # ruff: ignore[start-process-with-partial-path] -- Bun from PATH
+        cwd=FRONTEND_DIR,
+        check=True,
+    )
 
 
 def main() -> int:
-    """Write the generated contracts, or check them with ``--check``."""
+    """Write the generated contracts; with ``--check``, fail if that changed one."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--check", action="store_true", help="Verify the files are current."
+        "--check", action="store_true", help="Fail when a file was stale."
     )
     args = parser.parse_args()
     for name, value in BUILD_ENVIRONMENT.items():
         os.environ.setdefault(name, value)
 
+    before = _contents()
+    _generate()
+    after = _contents()
     stale = [
         path
-        for path, render in OUTPUTS
-        if not _write_or_check(path, render(), check=args.check)
+        for path in sorted(before.keys() | after.keys())
+        if before.get(path) != after.get(path)
     ]
     for path in stale:
-        print(
-            f"stale generated contract: {path.relative_to(ROOT_DIR)}", file=sys.stderr
-        )
-    result = 1 if stale else _rest_client(check=args.check)
-    if result and args.check:
-        print(REGENERATE_HINT, file=sys.stderr)
-    return result
+        print(f"Regenerated {path.relative_to(ROOT_DIR)}", file=sys.stderr)
+    return int(args.check and bool(stale))
 
 
 if __name__ == "__main__":

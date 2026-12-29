@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ASSET_LABELS, MAX_IMAGE_BYTES } from "../../../generated/settings";
 
+  import { untrack } from "svelte";
   import { createMutation, createQuery } from "@tanstack/svelte-query";
   import {
     getCollectionArtSourcesOptions,
@@ -17,33 +18,26 @@
     ArtSetSlot,
     CatalogDraftUpdate,
     CollectionPosterStyle,
-    MediaItemRead,
     SaveArtRequest,
   } from "../../../generated/rest/types.gen";
   import { invalidateSeasons, upsertLibraryItem } from "../../rest/cache";
   import { artPasteState } from "../../stores/artPasteState.svelte";
-  import { artPreviewState } from "../../stores/artPreviewState.svelte";
   import { downloadState } from "../../stores/downloadState.svelte";
   import { createNotifier } from "../../stores/notificationState.svelte";
   import { settingsState } from "../../stores/settingsState.svelte";
-  import { ArtMatch } from "../../utils/artwork/artMatch.svelte";
+  import { readMatchThreshold } from "../../utils/artwork/matchDistance";
   import { parseArtUrl } from "../../utils/artwork/artUrls";
+  import { advance, beginAutoAdvance, openStored } from "../../features/autoAdvance";
   import {
-    beginAutoAdvance,
-    catalogKey,
-    collectionKey,
-    handleArtworkSelectionAdvance,
-  } from "../../features/autoAdvance";
-  import { catalogPageRecord, handleRecordSelectionAdvance } from "../../features/recordAdvance";
-  import type { RecordSlot } from "../../stores/sidebarState.svelte";
+    catalogPageRecord,
+    collectionPageRecord,
+    itemPageRecord,
+  } from "../../features/advanceRecords";
+  import { artSlot } from "../../utils/artTypes";
   import { errorMessage } from "../../utils/errors";
   import { present } from "../../utils/present";
   import { artSourcesOptions } from "../../features/itemPrefetch";
-  import {
-    openPersistedItem,
-    type ArtSlotTarget,
-    type CollectionArtTarget,
-  } from "../../features/tmdbItems";
+  import type { ArtSlotTarget, CollectionArtTarget } from "../../features/tmdbItems";
   import ArtMatchBar from "./ArtMatchBar.svelte";
   import ArtCard from "./ArtCard.svelte";
   import ArtSets from "./ArtSets.svelte";
@@ -54,24 +48,9 @@
   import SegmentedControl from "../ui/SegmentedControl.svelte";
   import { COLLECTION_POSTER_OPTIONS } from "../../utils/collections/collectionPosters";
 
-  let {
-    slot,
-    item,
-  }: {
-    slot: ArtSlotTarget | CollectionArtTarget;
-    /** The stored item the detail view shows. */
-    item: MediaItemRead | null;
-  } = $props();
+  let { slot }: { slot: ArtSlotTarget | CollectionArtTarget } = $props();
 
   let artType = $derived(slot.artType);
-  // A TMDB title has no files or server to match against; matching needs a stored item.
-  let stored = $derived(
-    slot.kind === "item"
-      ? { id: slot.itemId, seasonId: slot.seasonId }
-      : slot.kind === "collection" && slot.tmdbId !== null
-        ? { id: slot.collectionId, seasonId: null }
-        : null,
-  );
   let tmdbTarget = $derived(
     slot.kind === "catalog"
       ? slot.catalog.entry
@@ -151,7 +130,7 @@
               height: null,
               hamming: null,
               iso_639_1: null,
-              perfect_match: null,
+              perfect_match: false,
               poster_style: null,
               preview_url: null,
               title: null,
@@ -212,29 +191,31 @@
   const saveTmdbArtRequest = createMutation(() => saveTmdbArtMutation());
   const saveCollectionRequest = createMutation(() => saveCollectionArtMutation());
   const matchCollectionRequest = createMutation(() => matchCollectionArtMutation());
-  const match = new ArtMatch(async (args) =>
-    slot.kind === "collection"
-      ? matchCollectionRequest.mutateAsync({
-          path: { collection_id: slot.collectionId, art_type: artType },
-          query: { threshold: args.query.threshold },
-        })
-      : matchArtRequest.mutateAsync(args),
-  );
+  let match = $derived(slot.kind === "collection" ? matchCollectionRequest : matchArtRequest);
+  let threshold = $state(readMatchThreshold());
 
-  let runMatch = $derived(stored && (() => void match.run(stored.id, artType, stored.seasonId)));
+  /** Matches the art; null for a TMDB title, which has no files or server to match against. */
+  let runMatch = $derived.by(() => {
+    if (slot.kind === "item") {
+      const path = { item_id: slot.itemId, art_type: artType };
+      const season_id = slot.seasonId;
+      return () => matchArtRequest.mutate({ path, query: { season_id, threshold } });
+    }
+    if (slot.kind === "collection" && slot.tmdbId !== null) {
+      const path = { collection_id: slot.collectionId, art_type: artType };
+      return () => matchCollectionRequest.mutate({ path, query: { threshold } });
+    }
+    return null;
+  });
 
-  let autoMatch = $derived(settingsState.current.auto_match_art ? runMatch : null);
   // An automatic match shows as running from the start, rather than first
   // asking for a match it is about to run itself.
-  let matchPending = $derived(
-    match.loading || (!!autoMatch && !match.ran && !sourcesQuery.isError),
+  let autoMatching = $derived(
+    settingsState.current.auto_match_art && match.isIdle && !sourcesQuery.isError,
   );
   // The slot's sources arrive from outside the component; matching starts once they have.
-  let autoMatched = false;
   $effect(() => {
-    if (!autoMatch || !sourcesQuery.data || autoMatched) return;
-    autoMatched = true;
-    autoMatch();
+    if (runMatch && autoMatching && sourcesQuery.data) untrack(runMatch);
   });
 
   const feedback = createNotifier();
@@ -291,38 +272,30 @@
     body: SaveArtRequest,
     heldStyle: CollectionPosterStyle | null,
   ) {
-    const advanceContext = beginAutoAdvance();
-    try {
+    const context = beginAutoAdvance();
+    return feedback.attempt("Save failed", async () => {
       await saveCollectionRequest.mutateAsync({
         body: posterStyle && body.url ? { ...body, poster_style: heldStyle ?? posterStyle } : body,
         path: { collection_id: target.collectionId, art_type: target.artType },
       });
       feedback.success(`Saved the ${ASSET_LABELS[artType].toLowerCase()}.`);
-      handleRecordSelectionAdvance(
-        collectionKey(target.collectionId),
-        target.artType,
-        advanceContext,
-      );
-      return true;
-    } catch (error) {
-      feedback.error(errorMessage(error, "Save failed"));
-      return false;
-    }
+      await advance(context, target.artType, () => collectionPageRecord(target.collectionId));
+    });
   }
 
   /** The draft change that holds *url* as the catalog entry's art of this slot. */
   function catalogChange(
     target: Extract<ArtSlotTarget, { kind: "catalog" }>,
     url: string,
-  ): [CatalogDraftUpdate, RecordSlot] {
+  ): CatalogDraftUpdate {
     const { artType: changed, catalog, seasonNum } = target;
-    if (changed === "background") return [{ background_url: url }, "background"];
-    if (seasonNum === null) return [{ [catalog.posterField]: url }, "poster"];
+    if (changed === "background") return { background_url: url };
+    if (seasonNum === null) return { [catalog.posterField]: url };
     const seasons = [
       ...(catalog.entry.seasons ?? []).filter((season) => season.season_num !== seasonNum),
       { season_num: seasonNum, poster_url: url },
     ].toSorted((a, b) => a.season_num - b.season_num);
-    return [{ seasons }, `season:${seasonNum}`];
+    return { seasons };
   }
 
   async function saveCatalogArt(
@@ -330,14 +303,11 @@
     body: SaveArtRequest,
   ) {
     // OvertureDB stores public links only, so it offers no upload.
-    const [update, current] = catalogChange(target, present(body.url, "The artwork's link"));
-    const advanceContext = beginAutoAdvance();
+    const update = catalogChange(target, present(body.url, "The artwork's link"));
+    const context = beginAutoAdvance();
     const saved = await target.catalog.draft.save(update);
     if (saved) {
-      handleRecordSelectionAdvance(
-        catalogKey(target.catalog.target),
-        current,
-        advanceContext,
+      await advance(context, artSlot(artType, target.seasonNum), () =>
         catalogPageRecord(target.catalog),
       );
     }
@@ -348,25 +318,17 @@
     target: Extract<ArtSlotTarget, { kind: "tmdb" }>,
     body: SaveArtRequest,
   ) {
-    const advanceContext = beginAutoAdvance();
+    const context = beginAutoAdvance();
     // The first selection stores the title; the view then follows the item.
-    try {
+    return feedback.attempt("Save failed", async () => {
       const result = await saveTmdbArtRequest.mutateAsync({
         body,
         path: { media_type: target.mediaType, tmdb_id: target.tmdbId, art_type: artType },
         query: { season_num: target.seasonNum },
       });
-      await openPersistedItem(
-        result.item,
-        { artType, seasonNum: target.seasonNum },
-        advanceContext,
-      );
+      await openStored(context, result.item, artSlot(artType, target.seasonNum));
       feedback.success(`Saved the ${ASSET_LABELS[artType].toLowerCase()} and stored the title.`);
-      return true;
-    } catch (error) {
-      feedback.error(errorMessage(error, "Save failed"));
-      return false;
-    }
+    });
   }
 
   async function saveItemArt(
@@ -375,48 +337,37 @@
     previewUrl: string | null,
   ) {
     const target = { mediaItemId: slotTarget.itemId, artType, seasonId: slotTarget.seasonId };
-    const advanceContext = beginAutoAdvance();
-    // A preview stands in for what the detail page shows.
-    const shownItem = item;
-    const detailArtType = artType === "poster" || artType === "background" ? artType : null;
-    try {
+    const context = beginAutoAdvance();
+    return feedback.attempt("Save failed", async () => {
       const result = await saveArtRequest.mutateAsync({
         body,
         path: { item_id: target.mediaItemId, art_type: artType },
         query: { season_id: target.seasonId },
       });
-      // Only once the server has accepted the choice.
-      if (previewUrl && detailArtType && shownItem?.id === target.mediaItemId) {
-        artPreviewState.show(shownItem, detailArtType, previewUrl, result.selection.job_id ?? null);
-      }
       // An item without a local folder records the choice and downloads nothing.
       if (result.selection.job_id) {
-        downloadState.trackQueuedItemJob({
-          jobId: result.selection.job_id,
-          jobType: "art",
-          ...target,
-        });
+        downloadState.trackQueued(
+          result.selection.job_id,
+          {
+            asset: artType,
+            media_item_id: target.mediaItemId,
+            season_id: target.seasonId ?? null,
+          },
+          previewUrl,
+        );
       }
       upsertLibraryItem(result.item);
       // Nothing to download: the item already shows its choice.
       if (!result.selection.job_id) {
-        if (detailArtType) artPreviewState.clear(target.mediaItemId, detailArtType);
         feedback.success(
           `Saved the ${ASSET_LABELS[artType].toLowerCase()}; the title has no folder to download it into.`,
         );
       }
       if (target.artType === "season_poster") await invalidateSeasons(target.mediaItemId);
-      await handleArtworkSelectionAdvance({
-        item: result.item,
-        artType: target.artType,
-        seasonId: target.seasonId,
-        context: advanceContext,
-      });
-      return true;
-    } catch (error) {
-      feedback.error(errorMessage(error, "Save failed"));
-      return false;
-    }
+      await advance(context, artSlot(artType, slotTarget.seasonNum), async () =>
+        itemPageRecord(result.item),
+      );
+    });
   }
 
   async function saveUrlText(text: string) {
@@ -560,7 +511,14 @@
 />
 
 <div class="art-slot">
-  <ArtMatchBar {match} {artType} {saving} pending={matchPending} onmatch={runMatch}>
+  <ArtMatchBar
+    {match}
+    bind:threshold
+    {artType}
+    {saving}
+    pending={match.isPending || autoMatching}
+    onmatch={runMatch}
+  >
     {#snippet entry()}
       {#if manualEntry}
         <ArtUrlEntry
@@ -572,8 +530,8 @@
     {/snippet}
   </ArtMatchBar>
 
-  {#if match.results && match.results.length > 0}
-    {@render source("MATCHED", match.results, true, true)}
+  {#if match.data?.matches.length}
+    {@render source("MATCHED", match.data.matches, true, true)}
   {/if}
 
   <DataStatus label="art sources" query={sourcesQuery} />

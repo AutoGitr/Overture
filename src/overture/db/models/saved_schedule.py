@@ -20,9 +20,9 @@ class SavedSchedule(SQLModel, table=True):
     )
 
     id: int | None = Field(default=None, primary_key=True)
-    kind: ScheduleKind = Field(sa_type=enum_type(ScheduleKind), index=True)
+    kind: ScheduleKind = Field(sa_type=enum_type(ScheduleKind))
     name: str = Field(nullable=False)
-    enabled: bool = Field(default=True, nullable=False, index=True)
+    enabled: bool = Field(default=True, nullable=False)
     cron_expression: str = Field(nullable=False)
     payload: dict[str, Any] = Field(
         default_factory=dict,

@@ -120,11 +120,3 @@ def upgrade() -> None:
     _retype(_OLD, both)
     _rename(_RENAMED)
     _retype(both, _NEW)
-
-
-def downgrade() -> None:
-    """Give each row its older name again."""
-    both = _NEW + tuple(_RENAMED)
-    _retype(_NEW, both)
-    _rename({new: old for old, new in _RENAMED.items()})
-    _retype(both, _OLD)

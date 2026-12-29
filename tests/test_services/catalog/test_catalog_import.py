@@ -1,9 +1,6 @@
-"""Catalog imports validate and resolve a complete snapshot before replacing it."""
+"""Catalog imports validate a whole catalog before replacing the stored one."""
 
-lazy import asyncio
 lazy import gzip
-lazy from collections import Counter
-lazy from dataclasses import replace
 lazy from pathlib import Path
 lazy from typing import Any
 
@@ -14,11 +11,17 @@ lazy from sqlalchemy.ext.asyncio import async_sessionmaker
 lazy from sqlmodel import select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from overture.catalog_contract.contract import SCHEMA_VERSION, Entry
+lazy from overture.catalog_contract.contract import (
+    PRESET_VERSION,
+    SCHEMA_VERSION,
+    dump_presets,
+)
 lazy from overture.config import Settings
-lazy from overture.db.models.catalog import CatalogItem
+lazy from overture.db.models.catalog import StoredEntry
+lazy from overture.domain import JobKind, JobOutcome, LifecycleStatus
+lazy from overture.jobs.registry import Jobs
 lazy from overture.schemas.catalog import CatalogSyncStats
-lazy from overture.services.catalog import remote, staging
+lazy from overture.services.catalog import importer, presets, remote
 lazy from overture.services.catalog.service import CatalogService
 lazy from overture.services.needs import AssetNeeds
 lazy from overture.services.schedules.scheduler import SchedulerService
@@ -26,8 +29,10 @@ lazy from overture.services.schedules.store import CATALOG_SCHEDULE, load_schedu
 lazy from overture.utils.errors import UnavailableError, UpstreamError
 lazy from overture.utils.hashing import sha256_digest
 lazy from tests.helpers.catalog_payloads import (
+    Publish,
     catalog_jsonl,
     catalog_payload,
+    import_catalog,
 )
 lazy from tests.helpers.publishers import NullEventPublisher
 lazy from tests.helpers.runtime_helpers import (
@@ -37,36 +42,78 @@ lazy from tests.helpers.runtime_helpers import (
 )
 
 
+async def test_a_published_catalog_is_verified_and_unpacked(publish: Publish) -> None:
+    content = catalog_jsonl(catalog_payload())
+    compressed = gzip.compress(content)
+    requested = publish("catalog.jsonl.gz", compressed)
+    folder = f"/OvertureDB/v{SCHEMA_VERSION}"
+    stats = CatalogSyncStats()
+
+    downloaded = await importer.download(stats)
+
+    digest = sha256_digest(compressed)
+    assert downloaded == (digest, content)
+    assert requested == [f"{folder}/SHA256SUMS", f"{folder}/catalog.jsonl.gz"]
+    assert stats.catalog_url == remote.CATALOG_URL
+    assert stats.catalog_bytes == len(compressed)
+    assert stats.catalog_uncompressed_bytes == len(content)
+    assert stats.schema_version == SCHEMA_VERSION
+
+    requested.clear()
+    assert await importer.download(stats, previous_sha256=digest) is None
+    assert requested == [f"{folder}/SHA256SUMS"]
+
+
 @pytest.mark.parametrize(
-    "content",
+    ("content", "sha256", "message"),
     [
-        gzip.compress(b"{}")[0:-4],
-        gzip.compress(b"{}") + b"trailing",
-        gzip.compress(b"{}") * 2,
+        (gzip.compress(b"{}"), "0" * 64, "SHA256SUMS verification"),
+        (b"x" * 2000, None, "The catalog exceeds its size limit"),
+        (gzip.compress(b"x" * 5000), None, "decompressed size limit"),
+        (b"not gzip at all", None, "not one complete gzip"),
+        (gzip.compress(b"{}")[0:-4], None, "not one complete gzip"),
+        (gzip.compress(b"{}") + b"trailing", None, "not one complete gzip"),
+        (gzip.compress(b"{}") * 2, None, "not one complete gzip"),
     ],
 )
-async def test_gzip_requires_one_complete_bounded_stream(
-    content: bytes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+async def test_a_catalog_that_is_not_what_was_published_is_refused(
+    publish: Publish,
+    monkeypatch: pytest.MonkeyPatch,
+    content: bytes,
+    sha256: str | None,
+    message: str,
 ) -> None:
-    checksums = f"{sha256_digest(content)}  catalog.jsonl.gz\n".encode()
-    transport = httpx2.MockTransport(
-        lambda request: httpx2.Response(
-            200,
-            content=checksums if request.url.path.endswith("/SHA256SUMS") else content,
-        )
-    )
-    monkeypatch.setattr(
-        remote,
-        "CATALOG_URL",
-        "https://catalog.test/catalog.jsonl.gz",
-    )
+    monkeypatch.setattr(remote, "MAX_CATALOG_COMPRESSED_BYTES", 1000)
+    monkeypatch.setattr(remote, "MAX_CATALOG_UNCOMPRESSED_BYTES", 4000)
+    publish("catalog.jsonl.gz", content, sha256=sha256)
+    with pytest.raises(UpstreamError, match=message):
+        await importer.download(CatalogSyncStats())
 
-    def mock_client(**_kwargs: object) -> httpx2.AsyncClient:
-        return httpx2.AsyncClient(transport=transport)
 
-    monkeypatch.setattr(staging, "create_client", mock_client)
-    with pytest.raises(UpstreamError, match="not one complete gzip"):
-        await staging.download(tmp_path / "catalog.jsonl", CatalogSyncStats())
+async def test_published_presets_are_verified_and_read(publish: Publish) -> None:
+    preset = {
+        "id": "charts",
+        "preset_version": PRESET_VERSION,
+        "name": "Charts",
+        "category": "charts",
+        "description": "Popular movies.",
+        "groups": [],
+        "collections": [{"title": "Trending"}],
+    }
+    payload = dump_presets(
+        {"generated_at": "2026-11-01T00:00:00Z", "source_revision": "a" * 40}, [preset]
+    )
+    publish("presets.json", payload)
+    header, read = await presets.fetch_presets()
+    assert header["source_revision"] == "a" * 40
+    assert read == [preset]
+
+    publish("presets.json", payload, sha256="0" * 64)
+    with pytest.raises(UpstreamError, match="failed SHA256SUMS verification"):
+        await presets.fetch_presets()
+    publish("presets.json", b"not presets")
+    with pytest.raises(UpstreamError):
+        await presets.fetch_presets()
 
 
 @pytest.mark.parametrize(
@@ -92,40 +139,7 @@ async def test_a_failed_download_says_what_failed_and_why(
     assert str(raised.value) == f"The file could not be downloaded: {reason}"
 
 
-async def test_url_checks_deduplicate_urls_and_dns_with_bounded_concurrency(
-    monkeypatch: pytest.MonkeyPatch, *, app_config: Settings
-) -> None:
-    calls: Counter[str] = Counter()
-    active = peak = 0
-
-    async def resolve(host: str, *_args: Any, **_kwargs: Any) -> list[Any]:
-        nonlocal active, peak
-        calls[host] += 1
-        active += 1
-        peak = max(active, peak)
-        await asyncio.sleep(0)
-        active -= 1
-        return [(2, 1, 6, "", ("93.184.216.34", 0))]
-
-    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", resolve)
-    movie: Entry = catalog_payload()["entries"][1]
-    entries: list[Entry] = [
-        {
-            **movie,
-            "tmdb_id": index + 1,
-            "poster_url": f"https://art{index % 20}.test/{index % 40}.jpg",
-            "background_url": f"https://art{index % 20}.test/{index % 40}.jpg",
-        }
-        for index in range(80)
-    ]
-    await remote.check_catalog_urls(entries, app_config=app_config)
-    assert 1 < peak <= 16
-    assert calls == Counter({f"art{index}.test": 1 for index in range(20)})
-    await remote.check_catalog_urls(entries, app_config=app_config)
-    assert set(calls.values()) == {2}
-
-
-@pytest.mark.parametrize("failure", ["validation", "unsafe_url", "database", None])
+@pytest.mark.parametrize("failure", ["validation", "private_url", "database", None])
 async def test_catalog_replacement_is_atomic(
     failure: str | None,
     isolated_session_factory: async_sessionmaker[AsyncSession],
@@ -138,6 +152,7 @@ async def test_catalog_replacement_is_atomic(
     service = CatalogService(
         app_version="1.0.0",
         scheduler=SchedulerService(app_config=app_config),
+        jobs=Jobs(NullEventPublisher(), database=database),
         publisher=NullEventPublisher(),
         app_config=app_config,
         database=database,
@@ -147,14 +162,8 @@ async def test_catalog_replacement_is_atomic(
             provider_registry=NoopProviderRegistry(),
         ),
     )
-    original = catalog_payload()
-    original_path = tmp_path / "original.jsonl"
-    original_stage = tmp_path / "original.sqlite"
-    original_path.write_bytes(catalog_jsonl(original))
-    await staging.prepare(original_path, original_stage, app_config=app_config)
     async with isolated_session_factory() as session:
-        await staging.replace(session, original_stage, CatalogSyncStats())
-        await session.commit()
+        await import_catalog(session, catalog_payload())
 
     incoming = catalog_payload()
     incoming["entries"][0]["title"] = "Updated show"
@@ -174,37 +183,37 @@ async def test_catalog_replacement_is_atomic(
     )
     if failure == "validation":
         incoming["entries"][1]["tmdb_id"] = 0
-    elif failure == "unsafe_url":
+    elif failure == "private_url":
         incoming["entries"][1]["poster_url"] = "https://127.0.0.1/private.jpg"
 
     async def download(
-        path: Path, stats: CatalogSyncStats, *, previous_sha256: str | None
-    ) -> str:
+        stats: CatalogSyncStats, *, previous_sha256: str | None
+    ) -> tuple[str, bytes]:
         assert previous_sha256 is None
-        await asyncio.to_thread(path.write_bytes, catalog_jsonl(incoming))
         stats.catalog_url = "https://catalog.test/catalog.jsonl.gz"
         stats.schema_version = SCHEMA_VERSION
-        return "a" * 64
+        return "a" * 64, catalog_jsonl(incoming)
 
-    monkeypatch.setattr(staging, "download", download)
+    monkeypatch.setattr(importer, "download", download)
     if failure == "database":
-        replace = staging.replace
+        replace = importer.replace
 
         async def failing_replace(*args: Any, **kwargs: Any) -> None:
             await replace(*args, **kwargs)
             raise SQLAlchemyError("Injected write failure before commit")
 
-        monkeypatch.setattr(staging, "replace", failing_replace)
+        monkeypatch.setattr(importer, "replace", failing_replace)
 
-    probe = JobProbe(service.job.kind, database)
-    await service.run_sync(probe.context)
+    probe = JobProbe(JobKind.CATALOG_SYNC, database)
+    await probe.run(service.run_sync)
     terminal = probe.terminal()
-    event = terminal.event
-    assert event == ("catalog.sync.failed" if failure else "catalog.sync.completed")
+    assert terminal.status == ("failed" if failure else "completed")
     async with isolated_session_factory() as session:
-        rows = (await session.exec(select(CatalogItem))).all()
-        assert {row.title for row in rows} == (
-            {"Breaking Bad", "Heat"} if failure else {"Updated show", "Updated movie"}
+        rows = (await session.exec(select(StoredEntry))).all()
+        assert {row.entry["title"] for row in rows} == (
+            {"Breaking Bad", "Heat"}
+            if failure
+            else {"Updated show", "Updated movie", "Saga"}
         )
         schedule = await load_schedule(session, CATALOG_SCHEDULE)
         assert schedule.payload.last_status == ("failed" if failure else "success")
@@ -227,6 +236,7 @@ async def test_scheduled_sync_skips_a_catalog_this_release_imported(
         return CatalogService(
             app_version=version,
             scheduler=SchedulerService(app_config=app_config),
+            jobs=Jobs(NullEventPublisher(), database=database),
             publisher=NullEventPublisher(),
             app_config=app_config,
             database=database,
@@ -242,45 +252,37 @@ async def test_scheduled_sync_skips_a_catalog_this_release_imported(
     downloads: list[str | None] = []
 
     async def download(
-        path: Path, stats: CatalogSyncStats, *, previous_sha256: str | None = None
-    ) -> str | None:
+        stats: CatalogSyncStats, *, previous_sha256: str | None = None
+    ) -> tuple[str, bytes] | None:
         downloads.append(previous_sha256)
         if previous_sha256 == digest:
             return None
-        await asyncio.to_thread(path.write_bytes, catalog_jsonl(catalog_payload()))
         stats.catalog_url = "https://catalog.test/catalog.jsonl.gz"
         stats.schema_version = SCHEMA_VERSION
-        return digest
+        return digest, catalog_jsonl(catalog_payload())
 
-    monkeypatch.setattr(staging, "download", download)
+    monkeypatch.setattr(importer, "download", download)
 
-    first = JobProbe(service.job.kind, database)
-    await service.run_sync(replace(first.context, schedule="Automatic sync"))
-    assert first.terminal().event == "catalog.sync.completed"
+    async def scheduled(service: CatalogService) -> list[JobOutcome]:
+        probe = JobProbe(JobKind.CATALOG_SYNC, database)
+        assert probe.slot.start(service.run_sync, schedule="Automatic sync")
+        await probe.slot.wait_idle()
+        assert probe.terminal().status is LifecycleStatus.COMPLETED
+        return list(probe.terminal().log_outcomes)
+
+    assert JobOutcome.UNCHANGED not in await scheduled(service)
     assert downloads == [None]
 
-    second = JobProbe(service.job.kind, database)
-    await service.run_sync(replace(second.context, schedule="Automatic sync"))
-    terminal = second.terminal()
-    event = terminal.event
-    payload = terminal.payload.model_dump(mode="json")
-    assert event == "catalog.sync.completed"
+    assert JobOutcome.UNCHANGED in await scheduled(service)
     assert downloads == [None, digest]
-    assert payload["log"]["outcome"] == "Unchanged"
 
-    manual = JobProbe(service.job.kind, database)
-    await service.run_sync(manual.context)
-    assert manual.terminal().event == "catalog.sync.completed"
+    manual = JobProbe(JobKind.CATALOG_SYNC, database)
+    await manual.run(service.run_sync)
+    assert manual.terminal().status is LifecycleStatus.COMPLETED
     assert downloads == [None, digest, None]
 
     # Another release reads the same catalog its own way, so imports it again.
-    upgraded = release("1.1.0")
-    after_upgrade = JobProbe(upgraded.job.kind, database)
-    await upgraded.run_sync(replace(after_upgrade.context, schedule="Automatic sync"))
-    assert (
-        after_upgrade.terminal().payload.model_dump(mode="json")["log"]["outcome"]
-        != "Unchanged"
-    )
+    assert JobOutcome.UNCHANGED not in await scheduled(release("1.1.0"))
     assert downloads == [None, digest, None, None]
 
 
@@ -298,14 +300,3 @@ async def test_a_checksum_file_must_be_small_and_list_the_artifact() -> None:
             await remote.read_bounded(
                 client, "https://catalog.test/SHA256SUMS", 10, name="SHA256SUMS"
             )
-
-
-async def test_a_catalog_linking_into_the_network_is_refused(
-    app_config: Settings,
-) -> None:
-    movie: Entry = catalog_payload()["entries"][1]
-    with pytest.raises(UpstreamError, match="unsafe or contains credentials"):
-        await remote.check_catalog_urls(
-            [{**movie, "poster_url": "https://private.test/poster.jpg"}],
-            app_config=app_config,
-        )

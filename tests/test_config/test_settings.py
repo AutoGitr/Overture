@@ -103,19 +103,11 @@ class TestSettingsValidation:
             )
         )
 
-        assert configured.MEDIA_SERVERS[0].verify_tls_for() is False
-        assert (
-            configured.media_server_verify_tls("https://media.internal:32400/art")
-            is False
-        )
-        assert (
-            configured.media_server_verify_tls("https://images.example.test/art")
-            is True
-        )
-        assert (
-            configured.media_server_verify_tls("https://host.plex.direct:32400/art")
-            is True
-        )
+        server = configured.MEDIA_SERVERS[0]
+        assert server.verify_tls_for() is False
+        assert server.verify_tls_for("https://media.internal:32400/art") is False
+        assert server.verify_tls_for("https://images.example.test/art") is True
+        assert server.verify_tls_for("https://host.plex.direct:32400/art") is True
         assert (
             configured.is_trusted_media_server_url("https://media.internal:32400/art")
             is True
@@ -131,7 +123,7 @@ class TestSettingsValidation:
             is False
         )
 
-        secure_origin = configured.MEDIA_SERVERS[0].trust_plex_secure_url(
+        secure_origin = server.trust_plex_secure_url(
             "https://verified.example.plex.direct:32400"
         )
         assert secure_origin == "https://verified.example.plex.direct:32400"
@@ -141,7 +133,7 @@ class TestSettingsValidation:
             )
             is True
         )
-        assert configured.media_server_verify_tls(f"{secure_origin}/art") is True
+        assert server.verify_tls_for(f"{secure_origin}/art") is True
 
     def test_accepts_emby_as_a_media_server(self) -> None:
         configured = Settings(

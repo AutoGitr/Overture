@@ -1,6 +1,6 @@
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import { getJobLog } from "../../generated/rest/sdk.gen";
-import type { JobEnvelope, JobLogEntry, JobOutcome } from "../../generated/ws";
+import type { JobEvent, JobLogEntry, JobOutcome } from "../../generated/rest/types.gen";
 import { settingsState } from "./settingsState.svelte";
 import { errorMessage } from "../utils/errors";
 import { OUTCOMES, OUTCOME_TONES } from "../utils/operations/jobLog";
@@ -13,7 +13,7 @@ const KEEP = 1000;
 
 /** The log fields every job event carries. */
 type JobLogEvent = Pick<
-  JobEnvelope,
+  JobEvent,
   "run_id" | "finished_at" | "log_outcomes" | "log_targets" | "log_servers" | "log"
 >;
 
@@ -71,7 +71,7 @@ export class JobLogFeed {
         label: settingsState.serverTitle(Number(key)),
         count: OUTCOMES.reduce((sum, outcome) => sum + (outcomes[outcome] ?? 0), 0),
         shown: !this.hiddenServers.has(Number(key)),
-        server: server?.type,
+        tone: server?.type,
       };
     });
     return orderGroups(

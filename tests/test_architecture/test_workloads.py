@@ -19,19 +19,19 @@ lazy from overture.domain import (
     CollectionOrder,
     FilterField,
     FilterOperator,
+    JobKind,
     MediaType,
     TermKind,
 )
-lazy from overture.integrations.proxy import ProxyClientManager
-lazy from overture.jobs.registry import BackgroundJobRegistry
+lazy from overture.jobs.registry import Jobs
 lazy from overture.media_servers.adapters import ServerItem
 lazy from overture.repositories.libraries import LibraryRepository
 lazy from overture.repositories.terms import TermRepository
 lazy from overture.schemas.collection_presets import PresetExportRequest
 lazy from overture.schemas.collections import (
-    CollectionCreate,
     CollectionKindRequest,
     CollectionPreviewRequest,
+    CollectionWrite,
 )
 lazy from overture.schemas.criteria import (
     FieldCondition,
@@ -39,29 +39,25 @@ lazy from overture.schemas.criteria import (
     SourceCondition,
     TmdbItemSource,
 )
+lazy from overture.schemas.job_snapshots import FindingSelection
 lazy from overture.schemas.library_filters import LibraryFilterMatchRequest
-lazy from overture.schemas.removal import AssetRemoval, RemovalTarget
+lazy from overture.schemas.removal import AssetRemoval
 lazy from overture.schemas.renamer import (
-    DeleteRequest,
-    DeleteStatus,
-    RenameItem,
-    RenameRequest,
-    RenameStatus,
+    AssetIssue,
 )
+lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.art.service import ArtService
 lazy from overture.services.art_sets import ArtSets
 lazy from overture.services.collections.service import CollectionsService
 lazy from overture.services.needs import AssetNeeds
-lazy from overture.services.removal import AssetRemover
 lazy from overture.services.renamer.service import RenamerService
-lazy from overture.services.sync.reconciler import LibraryReconciler
+lazy from overture.services.servers.images import RemoteImages
 lazy from overture.services.tmdb_items import TmdbItemsService
 lazy from overture.utils.locks import KeyedLock
 lazy from overture.utils.time import utc_now
 lazy from tests.helpers.collection_fakes import (
     Art,
     FakeArrClient,
-    FakeDownloads,
     Lists,
     Provider,
     Tmdb,
@@ -73,17 +69,17 @@ lazy from tests.helpers.media_servers import TEST_SERVER_ID, served_item
 lazy from tests.helpers.mediux import FakeMediux, image, set_row, set_title
 lazy from tests.helpers.publishers import NullEventPublisher
 lazy from tests.helpers.runtime_helpers import (
-    FINISHED,
-    NoopDownloads,
     NoopProviderRegistry,
     RecordingPublisher,
     finish_run,
+    idle_downloads,
     make_local_assets,
     make_remover,
+    run_findings,
     scan_issue,
     unused,
 )
-lazy from tests.helpers.sync_helpers import sync_full
+lazy from tests.helpers.sync_helpers import make_reconciler, sync_full
 lazy from tests.helpers.workload import WRITING, Workload, recording, table_scans
 
 #: Titles the small library holds; the operation runs again at twice as many.
@@ -103,9 +99,8 @@ _LEAD = FilterGroup(
 @dataclass(slots=True)
 class Bed:
     service: CollectionsService
-    remover: AssetRemover
     renamer: RenamerService
-    jobs: BackgroundJobRegistry
+    jobs: Jobs
     database: Database
     engine: AsyncEngine
     #: The library folder every title's folder is in.
@@ -141,7 +136,6 @@ class Bed:
                             *(f"Actor {item_id % 40 + n}" for n in range(12)),
                         ],
                         TermKind.GENRE: ["Drama", "Action"],
-                        TermKind.LABEL: ["Kept"],
                     }
                     for item_id in range(first, first + count)
                 }
@@ -180,28 +174,27 @@ async def bed(
             TEST_SERVER_ID, await provider.get_sections(), utc_now()
         )
         await session.merge(settings_row())
-    remover = make_remover(provider, app_config=app_config, database=database)
     registry = NoopProviderRegistry(provider)
     service = CollectionsService(
         needs=AssetNeeds(database=database, provider_registry=registry),
         database=database,
         provider_registry=registry,
         publisher=RecordingPublisher(),
-        downloads=FakeDownloads(),
+        downloads=idle_downloads(),
         asset_locks=KeyedLock[int | str](),
-        proxy_clients=unused(ProxyClientManager),
+        images=unused(RemoteImages),
         app_config=app_config,
         tmdb=Tmdb(),
         mdblist=Lists(),
-        remover=remover,
+        remover=make_remover(provider, app_config=app_config, database=database),
         art=Art(),
         radarr=FakeArrClient(1, "4k"),
         sonarr=FakeArrClient(2, "anime"),
     )
     _forbid_inside_writes(provider)
-    jobs = BackgroundJobRegistry(NullEventPublisher(), database=database)
+    jobs = Jobs(NullEventPublisher(), database=database)
     renamer = RenamerService(
-        background_jobs=jobs,
+        jobs=jobs,
         publisher=NullEventPublisher(),
         app_config=app_config,
         local_assets=make_local_assets(app_config=app_config, database=database),
@@ -210,11 +203,11 @@ async def bed(
     )
     media = tmp_path / "media"
     media.mkdir()
-    bench = Bed(service, remover, renamer, jobs, database, isolated_engine, media, 0, 0)
+    bench = Bed(service, renamer, jobs, database, isolated_engine, media, 0, 0)
     await bench.stock(_TITLES)
     bench.regular = (
         await service.editor.create(
-            CollectionCreate(
+            CollectionWrite(
                 collection_group="Films",
                 title="Regular",
                 rule=library_rule(criteria=_LEAD),
@@ -226,7 +219,7 @@ async def bed(
     )
     bench.smart = (
         await service.editor.create(
-            CollectionCreate(
+            CollectionWrite(
                 collection_group="Films",
                 title="Smart",
                 rule=library_rule(
@@ -269,19 +262,10 @@ async def _library_filter(bed: Bed) -> object:
     )
 
 
-async def _removal_options(bed: Bed) -> object:
-    return await bed.remover.options(RemovalTarget(asset="art", item_ids=[1, 2, 3]))
-
-
 async def _preset_export(bed: Bed) -> object:
     return await bed.service.presets.export(
         PresetExportRequest(collection_ids=[bed.regular, bed.smart])
     )
-
-
-async def _preset_uses(bed: Bed) -> object:
-    # Every tracked item is compared with OvertureDB's, which the network serves.
-    return await bed.service.preset_uses.read_all()
 
 
 async def _collection_set(bed: Bed) -> object:
@@ -289,7 +273,6 @@ async def _collection_set(bed: Bed) -> object:
     async with bed.database.write_session() as session:
         row = await session.get_one(MediaCollection, bed.regular)
         row.tmdb_collection_id = 10
-        row.last_synced_at = utc_now()
     movies = [set_title(number, poster=image(number)) for number in (1, 2, 3)]
     mediux = FakeMediux(
         {
@@ -300,6 +283,7 @@ async def _collection_set(bed: Bed) -> object:
         database=bed.database,
         mediux=mediux.client,
         art=unused(ArtService),
+        collection_art=unused(CollectionArtService),
         tmdb_items=unused(TmdbItemsService),
     )
     held = await sets.of_collection(bed.regular, 1)
@@ -307,44 +291,28 @@ async def _collection_set(bed: Bed) -> object:
     return held
 
 
-async def _misnamed(bed: Bed) -> list[tuple[Path, Path]]:
-    """Put a misnamed poster in three titles' folders, as a Renamer scan lists them.
-
-    Returns:
-        Each file and the name the scan suggests for it.
-    """
-    found: list[tuple[Path, Path]] = []
+async def _misnamed(bed: Bed) -> FindingSelection:
+    """Put a misnamed poster in three titles' folders, and select them in a scan."""
+    found: list[AssetIssue] = []
     for item_id in (1, 2, 3):
         folder = bed.media / f"Title {item_id}"
         folder.mkdir(exist_ok=True)
         (folder / "poster.jpg").unlink(missing_ok=True)
         (folder / "cover.jpg").write_bytes(JPEG)
-        found.append((folder / "cover.jpg", folder / "poster.jpg"))
-    await finish_run(
-        bed.jobs.renamer,
-        bed.database,
-        *(scan_issue(str(file), str(name)) for file, name in found),
-    )
-    return found
+        found.append(scan_issue(str(folder / "cover.jpg"), str(folder / "poster.jpg")))
+    return await finish_run(bed.jobs[JobKind.RENAMER], bed.database, *found)
 
 
 async def _renamer_rename(bed: Bed) -> None:
-    renames = [
-        RenameItem(current_path=str(file), suggested_path=str(name))
-        for file, name in await _misnamed(bed)
-    ]
-    response = await bed.renamer.rename_assets(
-        RenameRequest(renames=renames, snapshot_finished_at=FINISHED)
-    )
-    assert {result.status for result in response.results} == {RenameStatus.RENAMED}
+    await bed.renamer.rename_assets(await _misnamed(bed))
+    issues = await run_findings(bed.jobs[JobKind.RENAMER], bed.database)
+    assert all(issue["renamed"] for issue in issues)
 
 
 async def _renamer_delete(bed: Bed) -> None:
-    paths = [str(file) for file, _ in await _misnamed(bed)]
-    response = await bed.renamer.delete_assets(
-        DeleteRequest(paths=paths, snapshot_finished_at=FINISHED)
-    )
-    assert {result.status for result in response.results} == {DeleteStatus.DELETED}
+    await bed.renamer.delete_assets(await _misnamed(bed))
+    issues = await run_findings(bed.jobs[JobKind.RENAMER], bed.database)
+    assert all(issue["deleted"] for issue in issues)
 
 
 #: Each operation, and how many statements it may take at any library size.
@@ -358,9 +326,7 @@ OPERATIONS: dict[str, tuple[Operation, int]] = {
     "library filter": (_library_filter, 10),
     "collection detail": (lambda bed: bed.service.reader.get(bed.regular), 15),
     "collection list": (lambda bed: bed.service.reader.listed(), 15),
-    "removal options": (_removal_options, 6),
     "preset export": (_preset_export, 17),
-    "preset uses": (_preset_uses, 1),
     "collection theme removal": (
         lambda bed: bed.service.themes.remove(bed.regular, AssetRemoval()),
         12,
@@ -428,13 +394,7 @@ def _listing(count: int) -> list[ServerItem]:
 async def test_resyncing_an_unchanged_title_costs_the_same_at_any_size(
     database: Database, isolated_engine: AsyncEngine, app_config: Settings
 ) -> None:
-    reconciler = LibraryReconciler(
-        publisher=NullEventPublisher(),
-        local_assets=make_local_assets(app_config=app_config, database=database),
-        downloads=NoopDownloads(),
-        app_config=app_config,
-        database=database,
-    )
+    reconciler = make_reconciler(app_config, database)
     small, large = _listing(50), _listing(100)
     await sync_full(reconciler, large)
 

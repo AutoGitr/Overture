@@ -105,8 +105,12 @@ describe("art display URLs", () => {
       server_poster_version: "s20",
     });
     const localUrls = seasonPosterUrls(show, localSeason);
-    expect(localUrls.src).toBe("/api/library/seasons/20/local-image?t=season-hash&size=display");
-    expect(localUrls.fallbackSrc).toBe("/api/library/seasons/20/provider-art?t=s20&size=display");
+    expect(localUrls.src).toBe(
+      "/api/library/items/2/local-image/season_poster?season_id=20&t=season-hash&size=display",
+    );
+    expect(localUrls.fallbackSrc).toBe(
+      "/api/library/items/2/provider-art?type=season_poster&season_id=20&t=s20&size=display",
+    );
 
     // 2. Provider art fallback when local season poster is absent (server as primary, no fallback)
     const providerSeason = fixtureSeason({
@@ -117,7 +121,9 @@ describe("art display URLs", () => {
       server_poster_version: "s21",
     });
     const providerUrls = seasonPosterUrls(show, providerSeason);
-    expect(providerUrls.src).toContain("/api/library/seasons/21/provider-art");
+    expect(providerUrls.src).toContain(
+      "/api/library/items/2/provider-art?type=season_poster&season_id=21",
+    );
     expect(providerUrls.fallbackSrc).toBeNull();
 
     // 3. Null when neither exists (never remote URL): no server shows a poster
@@ -159,10 +165,12 @@ describe("art display URLs", () => {
     // A season's file shows like an item's, whether or not its show has a folder.
     expect(
       seasonPosterUrls(
-        { ...movie, media_type: "show", folder_path: null },
+        { ...movie, media_type: "show", has_folder: false },
         fixtureSeason({ id: 9, poster: { file: assetFile("season-hash") } }),
       ).src,
-    ).toBe("/api/library/seasons/9/local-image?t=season-hash&size=display");
+    ).toBe(
+      `/api/library/items/${movie.id}/local-image/season_poster?season_id=9&t=season-hash&size=display`,
+    );
     expect(collectionArtDisplayUrl(null, "poster")).toBeNull();
   });
 

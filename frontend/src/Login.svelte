@@ -110,7 +110,6 @@
     justify-content: center;
     height: 100vh;
     height: 100dvh;
-    min-height: 100svh;
     padding: calc(var(--space-4) + var(--safe-area-top))
       calc(var(--space-4) + var(--safe-area-right)) calc(var(--space-4) + var(--safe-area-bottom))
       calc(var(--space-4) + var(--safe-area-left));

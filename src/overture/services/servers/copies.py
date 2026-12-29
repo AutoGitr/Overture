@@ -17,24 +17,18 @@ lazy import logging
 lazy from dataclasses import dataclass
 lazy from pathlib import Path
 
-lazy from overture.db.ledger import (
-    Destination,
-    Evidence,
-    delivery,
-    holds_content,
-    read_asset,
-)
+lazy from overture.db.ledger import Destination, Evidence, content, delivery, read_asset
+lazy from overture.db.models.asset import holds_content
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.domain import ArtType, ServerAsset
-lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.media_servers.registry import Provider
 lazy from overture.services.image_workers import ImageWorkers
-lazy from overture.services.storage.uploads import ArtUploads
+lazy from overture.services.servers.images import RemoteImages
+lazy from overture.services.storage.image_cache import ImageCache
 lazy from overture.utils.audio import audio_hash, downloaded_audio, ffprobe_duration
-lazy from overture.utils.errors import ConflictError
 lazy from overture.utils.failures import EXPECTED_ERRORS
-lazy from overture.utils.image_fetch import fetch_image
 lazy from overture.utils.phash import same_image
+lazy from overture.utils.present import present
 
 logger = logging.getLogger(__name__)
 
@@ -56,40 +50,23 @@ class ServerCopies:
         self,
         *,
         image_workers: ImageWorkers,
-        image_clients: ProxyClientManager,
-        uploads: ArtUploads,
+        images: RemoteImages,
+        image_cache: ImageCache,
         config_dir: Path,
     ) -> None:
         self._image_workers = image_workers
-        self._image_clients = image_clients
-        self._uploads = uploads
+        self._images = images
+        self._image_cache = image_cache
         self._config_dir = config_dir
 
-    async def _fingerprint(
-        self,
-        url: str,
-        headers: dict[str, str],
-        params: dict[str, str] | None = None,
-    ) -> str:
-        fetched = await fetch_image(
-            url,
-            await self._image_clients.get_client(url),
-            allow_generic_image=True,
-            allow_private=True,
-            headers=headers,
-            params=params,
-        )
-        return await self._image_workers.compute_from_bytes(fetched.data)
-
-    async def item_image(self, provider: Provider, server_url: str) -> str:
+    async def item_image(self, server_url: str) -> str:
         """Fingerprint the image a server shows for a title at *server_url*.
 
         Raises:
             OvertureError: When it cannot be fetched, or is not a usable image.
         """
-        return await self._fingerprint(
-            server_url, provider.get_download_headers(server_url)
-        )
+        fetched = await self._images.fetch(server_url, wait=True, any_format=True)
+        return await self._image_workers.compute_from_bytes(fetched.data)
 
     async def collection_image(
         self,
@@ -103,10 +80,11 @@ class ServerCopies:
         Raises:
             OvertureError: When it cannot be fetched, or is not a usable image.
         """
-        request = await provider.build_collection_image_request(
-            server_item_id, art_type, None, current_url=server_url
+        return await self.item_image(
+            await provider.collection_image_url(
+                server_item_id, art_type, None, current_url=server_url
+            )
         )
-        return await self._fingerprint(request.url, request.headers, request.params)
 
     async def served_theme(
         self, provider: Provider, url: str, *, compared_with: str | None = None
@@ -120,7 +98,7 @@ class ServerCopies:
             UpstreamError: When the theme cannot be downloaded.
         """
         async with downloaded_audio(
-            await self._image_clients.get_client(url),
+            self._images.client(url),
             url,
             provider.get_download_headers(url),
             config_dir=self._config_dir,
@@ -146,52 +124,56 @@ class ServerCopies:
             return Evidence.SAME
         return None
 
-    async def held_fingerprint(self, row: MediaCollection, kind: ServerAsset) -> str:
-        """The fingerprint of the image Overture holds for a collection's *kind*.
+    async def held_image(
+        self, row: MediaCollection, art_type: ArtType
+    ) -> tuple[str, str] | None:
+        """The image Overture holds for a collection: its fingerprint and hash.
+
+        One recorded without a fingerprint is given that of the copy Overture
+        keeps.
 
         Raises:
-            ConflictError: When Overture keeps no image for it, or one that
-                cannot be decoded.
+            ConflictError: When Overture no longer keeps the image.
         """
-        asset = read_asset(row, kind)
-        if asset.content_hash is None:
-            raise ConflictError("Overture holds no image for it")
-        fingerprint = (
-            asset.fingerprint
-            or (await self._uploads.facts(asset.content_hash)).fingerprint
+        held = content(read_asset(row, art_type.server_asset))
+        if held is None:
+            return None
+        fingerprint = held.fingerprint or present(
+            (await self._image_cache.read(held.content_hash)).facts.fingerprint,
+            "The fingerprint of a kept image",
         )
-        if fingerprint is None:
-            raise ConflictError("The image Overture holds could not be decoded")
-        return fingerprint
+        return fingerprint, held.content_hash
 
     async def image_evidence(
         self,
         row: MediaCollection | None,
-        kind: ServerAsset,
+        art_type: ArtType,
         destination: Destination,
         provider: Provider,
         server_url: str | None,
     ) -> Evidence:
-        """Whether a collection's copy shows the image Overture holds for *kind*.
+        """Whether a collection's copy shows the image Overture holds.
 
         *server_url* is the image the copy lists now, ``None`` when it shows none.
         """
         if row is None or server_url is None:
             return Evidence.DIFFERENT
-        if (settled := self._unchanged(row, kind, destination, server_url)) is not None:
+        settled = self._unchanged(row, art_type.server_asset, destination, server_url)
+        if settled is not None:
             return settled
-        art_type = kind.art_type
-        if art_type is None:
-            raise ValueError("Only artwork is an image")
         try:
-            held = await self.held_fingerprint(row, kind)
+            fingerprint, _ = present(
+                await self.held_image(row, art_type), "The image of a content hash"
+            )
             shown = await self.collection_image(
                 provider, destination.server_copy[1], art_type, server_url
             )
         except EXPECTED_ERRORS as exc:
-            logger.debug("Could not check collection %s's %s: %s", row.id, kind, exc)
+            logger.debug(
+                "Could not check collection %s's %s: %s", row.id, art_type, exc
+            )
             return Evidence.UNKNOWN
-        return Evidence.SAME if same_image(held, shown) else Evidence.DIFFERENT
+        return Evidence.SAME if same_image(fingerprint, shown) else Evidence.DIFFERENT
 
     async def theme_evidence(
         self,

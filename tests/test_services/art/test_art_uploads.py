@@ -6,12 +6,10 @@ lazy from pathlib import Path
 
 lazy import pytest
 lazy from PIL import Image
-lazy from sqlmodel import select
 
 lazy from overture.config import Settings
 lazy from overture.db.ledger import find_asset
 lazy from overture.db.models.asset import Asset
-lazy from overture.db.models.download_job import DownloadJob
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.session import Database
 lazy from overture.domain import (
@@ -21,7 +19,6 @@ lazy from overture.domain import (
     MediaType,
     ServerAsset,
 )
-lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.integrations.tmdb import TMDBClient
 lazy from overture.schemas.art import SaveArtRequest
 lazy from overture.schemas.removal import AssetRemoval
@@ -29,12 +26,13 @@ lazy from overture.services import retention
 lazy from overture.services.art.candidates import ArtCandidates
 lazy from overture.services.art.matcher import ArtMatcher
 lazy from overture.services.art.service import ArtService
-lazy from overture.services.downloads.queue import DownloadQueue
+lazy from overture.services.downloads.queue import DownloadQueue, JobTarget
 lazy from overture.services.downloads.youtube import YouTubeResolver
 lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.items.reads import ItemFacts, media_item_read_from_model
 lazy from overture.services.removal import AssetRemover
 lazy from overture.services.retention import prune_image_cache
+lazy from overture.services.servers.images import RemoteImages
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.services.storage.image_cache import ImageCache
 lazy from overture.utils.errors import ConflictError, UnsupportedMediaError
@@ -45,6 +43,7 @@ lazy from tests.helpers.runtime_helpers import (
     Downloads,
     NoopProviderRegistry,
     art_service,
+    cached,
     make_downloads,
     unused,
 )
@@ -63,8 +62,7 @@ def _downloads(
         NullEventPublisher(),
         provider_registry=NoopProviderRegistry(),
         asset_storage=AssetStorage(app_config=app_config),
-        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
-        image_clients=unused(ProxyClientManager),
+        images=unused(RemoteImages),
         youtube_resolver=unused(YouTubeResolver),
         image_cache=cache,
         app_config=app_config,
@@ -85,11 +83,9 @@ def _service(
         database=database,
         asset_storage=AssetStorage(app_config=app_config),
         matcher=unused(ArtMatcher),
-        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         downloads=downloads
         or _downloads(cache, app_config=app_config, database=database).queue,
         publisher=NullEventPublisher(),
-        provider_registry=registry,
         candidates=ArtCandidates(
             database=database,
             provider_registry=registry,
@@ -97,7 +93,7 @@ def _service(
             mediux=no_mediux(),
             app_config=app_config,
         ),
-        image_clients=unused(ProxyClientManager),
+        images=unused(RemoteImages),
         image_cache=cache,
         remover=AssetRemover(
             asset_storage=AssetStorage(app_config=app_config),
@@ -137,15 +133,15 @@ async def test_an_upload_must_be_a_jpeg_or_png(
     )
 
     with pytest.raises(UnsupportedMediaError):
-        await service.uploads.store(b"GIF89a not an image")
-    kept = await service.uploads.store(_poster())
+        await service.upload(b"GIF89a not an image")
+    kept = await service.upload(_poster())
 
     assert (kept.width, kept.height) == (200, 300)
     cache = ImageCache(
         tmp_path / "images", tmp_path / "uploads", workers=ImageWorkers(1)
     )
-    assert cache.has_original(kept.upload_hash)
-    assert cache.has_thumb(kept.upload_hash)
+    assert await cache.original(kept.upload_hash)
+    assert await cache.existing_thumb(kept.upload_hash)
 
 
 async def test_an_upload_is_selected_then_written_beside_the_media(
@@ -156,10 +152,12 @@ async def test_an_upload_is_selected_then_written_beside_the_media(
     cache = ImageCache(
         tmp_path / "images", tmp_path / "uploads", workers=ImageWorkers(1)
     )
-    queue, runner = _downloads(cache, app_config=app_config, database=database)
-    service = _service(cache, app_config=app_config, database=database, downloads=queue)
+    downloads = _downloads(cache, app_config=app_config, database=database)
+    service = _service(
+        cache, app_config=app_config, database=database, downloads=downloads.queue
+    )
     item_id = await _item(database, folder)
-    upload = await service.uploads.store(_poster())
+    upload = await service.upload(_poster())
 
     response = await service.save(
         item_id, ArtType.POSTER, SaveArtRequest(upload_hash=upload.upload_hash)
@@ -172,12 +170,13 @@ async def test_an_upload_is_selected_then_written_beside_the_media(
         upload.upload_hash,
         None,
     )
-    async with database.read_session() as session:
-        job = (await session.exec(select(DownloadJob))).one()
-    assert (job.target_url, job.upload_hash) == (None, upload.upload_hash)
-    assert response.selection.job_id == job.id
+    [download] = downloads.queue.active
+    assert download.target == JobTarget(
+        ServerAsset.POSTER, upload.upload_hash, media_item_id=item_id, uploaded=True
+    )
+    assert response.selection.job_id == download.id
 
-    await runner.process_job(job.id)
+    await downloads.runner.run(download)
 
     slot = await _slot(database, item_id)
     assert slot is not None
@@ -205,7 +204,7 @@ async def test_an_item_without_a_folder_keeps_its_upload_as_its_file(
         database=database,
     )
     item_id = await _item(database, None)
-    upload = await service.uploads.store(_poster())
+    upload = await service.upload(_poster())
 
     response = await service.save(
         item_id, ArtType.POSTER, SaveArtRequest(upload_hash=upload.upload_hash)
@@ -249,16 +248,16 @@ async def test_retention_never_deletes_an_upload(
         tmp_path / "cache", tmp_path / "uploads", workers=ImageWorkers(1)
     )
     service = _service(cache, app_config=app_config, database=database)
-    unselected = await service.uploads.store(_poster("red"))
-    stray = await cache.store_original(_poster("green"))
+    unselected = await service.upload(_poster("red"))
+    stray = await cached(cache, _poster("green"))
     interrupted = tmp_path / "uploads" / ".staging" / ".write.tmp"
     interrupted.parent.mkdir(parents=True, exist_ok=True)
     interrupted.write_bytes(b"half")
 
     await prune_image_cache(database=database, image_cache=cache)
 
-    assert cache.has_original(unselected.upload_hash)
-    assert not cache.has_original(stray.file_hash)
+    assert await cache.original(unselected.upload_hash)
+    assert not await cache.original(stray.file_hash)
     assert not interrupted.exists()
 
 
@@ -266,9 +265,11 @@ async def test_storing_an_upload_again_repairs_a_damaged_copy(tmp_path: Path) ->
     cache = ImageCache(
         tmp_path / "cache", tmp_path / "uploads", workers=ImageWorkers(1)
     )
-    stored = await cache.store_upload(_poster("red"))
+    kept = (await cache.keep(_poster("red"), upload=True)).facts.content_hash
+    stored = await cache.original(kept)
+    assert stored is not None
     stored.path.write_bytes(b"")
 
-    again = await cache.store_upload(_poster("red"))
+    await cache.keep(_poster("red"), upload=True)
 
-    assert again.path.read_bytes() == _poster("red")
+    assert (await cache.read(kept)).data == _poster("red")

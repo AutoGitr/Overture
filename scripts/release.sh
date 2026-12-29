@@ -1,18 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Releases X.Y.Z from main as it is on origin: sets the version, moves the
-# unreleased changelog entries under it, runs the full check, then pushes a
-# signed commit and tag together. The tag starts the Release workflow.
-if [ $# -ne 1 ]; then
-    echo "Usage: $0 X.Y.Z" >&2
-    exit 2
-fi
-VERSION="${1#v}"
-TAG="v$VERSION"
-SEMVER='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
-if [[ ! "$VERSION" =~ $SEMVER ]]; then
-    echo "$VERSION is not a stable semantic version (X.Y.Z)." >&2
+# Releases the next patch, minor or major version from main as it is on origin:
+# sets the version, moves the unreleased changelog entries under it, runs the
+# full check, then pushes a signed commit and tag together. The tag starts the
+# Release workflow.
+if [[ $# -ne 1 || ! "$1" =~ ^(patch|minor|major)$ ]]; then
+    echo "Usage: $0 patch|minor|major" >&2
     exit 2
 fi
 
@@ -40,21 +34,8 @@ if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
     exit 1
 fi
 
-# The next version follows the newest one in use, whether as the project
-# version or as a release tag, so a typo can neither go back nor skip ahead.
-current="$(uv run --locked python -m scripts.release_metadata)"
-newest="$(
-    {
-        echo "$current"
-        git ls-remote --tags --refs origin 'v*' | sed 's#.*refs/tags/v##' | grep -E "$SEMVER" || true
-    } | sort -V | tail -n 1
-)"
-IFS=. read -r major minor patch <<< "$newest"
-allowed="$major.$minor.$((patch + 1)) $major.$((minor + 1)).0 $((major + 1)).0.0"
-if [[ " $allowed " != *" $VERSION "* ]]; then
-    echo "$VERSION does not follow $newest; release one of: $allowed." >&2
-    exit 1
-fi
+VERSION="$(uv version --bump "$1" --dry-run --short)"
+TAG="v$VERSION"
 if git rev-parse --quiet --verify "refs/tags/$TAG" >/dev/null; then
     echo "A local $TAG tag is left from an earlier attempt; delete it with 'git tag -d $TAG'." >&2
     exit 1
@@ -84,7 +65,7 @@ if [ "$ci_passed" -eq 0 ] || [ "$unfinished" -ne 0 ]; then
     exit 1
 fi
 
-# The native qualification and release validation run only for releases. They
+# The native qualification and capacity checks run only for releases. They
 # run remotely while the local check runs, and must pass before tagging.
 check_run="$(
     gh run list --workflow release-check.yml --commit "$sha" --status success \
@@ -111,9 +92,12 @@ fi
 # The tree was clean, so a failed or interrupted check leaves nothing to keep.
 databases="tests/fixtures/databases/$TAG"
 trap 'git checkout -- .; rm -f "$databases".*.sql' EXIT
-uv run --locked python -m scripts.release_metadata --prepare "$VERSION"
+uv version "$VERSION" --no-sync
+(cd frontend && bun pm pkg set version="$VERSION")
+uv run --locked python -m scripts.changelog --release "$VERSION"
+uv run --locked python -m scripts.contracts
 # Later releases test upgrading the database this one writes.
-uv run --locked python -m scripts.release_database --version "$VERSION" >/dev/null
+uv run --locked python -m scripts.release_database
 bash scripts/pre-commit-check.sh
 echo "Waiting for the Release check: $(gh run view "$check_run" --json url --jq .url)"
 if ! gh run watch "$check_run" --exit-status >/dev/null; then

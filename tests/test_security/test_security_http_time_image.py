@@ -20,9 +20,7 @@ lazy from overture.utils.image import (
     is_valid_aspect_ratio,
 )
 lazy from overture.utils.image_fetch import (
-    is_supported_remote_image_type,
     is_valid_image_format,
-    normalise_content_type,
 )
 lazy from overture.utils.security import (
     remove_sensitive_url_params,
@@ -155,23 +153,15 @@ class TestSSRFAndImageHelper:
         assert is_valid_aspect_ratio(990, 1500, ArtType.POSTER, strict)
         assert not is_valid_aspect_ratio(989, 1500, ArtType.POSTER, strict)
 
-    def test_image_format_and_content_type_helpers(self) -> None:
+    def test_an_image_link_may_name_only_a_supported_format(self) -> None:
         assert is_valid_image_format("https://example.test/poster.JPG")
         assert is_valid_image_format("https://example.test/poster")
         assert not is_valid_image_format("https://example.test/poster.gif")
         assert is_valid_image_format("https://example.test/season.png?size=large")
         assert is_valid_image_format("https://example.test/season.jpg#preview")
 
-        assert normalise_content_type(" Image/JPEG ; charset=binary ") == "image/jpeg"
-        assert is_supported_remote_image_type("image/png")
-        assert (
-            is_supported_remote_image_type("image/webp", allow_generic_image=True)
-            is True
-        )
-        assert is_supported_remote_image_type("text/html") is False
-
     def test_unreadable_image_bytes_are_rejected(self) -> None:
-        with pytest.raises(UnsupportedImageFormatError, match="Unreadable image bytes"):
+        with pytest.raises(UnsupportedImageFormatError, match="Unreadable image"):
             inspect_saved_image(b"not-an-image")
 
 

@@ -18,7 +18,7 @@ lazy from overture.media_servers.adapters import CollectionDetails
 lazy from overture.media_servers.base import BaseMediaServerProvider
 lazy from overture.media_servers.collections import SmartCollections
 lazy from overture.media_servers.errors import MediaServerError
-lazy from overture.media_servers.plex.client import PLEX_CUSTOM_SORT
+lazy from overture.media_servers.plex.collections import PLEX_CUSTOM_SORT
 lazy from overture.media_servers.plex.query import (
     compile_plex_query,
 )
@@ -92,11 +92,8 @@ class WriteCheck:
         self.registry, self.provider = write_provider(
             direct.server, url, secret, verify=verify
         )
-        collections = self.provider.collections
-        if collections is None:
-            raise RuntimeError(f"{direct.server} keeps no collections")
         #: The server's collections, which every write goes through.
-        self.collections = collections
+        self.collections = self.provider.collections
         self.cases: list[Case] = []
         self.made: list[str] = []
         #: Each regular Plex collection made, by its section and its key in filters.
@@ -568,7 +565,6 @@ class WriteCheck:
             order=CollectionOrder.TITLE_ASC,
             limit=None,
             choices={},
-            labels={},
         )
 
     async def filled(

@@ -20,7 +20,7 @@ lazy from pydantic import BaseModel, ConfigDict, Field
 lazy from overture.catalog_contract.contract import has_unsafe_url_characters
 lazy from overture.config import API_PREFIX, Settings
 lazy from overture.services.auth.credentials import SIGNED_OUT_PATH
-lazy from overture.utils.cache import TimedRegistry
+lazy from overture.utils.cache import TimedCache
 
 TRANSACTION_COOKIE = "overture_oidc"
 OIDC_PATH = f"{API_PREFIX}/auth/oidc"
@@ -126,8 +126,8 @@ class OIDCService:
                 "transport": transport,
             },
         )
-        self._transactions = TimedRegistry[str, LoginTransaction](
-            1000, TRANSACTION_SECONDS
+        self._transactions = TimedCache[str, LoginTransaction](
+            1000, TRANSACTION_SECONDS, clock=clock
         )
         self._metadata: ProviderMetadata | None = None
         self._metadata_until = 0.0
@@ -179,7 +179,7 @@ class OIDCService:
     def discard(self, binding: str | None) -> None:
         """Remove the current browser transaction without retaining a second index."""
         if binding:
-            self._transactions.pop(binding, self._clock())
+            self._transactions.pop(binding)
 
     async def start(self, return_to: str, previous: str | None) -> tuple[str, str]:
         """Create a provider redirect and opaque cookie bound to the state."""
@@ -201,7 +201,7 @@ class OIDCService:
             url, state = str(authorization["url"]), str(authorization["state"])
             # The cookie handle and state must both match, even if one is disclosed.
             self._transactions.set(
-                binding, LoginTransaction(nonce, verifier, state, target), self._clock()
+                binding, LoginTransaction(nonce, verifier, state, target)
             )
         except (httpx2.HTTPError, OAuthError, ValueError) as exc:
             raise OIDCError("unavailable") from exc
@@ -211,19 +211,13 @@ class OIDCService:
     def _consume(
         self, params: Mapping[str, str], binding: str | None
     ) -> LoginTransaction:
-        transaction = (
-            self._transactions.get(binding, self._clock())
-            if binding is not None
-            else None
-        )
+        transaction = self._transactions.pop(binding) if binding else None
         if transaction is None:
             raise OIDCError("expired")
         if not secrets.compare_digest(
             params.get("state", "").encode(), transaction.state.encode()
         ):
-            self.discard(binding)
             raise OIDCError("invalid")
-        self.discard(binding)
         if "error" in params:
             raise OIDCError("denied")
         if not params.get("code") or (

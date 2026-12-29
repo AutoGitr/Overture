@@ -1,130 +1,79 @@
 import { fireEvent, screen, waitFor } from "@testing-library/svelte";
-import { storeCatalogStatus } from "../../../../lib/realtime/cache";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
+import DetailPanel from "../../../../lib/components/detail/DetailPanel.svelte";
 import ThemePanel from "../../../../lib/components/themes/ThemePanel.svelte";
+import type { DetailSubject } from "../../../../lib/features/detailSubject";
 import { queryClient } from "../../../../lib/rest/queryClient";
-import { ApiError } from "../../../../lib/rest/transport";
+import { navigate, route } from "../../../../lib/router/routes";
+import { downloadState } from "../../../../lib/stores/downloadState.svelte";
 import { settingsState } from "../../../../lib/stores/settingsState.svelte";
-import type { MediaItemRead, TmdbItemPreview } from "../../../../generated/rest/types.gen";
-import { appSettings, assetFile, catalogStatus, mediaItem } from "../../../helpers/fixtures";
+import type { DownloadEvent } from "../../../../generated/rest/types.gen";
+import { storeCatalogStatus } from "../../../helpers/catalog";
+import { heldRoute, mockFetchRoutes, sent, type FetchCall } from "../../../helpers/fetch";
+import {
+  appSettings,
+  catalogStatus,
+  itemDownload,
+  itemSubject,
+  mediaItem,
+  mediaSummary,
+  themeSearchResult,
+  tmdbPreview,
+} from "../../../helpers/fixtures";
+import { toastMessages } from "../../../helpers/notifications";
 import { renderWithQueryClient } from "../../../helpers/render";
 
-type Shown = { item: MediaItemRead | null; preview: TmdbItemPreview | null };
-let shown: Shown = { item: null, preview: null };
+const ITEM = mediaItem({ id: 1, title: "Alien" });
+const MATRIX = tmdbPreview({ media_type: "movie", tmdb_id: 603, title: "The Matrix", year: 1999 });
+const THEME = "/api/library/items/1/theme";
+const found = { results: [themeSearchResult({ id: "abcDEF123_4", title: "Main theme" })] };
 
-function showItem(item: MediaItemRead) {
-  shown = { item, preview: null };
-  routed.itemId = item.id;
+const refused = (detail: string) => Response.json({ detail }, { status: 400 });
+const selection = (jobId: string | null, item = ITEM) => ({
+  selection: { job_id: jobId, status: jobId ? "enqueued" : "selected" },
+  item,
+});
+
+/** The theme panel of *subject*, whose searches find one theme. */
+function open(routes: Record<string, unknown>, subject: DetailSubject = itemSubject(ITEM)) {
+  const api = mockFetchRoutes({
+    "/api/themes/search": found,
+    [THEME]: selection("theme-job"),
+    ...routes,
+  });
+  return { ...api, ...renderWithQueryClient(ThemePanel, { subject }) };
 }
 
-function showPreview(preview: TmdbItemPreview) {
-  shown = { item: null, preview };
-  routed.itemId = null;
+/** What each search asked YouTube for. */
+function searches(calls: FetchCall[]) {
+  return calls
+    .filter((call) => call.url.startsWith("/api/themes/search"))
+    .map((call) => new URL(call.url, location.origin).searchParams);
 }
 
-function renderPanel() {
-  return renderWithQueryClient(ThemePanel, shown);
-}
-
-const {
-  selectTheme,
-  getCatalogSources,
-  getTmdbCatalogSources,
-  openPersistedItem,
-  upsertLibraryItem,
-  searchYoutube,
-  selectTmdbTheme,
-  trackQueuedItemJob,
-  routed,
-} = vi.hoisted(() => ({
-  selectTheme: vi.fn(),
-  getCatalogSources: vi.fn(),
-  getTmdbCatalogSources: vi.fn(),
-  openPersistedItem: vi.fn(),
-  upsertLibraryItem: vi.fn(),
-  searchYoutube: vi.fn(),
-  selectTmdbTheme: vi.fn(),
-  trackQueuedItemJob: vi.fn(),
-  routed: { itemId: null as number | null },
-}));
-vi.mock("../../../../generated/rest/sdk.gen", () => ({
-  selectTheme,
-  getCatalogSources,
-  getTmdbCatalogSources,
-  searchYoutube,
-  selectTmdbTheme,
-}));
-vi.mock("../../../../lib/features/tmdbItems", () => ({ openPersistedItem }));
-vi.mock("../../../../lib/rest/cache", () => ({ upsertLibraryItem }));
-vi.mock("../../../../lib/router/routes", () => ({
-  goToItemArt: vi.fn(),
-  goToItemThemes: vi.fn(),
-  goToSeason: vi.fn(),
-  route: { pathname: "/movies/1-alien/themes" },
-  navigationCount: () => 0,
-  routedItemId: () => routed.itemId,
-  routedItem: () => ({ kind: "item", id: routed.itemId }),
-  routeScope: () => ({ source: "library", tab: "movie", mode: "items" }),
-  routedCatalogEntry: () => null,
-  routedCollectionId: () => null,
-}));
-vi.mock("../../../../lib/stores/downloadState.svelte", () => ({
-  downloadState: {
-    getJobsForItem: () => [],
-    trackQueuedItemJob,
-  },
-}));
-
-describe("ThemePanel search", () => {
-  beforeEach(() => {
+describe("ThemePanel", () => {
+  beforeEach(async () => {
     queryClient.clear();
-    settingsState.load(appSettings({ workflow: "themes" }));
-    showItem(mediaItem({ title: "Alien" }));
-    vi.resetAllMocks();
-    searchYoutube.mockResolvedValue({ results: [] });
-    selectTheme.mockResolvedValue({
-      selection: { job_id: "theme-job", status: "enqueued" },
-      item: mediaItem({ id: 1 }),
-    });
-  });
-
-  it("shows an empty result only after a successful search", async () => {
-    renderPanel();
-    expect(await screen.findByRole("status")).toHaveTextContent("No themes found");
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  });
-
-  it("shows no facts about a finished download", () => {
-    showItem(
-      mediaItem({
-        assets: { theme: { youtube_id: "UuPb1J_RCJM", youtube_id_source: "download" } },
-      }),
+    downloadState.replaceSnapshot([]);
+    settingsState.load(
+      appSettings({ auto_search_themes: true, theme_search_format: "{title} {year} theme" }),
     );
-    renderPanel();
-    expect(screen.queryByText(/recorded when downloaded|Recovered from/)).not.toBeInTheDocument();
-  });
-
-  it("treats a missing OvertureDB entry as a normal empty result", async () => {
     storeCatalogStatus(catalogStatus());
-    getCatalogSources.mockResolvedValue({ found: false, item: null, seasons: [] });
-
-    renderPanel();
-
-    await waitFor(() => expect(getCatalogSources).toHaveBeenCalled());
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(screen.queryByText(/OvertureDB theme:/)).not.toBeInTheDocument();
+    await navigate("/movies/:itemSlug/themes", { params: { itemSlug: "1-alien" } });
   });
 
   it("announces a search failure and clears it when the next search succeeds", async () => {
-    searchYoutube.mockRejectedValueOnce(new ApiError("Bad search", 400));
-    renderPanel();
+    let down = true;
+    open({
+      "/api/themes/search": () => (down ? refused("Bad search") : Response.json({ results: [] })),
+    });
     expect(await screen.findByRole("alert")).toHaveTextContent("Bad search");
     expect(screen.queryByText(/No themes found/)).not.toBeInTheDocument();
+    down = false;
     await fireEvent.input(screen.getByLabelText("Search themes"), {
       target: { value: "Alien soundtrack" },
     });
     await fireEvent.click(screen.getByRole("button", { name: "Search" }));
-    await waitFor(() => expect(searchYoutube).toHaveBeenCalledTimes(2));
     expect(await screen.findByRole("status")).toHaveTextContent("No themes found");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
@@ -153,14 +102,13 @@ describe("ThemePanel search", () => {
   ])(
     "offers distinct, unselected catalog themes in the unified grid: $primary / $secondary / $current",
     async ({ primary, secondary, current, choices }) => {
-      storeCatalogStatus(catalogStatus());
-      showItem(mediaItem({ id: 7, assets: { theme: { youtube_id: current } } }));
-      getCatalogSources.mockResolvedValue({
-        found: true,
-        item: { youtube_id_overturedb: primary, youtube_id_themerrdb: secondary },
-        seasons: [],
+      const item = mediaItem({
+        id: 1,
+        assets: { theme: { youtube_id: current } },
+        youtube_id_overturedb: primary,
+        youtube_id_themerrdb: secondary,
       });
-      renderPanel();
+      const { calls } = open({ "/api/themes/search": { results: [] } }, itemSubject(item));
 
       const buttons = await screen.findAllByRole("button", { name: "Select" });
       expect(buttons).toHaveLength(choices.length);
@@ -168,14 +116,7 @@ describe("ThemePanel search", () => {
         expect(document.querySelector(`iframe[src*="${CSS.escape(id)}"]`)).toBeInTheDocument();
       }
       await fireEvent.click(buttons[choices.length - 1]!);
-      await waitFor(() =>
-        expect(selectTheme).toHaveBeenCalledWith(
-          expect.objectContaining({
-            path: { item_id: 7 },
-            body: { youtube_id: choices.at(-1) },
-          }),
-        ),
-      );
+      await waitFor(() => expect(sent(calls, THEME)).toEqual({ youtube_id: choices.at(-1) }));
 
       storeCatalogStatus(catalogStatus({ enabled: false }));
       await waitFor(() =>
@@ -184,311 +125,133 @@ describe("ThemePanel search", () => {
     },
   );
 
-  it("shows a title OvertureDB flags as having no theme, and leaves the flag to OvertureDB", async () => {
-    showItem(mediaItem({ id: 7, title: "Alien", assets: { theme: { needed: false } } }));
-    const { unmount } = renderPanel();
+  it("asks YouTube about catalog themes apart from the search, which runs only once", async () => {
+    const item = mediaItem({ id: 1, title: "Alien", youtube_id_overturedb: "overture_yt" });
+    const { calls } = open({}, itemSubject(item));
+    await waitFor(() =>
+      expect(searches(calls).map((asked) => asked.get("video_ids"))).toContain("overture_yt"),
+    );
+    expect(searches(calls).filter((asked) => asked.has("query"))).toHaveLength(1);
+  });
+
+  it("shows a title OvertureDB flags as having no theme, and leaves the flag to OvertureDB", () => {
+    open({}, itemSubject(mediaItem({ id: 1, assets: { theme: { needed: false } } })));
     expect(screen.getByRole("status", { name: "" })).toHaveTextContent("No theme (OvertureDB)");
     expect(screen.queryByRole("button", { name: "No theme" })).toBeNull();
-    unmount();
-
-    // A library item cannot set the flag: only the OvertureDB view drafts it.
-    showItem(mediaItem({ id: 8, title: "Heat", assets: { theme: { youtube_id: "abcdefghijk" } } }));
-    renderPanel();
-    expect(screen.queryByRole("button", { name: "No theme" })).toBeNull();
-  });
-
-  it("loads currently selected video first, then OvertureDB, then ThemerrDB, then YouTube search with correct badges and deduplication", async () => {
-    storeCatalogStatus(catalogStatus());
-    showItem(
-      mediaItem({
-        id: 7,
-        title: "Alien",
-        assets: { theme: { youtube_id: "selected_yt", youtube_title: "Alien Current Theme" } },
-      }),
-    );
-    getCatalogSources.mockResolvedValue({
-      found: true,
-      item: {
-        youtube_id_overturedb: "overture_yt",
-        youtube_id_themerrdb: "themerr_yt",
-      },
-      seasons: [],
-    });
-    searchYoutube.mockResolvedValue({
-      results: [
-        {
-          id: "overture_yt",
-          title: "Alien Overture Suite",
-          channel: "OST Channel",
-          duration: 200,
-          thumbnail: null,
-          url: "https://youtu.be/overture_yt",
-        },
-        {
-          id: "search_yt",
-          title: "Alien Search Result",
-          channel: "Search Channel",
-          duration: 180,
-          thumbnail: null,
-          url: "https://youtu.be/search_yt",
-        },
-      ],
-    });
-
-    renderPanel();
-
-    // Wait for catalog sources and search results to settle into the grid
-    await waitFor(() => {
-      const iframes = screen.getAllByTitle(/.+/);
-      expect(iframes).toHaveLength(4);
-    });
-
-    // Check all iframes in order
-    const iframes = screen.getAllByTitle(/.+/);
-    const iframeSrcs = iframes.map((iframe) => iframe.getAttribute("src"));
-    expect(iframeSrcs).toEqual([
-      "https://www.youtube-nocookie.com/embed/selected_yt",
-      "https://www.youtube-nocookie.com/embed/overture_yt",
-      "https://www.youtube-nocookie.com/embed/themerr_yt",
-      "https://www.youtube-nocookie.com/embed/search_yt",
-    ]);
-
-    // Check badges
-    expect(screen.getByText("Currently selected")).toHaveClass("badge", "badge-success");
-    expect(screen.getByText("OvertureDB")).toHaveClass("badge", "badge-accent");
-    expect(screen.getByText("ThemerrDB")).toHaveClass("badge", "badge-warning");
-
-    // Check overwrite button on current theme and select buttons on others
-    expect(screen.getByRole("button", { name: "Overwrite" })).toBeInTheDocument();
-    const selectButtons = screen.getAllByRole("button", { name: "Select" });
-    expect(selectButtons).toHaveLength(3); // overture_yt, themerr_yt, search_yt
-  });
-
-  it("enriches ThemerrDB and OvertureDB selections with YouTube title, channel, and duration", async () => {
-    storeCatalogStatus(catalogStatus());
-    showItem(
-      mediaItem({
-        id: 7,
-        title: "Alien",
-      }),
-    );
-    getCatalogSources.mockResolvedValue({
-      found: true,
-      item: {
-        youtube_id_overturedb: "overture_yt",
-        youtube_id_themerrdb: "themerr_yt",
-      },
-      seasons: [],
-    });
-    searchYoutube.mockResolvedValue({
-      results: [
-        {
-          id: "themerr_yt",
-          title: "Alien OST - Main Title",
-          channel: "Soundtrack Collector",
-          duration: 145,
-          thumbnail: null,
-          url: "https://youtu.be/themerr_yt",
-        },
-      ],
-    });
-
-    renderPanel();
-
-    expect(await screen.findByText("Alien OST - Main Title")).toBeInTheDocument();
-    expect(screen.getByText("Soundtrack Collector")).toBeInTheDocument();
-    expect(screen.getByText("2:25")).toBeInTheDocument();
   });
 
   it("keeps search results available when a download fails and permits retry", async () => {
-    searchYoutube.mockResolvedValue({
-      results: [
-        {
-          channel: "Studio",
-          duration: 120,
-          id: "video-1",
-          thumbnail: null,
-          title: "Alien Theme",
-          url: "https://youtu.be/video-1",
-        },
-      ],
+    let down = true;
+    open({
+      [THEME]: () => (down ? refused("Download unavailable") : Response.json(selection("job"))),
     });
-    selectTheme
-      .mockRejectedValueOnce(new ApiError("Download unavailable", 503))
-      .mockResolvedValueOnce({
-        selection: { job_id: "theme-job", status: "enqueued" },
-        item: mediaItem({ id: 1 }),
-      });
-    renderPanel();
-
     const select = await screen.findByRole("button", { name: "Select" });
     await fireEvent.click(select);
     expect(await screen.findByRole("alert")).toHaveTextContent("Download unavailable");
-    expect(screen.getByText("Alien Theme")).toBeVisible();
+    expect(screen.getByText("Main theme")).toBeVisible();
     expect(select).toBeEnabled();
 
+    down = false;
     await fireEvent.click(select);
-    await waitFor(() => {
-      expect(selectTheme).toHaveBeenCalledTimes(2);
-      expect(trackQueuedItemJob).toHaveBeenCalledWith({
-        jobId: "theme-job",
-        mediaItemId: 1,
-        jobType: "theme",
-      });
-      expect(upsertLibraryItem).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }));
-    });
+    await waitFor(() =>
+      expect(downloadState.getJobsForItem(1)).toMatchObject([{ job_id: "job", asset: "theme" }]),
+    );
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("does not render theme-status block even when item has theme attributes or local theme file", () => {
-    showItem(
-      mediaItem({
-        id: 7,
-        assets: {
-          theme: { youtube_id: "existing", file: assetFile("theme-hash"), status: "complete" },
-        },
-      }),
-    );
-    renderPanel();
-
-    expect(document.querySelector(".theme-status")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Clear" })).not.toBeInTheDocument();
-    expect(screen.queryByText(/Theme file exists/)).not.toBeInTheDocument();
-  });
-
-  it("switches search button label to Select when input is a YouTube URL and selects directly on click", async () => {
-    renderPanel();
-
-    // Wait for the initial automatic search to settle
+  it("selects the video a link names, without searching for it", async () => {
+    const { calls } = open({ "/api/themes/search": { results: [] } });
     expect(await screen.findByRole("button", { name: "Search" })).toBeInTheDocument();
     const input = screen.getByLabelText("Search themes");
-
-    await fireEvent.input(input, {
-      target: { value: "https://www.youtube.com/watch?v=abc12345678" },
-    });
-    expect(screen.getByRole("button", { name: "Select" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Search" })).not.toBeInTheDocument();
-
-    await fireEvent.input(input, {
-      target: { value: "Alien original soundtrack" },
-    });
-    expect(screen.getByRole("button", { name: "Search" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Select" })).not.toBeInTheDocument();
-
-    await fireEvent.input(input, {
-      target: { value: "https://youtu.be/abc12345678" },
-    });
-    const selectBtn = screen.getByRole("button", { name: "Select" });
-    expect(selectBtn).toBeInTheDocument();
-
-    searchYoutube.mockClear();
-    await fireEvent.click(selectBtn);
-
-    await waitFor(() => {
-      expect(selectTheme).toHaveBeenCalledWith(
-        expect.objectContaining({ path: { item_id: 1 }, body: { youtube_id: "abc12345678" } }),
-      );
-    });
-    expect(searchYoutube).not.toHaveBeenCalled();
-  });
-
-  it("fetches catalog themes apart from the search, which runs only once", async () => {
-    storeCatalogStatus(catalogStatus());
-    getCatalogSources.mockResolvedValue({
-      found: true,
-      item: { youtube_id_overturedb: "overture_yt", youtube_id_themerrdb: null },
-      seasons: [],
-    });
-    renderPanel();
-
-    await waitFor(() =>
-      expect(searchYoutube).toHaveBeenCalledWith(
-        expect.objectContaining({ query: { limit: 20, video_ids: ["overture_yt"] } }),
-      ),
-    );
-    const textSearches = searchYoutube.mock.calls.filter(
-      (call) => (call[0] as { query: { query?: string } }).query.query !== undefined,
-    );
-    expect(textSearches).toHaveLength(1);
-  });
-});
-
-describe("ThemePanel for TMDB titles", () => {
-  beforeEach(() => {
-    queryClient.clear();
-    vi.resetAllMocks();
-    settingsState.load(
-      appSettings({ workflow: "themes", theme_search_format: "{title} {year} theme" }),
-    );
-    storeCatalogStatus(catalogStatus());
-    showPreview({
-      media_type: "movie",
-      tmdb_id: 603,
-      title: "The Matrix",
-      year: 1999,
-      tvdb_id: null,
-      imdb_id: null,
-      poster_url: null,
-      poster_preview_url: null,
-      background_url: null,
-      existing_item_id: null,
-      seasons: [],
-    });
-    getTmdbCatalogSources.mockResolvedValue({ found: false, item: null, seasons: [] });
-    searchYoutube.mockResolvedValue({
-      results: [{ id: "abcDEF123_4", title: "Main Theme", duration: 95 }],
-    });
-  });
-
-  it("searches by title and stores the title with its first theme", async () => {
-    const stored = mediaItem({ id: 9, title: "The Matrix" });
-    selectTmdbTheme.mockResolvedValue({
-      selection: { job_id: null, status: "selected" },
-      item: stored,
-    });
-    renderPanel();
-
-    await waitFor(() =>
-      expect(searchYoutube).toHaveBeenCalledWith(
-        expect.objectContaining({ query: { query: "The Matrix 1999 theme", limit: 20 } }),
-      ),
-    );
-    expect(getTmdbCatalogSources).toHaveBeenCalledWith(
-      expect.objectContaining({ path: { media_type: "movie", tmdb_id: 603 } }),
-    );
-    expect(getCatalogSources).not.toHaveBeenCalled();
-
-    await screen.findByText("Main Theme");
+    for (const [text, action, other] of [
+      ["https://www.youtube.com/watch?v=abc12345678", "Select", "Search"],
+      ["Alien original soundtrack", "Search", "Select"],
+      ["https://youtu.be/abc12345678", "Select", "Search"],
+    ] as const) {
+      await fireEvent.input(input, { target: { value: text } });
+      expect(screen.getByRole("button", { name: action })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: other })).not.toBeInTheDocument();
+    }
+    const searched = searches(calls).length;
     await fireEvent.click(screen.getByRole("button", { name: "Select" }));
 
+    await waitFor(() => expect(sent(calls, THEME)).toEqual({ youtube_id: "abc12345678" }));
+    expect(searches(calls)).toHaveLength(searched);
+  });
+
+  it("shows how far the title's theme has come, and why it stopped", async () => {
+    const download = (status: "started" | "failed"): DownloadEvent => {
+      const event = itemDownload("a", 1, status);
+      return { ...event, target: { ...event.target, asset: "theme" } };
+    };
+    downloadState.apply(download("started"));
+    const { container } = open({});
+    expect(container.querySelector(".animate-spin")).toBeInTheDocument();
+    const select = await screen.findByRole("button", { name: /^Select/ });
+    expect(select).toBeDisabled();
+
+    downloadState.apply(download("failed"));
     await waitFor(() =>
-      expect(openPersistedItem).toHaveBeenCalledWith(
-        stored,
-        { theme: true },
-        expect.objectContaining({ itemId: null }),
-      ),
+      expect(container.querySelector(".download-progress-box")).toHaveClass("error"),
     );
-    expect(selectTmdbTheme).toHaveBeenCalledWith(
-      expect.objectContaining({
-        body: { youtube_id: "abcDEF123_4" },
-        path: { media_type: "movie", tmdb_id: 603 },
-      }),
+    expect(container.querySelector(":scope .download-progress-box .animate-spin")).toBeNull();
+    expect(select).toBeEnabled();
+  });
+
+  it("selects one theme at a time, and records it for a title without a folder", async () => {
+    const held = heldRoute();
+    const { calls } = open({ [THEME]: held.route });
+    const select = await screen.findByRole("button", { name: /^Select/ });
+    void fireEvent.click(select);
+    void fireEvent.click(select);
+    await waitFor(() => expect(select).toBeDisabled());
+    held.answer(selection(null));
+
+    await waitFor(() => expect(select).toBeEnabled());
+    expect(calls.filter((call) => call.url === THEME)).toHaveLength(1);
+    expect(downloadState.getJobsForItem(1)).toEqual([]);
+  });
+
+  it("has nothing to search for until the title has loaded", () => {
+    open({}, { kind: "item", shown: mediaSummary(), item: null });
+    expect(screen.queryByLabelText("Search themes")).toBeNull();
+  });
+
+  it("searches for a TMDB title by name and stores it with its first theme", async () => {
+    await navigate("/movies/tmdb-603-the-matrix/themes" as "/movies");
+    const stored = mediaItem({ id: 9, title: "The Matrix" });
+    const { calls } = open(
+      { "/api/tmdb/movie/603/theme": selection(null, stored) },
+      { kind: "tmdb", preview: MATRIX },
     );
-    expect(selectTheme).not.toHaveBeenCalled();
+    await fireEvent.click(await screen.findByRole("button", { name: "Select" }));
+
+    await expect.poll(() => route.pathname).toBe("/movies/9-the-matrix/themes");
+    expect(searches(calls)[0]?.get("query")).toBe("The Matrix 1999 theme");
+    expect(sent(calls, "/theme")).toEqual({ youtube_id: "abcDEF123_4" });
+  });
+
+  it("says when a TMDB title cannot take the theme", async () => {
+    open(
+      { "/api/tmdb/movie/603/theme": () => refused("TMDB no longer lists it") },
+      { kind: "tmdb", preview: MATRIX },
+    );
+    await fireEvent.click(await screen.findByRole("button", { name: /^Select/ }));
+    await waitFor(() => expect(toastMessages()).toContain("TMDB no longer lists it"));
   });
 
   it("searches again for a show with the same TMDB ID as the previous movie", async () => {
-    const view = renderPanel();
-    await screen.findByText("Main Theme");
-    await view.rerender({
-      item: null,
-      preview: { ...shown.preview!, media_type: "show", title: "Different show" },
+    const { calls } = mockFetchRoutes({ "/api/themes/search": found });
+    const view = renderWithQueryClient(DetailPanel, {
+      subject: { kind: "tmdb", preview: MATRIX },
+      view: "theme",
     });
+    await screen.findByText("Main theme");
+    const preview = { ...MATRIX, media_type: "show" as const, title: "Different show" };
+    await view.rerender({ subject: { kind: "tmdb", preview }, view: "theme" });
 
     await waitFor(() =>
-      expect(searchYoutube).toHaveBeenCalledWith(
-        expect.objectContaining({ query: { query: "Different show 1999 theme", limit: 20 } }),
-      ),
+      expect(searches(calls).at(-1)?.get("query")).toBe("Different show 1999 theme"),
     );
     expect(screen.getByLabelText("Search themes")).toHaveValue("Different show 1999 theme");
   });

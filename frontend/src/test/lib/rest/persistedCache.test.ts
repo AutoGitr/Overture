@@ -12,7 +12,7 @@ import { appSettings, mediaItem, mediaSummary } from "../../helpers/fixtures";
 const moviesKey = listItemsOptions({ query: { media_type: "movie" } }).queryKey;
 const settingsKey = getSettingsOptions().queryKey;
 const itemKey = getItemOptions({ path: { item_id: 1 } }).queryKey;
-const movies = { items: [mediaSummary({ id: 1, title: "Alien" })], total: 1 };
+const movies = { items: [mediaSummary({ id: 1, title: "Alien" })] };
 
 /** Let the save that follows a change run, as it does once changes pause. */
 async function saved(): Promise<void> {

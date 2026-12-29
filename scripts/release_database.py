@@ -1,35 +1,34 @@
-"""Build the database a release writes, to test upgrading it to the current schema.
+"""Build the database the current version writes, to test upgrading it later.
 
-``--version X.Y.Z`` writes the database of the code checked out, as
-``scripts/release.sh`` does for each release before tagging it. ``--tag
-vX.Y.Z`` checks an earlier release out into a temporary worktree and runs this
-script again in that release's own environment. Either writes two databases
-through the release's own models, each with one row in every table: in the
-``empty`` one every field a row may leave empty is left so, and in the ``full``
-one each is filled where the release's constraints admit it. Required fields
-take the first value a constraint admits, and the rest their defaults. So the
-rows hold what that release stores, such as JSON's ``null`` for a JSON field it
-left empty, rather than what a test author pictured. Both are kept as SQL under
-``tests/fixtures/databases/``, which
-``tests/test_db/test_release_upgrades.py`` upgrades to the current schema.
-
+``scripts/release.sh`` runs it for each release before tagging it. It writes two
+databases through Overture's own models, each with one row in every table: in
+the ``empty`` one every field a row may leave empty is left so, and in the
+``full`` one each is filled where the constraints admit it. Required fields take
+the first value a constraint admits, and the rest their defaults. So the rows
+hold what the release stores, such as JSON's ``null`` for a JSON field it left
+empty, rather than what a test author pictured. Both are kept as SQL under
+``tests/fixtures/databases/``, which ``tests/test_db/test_release_upgrades.py``
+upgrades to the current schema.
 """
 
-lazy import argparse
-lazy import shutil
 lazy import sqlite3
-lazy import subprocess
-lazy import sys
 lazy import tempfile
-lazy import tomllib
 lazy from contextlib import closing
 lazy from datetime import UTC, date, datetime
 lazy from pathlib import Path
 lazy from types import UnionType
 lazy from typing import Any, get_args, get_origin, is_typeddict
 
-ROOT = Path(__file__).resolve().parents[1]
-FIXTURES = ROOT / "tests" / "fixtures" / "databases"
+lazy from sqlalchemy.exc import IntegrityError
+lazy from sqlmodel import Session, create_engine
+
+lazy from overture.db import metadata
+lazy from overture.db.columns import table_of
+lazy from overture.db.session import run_migrations
+lazy from overture.db.tables import table_models
+lazy from overture.version import APP_VERSION
+
+FIXTURES = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "databases"
 
 
 def _plain(annotation: Any) -> Any:
@@ -49,9 +48,6 @@ def _value(column: Any, annotation: Any, ordinal: int) -> object:
     if python_type is object:
         plain = _plain(annotation)
         python_type = get_origin(plain) or plain
-    # Releases before typed JSON columns kept JSON as text under a ``_json`` name.
-    if python_type is str and column.name.endswith("_json"):
-        return "{}"
     # A NewType, such as a URL type, is stored as the type it wraps.
     while (wrapped := getattr(python_type, "__supertype__", None)) is not None:
         python_type = wrapped
@@ -70,58 +66,26 @@ def _value(column: Any, annotation: Any, ordinal: int) -> object:
     return values[python_type]
 
 
-def _table_models(base: Any) -> dict[str, Any]:
-    """Each table model a release registered, by its table's name.
-
-    Importing ``overture.db`` registers them in every release, and only later
-    ones list them, so they are found the same way in each.
-    """
-    found: dict[str, Any] = {}
-    pending: list[type] = list(base.__subclasses__())
-    while pending:
-        model = pending.pop()
-        pending.extend(model.__subclasses__())
-        table: Any = vars(model).get("__table__")
-        if table is not None:
-            found[str(table.name)] = model
-    return found
-
-
 class _Table:
-    """One table of a release, and the rows its model writes to it."""
+    """One table, and the rows its model writes to it."""
 
-    def __init__(self, table: Any, model: Any, mapper: Any) -> None:
-        self.table = table
-        self.model = model
-        # A column may map to an attribute of another name (``payload`` for
-        # ``payload_json``), which the model is built with.
-        self.attribute = {
-            column.name: mapper.get_property_by_column(column).key
-            for column in table.columns
-        }
-        self.fields = {
-            name: field
-            for name, field in model.model_fields.items()
-            if name in self.attribute.values()
-        }
+    def __init__(self, model: Any) -> None:
+        self.table = table_of(model)
+        self.fields = model.model_fields
 
     def _needs_value(self, column: Any) -> bool:
-        name = self.attribute[column.name]
         return bool(
             not column.nullable
             and column.default is None
             and column.server_default is None
             and column is not self.table.autoincrement_column
-            and name in self.fields
-            and self.fields[name].is_required()
+            and self.fields[column.name].is_required()
         )
 
     def required(self, ordinal: int) -> dict[str, object]:
         """The fields a row must be given, told apart from others by *ordinal*."""
         return {
-            self.attribute[column.name]: _value(
-                column, self.fields[self.attribute[column.name]].annotation, ordinal
-            )
+            column.name: _value(column, self.fields[column.name].annotation, ordinal)
             for column in self.table.columns
             if not column.foreign_keys and self._needs_value(column)
         }
@@ -136,35 +100,24 @@ class _Table:
             if foreign := next(iter(column.foreign_keys), None):
                 parent = inserted.get(foreign.column.table.name, {})
                 target = optional if column.nullable else required
-                target[self.attribute[column.name]] = parent.get(foreign.column.name)
+                target[column.name] = parent.get(foreign.column.name)
         return required, optional
 
     def optional(self) -> dict[str, object]:
         """A value for each field a row may leave empty, other than a reference."""
         return {
-            self.attribute[column.name]: _value(
-                column, self.fields[self.attribute[column.name]].annotation, 2
-            )
+            column.name: _value(column, self.fields[column.name].annotation, 2)
             for column in self.table.columns
-            if column.nullable
-            and not column.foreign_keys
-            and self.attribute[column.name] in self.fields
-        }
-
-    def stored(self, row: Any) -> dict[str, object]:
-        """What *row* holds, by column."""
-        return {
-            column.name: getattr(row, self.attribute[column.name])
-            for column in self.table.columns
+            if column.nullable and not column.foreign_keys
         }
 
 
-#: The databases written of each release, by what their rows' optional fields hold.
+#: The databases written, by what their rows' optional fields hold.
 VARIANTS = ("empty", "full")
 
 
 def write(stem: Path) -> None:
-    """Write each of a release's databases, as ``<stem>.<variant>.sql``."""
+    """Write each database, as ``<stem>.<variant>.sql``."""
     for variant in VARIANTS:
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "release.db"
@@ -176,27 +129,12 @@ def write(stem: Path) -> None:
 
 
 def _fill(path: Path, *, filled: bool) -> None:
-    """Write one row to every table at *path* through the installed release's models.
+    """Write one row to every table at *path* through the models.
 
     With *filled*, each field a row may leave empty holds a value where the
-    release's constraints admit one.
+    constraints admit one.
     """
-    # The release's own packages, importable only in its environment.
-    from sqlalchemy.exc import IntegrityError  # ruff: ignore[import-outside-top-level]
-    from sqlmodel import Session, SQLModel, create_engine, inspect  # ruff: ignore[import-outside-top-level]
-
-    from overture.db import metadata  # ruff: ignore[import-outside-top-level]
-    from overture.db.session import run_migrations  # ruff: ignore[import-outside-top-level]
-
-    refusals: tuple[type[Exception], ...] = (IntegrityError,)
-    try:
-        from overture.db.ledger import LedgerRefusalError  # ruff: ignore[import-outside-top-level] -- the release's own, as above
-    except ImportError:
-        pass  # A release before the asset ledger refuses through constraints alone.
-    else:
-        refusals = (IntegrityError, LedgerRefusalError)
-
-    models = _table_models(SQLModel)
+    models = {table_of(model).name: model for model in table_models()}
     engine = create_engine(f"sqlite:///{path}")
     with engine.begin() as connection:
         run_migrations(connection)
@@ -204,12 +142,7 @@ def _fill(path: Path, *, filled: bool) -> None:
     with Session(engine) as session:
 
         def admitted(model: Any, fields: dict[str, object], *, keep: bool) -> Any:
-            """Insert a row of *fields*, kept or rolled back; ``None`` if refused.
-
-            A release refuses a row through its constraints, and from the asset
-            ledger on also by refusing the flush of an asset whose stored status
-            its other rows contradict.
-            """
+            """Insert a row of *fields*, kept or rolled back; ``None`` if refused."""
             try:
                 with session.begin_nested() as savepoint:
                     row = model(**fields)
@@ -217,14 +150,13 @@ def _fill(path: Path, *, filled: bool) -> None:
                     session.flush()
                     if not keep:
                         savepoint.rollback()
-            except refusals:
+            except IntegrityError:
                 return None
             return row
 
         for table in metadata.sorted_tables:
-            if (model := models.get(table.name)) is None:
-                continue
-            rows = _Table(table, model, inspect(model))
+            model = models[table.name]
+            rows = _Table(model)
             references, may_reference = rows.references(inserted)
             # A row may need none of its optional references, or exactly one,
             # such as artwork owned by a title, a season or a collection.
@@ -246,7 +178,7 @@ def _fill(path: Path, *, filled: bool) -> None:
             )
             if base is None:
                 raise RuntimeError(f"No row of {table.name} is admitted")
-            # A release's own rules refuse some values, such as a date in
+            # The models' own rules refuse some values, such as a date in
             # another format, or a link beside an upload; a full row takes
             # each value in turn that its row still admits.
             fields = dict(base)
@@ -256,89 +188,13 @@ def _fill(path: Path, *, filled: bool) -> None:
             row = admitted(model, fields, keep=True)
             if row is None:
                 raise RuntimeError(f"The {table.name} row is not admitted")
-            inserted[table.name] = rows.stored(row)
+            inserted[table.name] = {
+                column.name: getattr(row, column.name) for column in table.columns
+            }
         session.commit()
     engine.dispose()
 
 
-def fixture(version: str) -> Path:
-    """The stem the databases of release *version* are kept under."""
-    FIXTURES.mkdir(parents=True, exist_ok=True)
-    return FIXTURES / f"v{version}"
-
-
-def _tool(name: str) -> str:
-    """The full path of a command this script runs."""
-    if (path := shutil.which(name)) is None:
-        raise SystemExit(f"{name} is not installed")
-    return path
-
-
-def _release_uv(uv: str, worktree: Path) -> list[str]:
-    """The uv a release pins, which its lockfile is checked with."""
-    with (worktree / "pyproject.toml").open("rb") as project:
-        pinned = tomllib.load(project).get("tool", {}).get("uv", {})
-    version = pinned.get("required-version")
-    return [uv, "tool", "run", "--from", f"uv=={version}", "uv"] if version else [uv]
-
-
-def build(tag: str) -> Path:
-    """Write the databases *tag* writes to its fixtures, with that release's code."""
-    git, uv = _tool("git"), _tool("uv")
-    destination = fixture(tag.removeprefix("v"))
-    worktree = Path(tempfile.mkdtemp()) / tag
-    subprocess.run(
-        [git, "worktree", "add", "--detach", str(worktree), tag],
-        cwd=ROOT,
-        check=True,
-    )
-    try:
-        subprocess.run(
-            [
-                *_release_uv(uv, worktree),
-                "run",
-                "--locked",
-                "--directory",
-                str(worktree),
-                "python",
-                str(Path(__file__).resolve()),
-                "--write",
-                str(destination),
-            ],
-            check=True,
-        )
-    finally:
-        subprocess.run(
-            [git, "worktree", "remove", "--force", str(worktree)],
-            cwd=ROOT,
-            check=True,
-        )
-        shutil.rmtree(worktree.parent, ignore_errors=True)
-    return destination
-
-
-def main(argv: list[str] | None = None) -> int:
-    """Build or check the database a release writes, returning the exit status."""
-    parser = argparse.ArgumentParser(
-        description="Build the database a release writes, to test upgrading it."
-    )
-    action = parser.add_mutually_exclusive_group(required=True)
-    action.add_argument("--tag", help="an earlier release to build the database of")
-    action.add_argument(
-        "--version", help="the release the checked-out code is, to build its database"
-    )
-    action.add_argument("--write", type=Path, help=argparse.SUPPRESS)
-    arguments = parser.parse_args(argv)
-    if arguments.write is not None:
-        write(arguments.write)
-    elif arguments.version is not None:
-        destination = fixture(arguments.version)
-        write(destination)
-        print(destination)
-    else:
-        print(build(arguments.tag))
-    return 0
-
-
 if __name__ == "__main__":
-    sys.exit(main())
+    FIXTURES.mkdir(parents=True, exist_ok=True)
+    write(FIXTURES / f"v{APP_VERSION}")

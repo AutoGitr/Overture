@@ -1,3 +1,4 @@
+import { navigate, route } from "../../../lib/router/routes";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { MediaItemRead } from "../../../generated/rest/types.gen";
 import { ItemRecordActions } from "../../../lib/features/itemRecordActions.svelte";
@@ -20,6 +21,7 @@ const options = {
   delete_file: { count: 1, unavailable: null },
   delete_from_server: { count: 1, unavailable: null },
 };
+const removed = { ids: [7], errors: {} };
 const refused = () => Response.json({ detail: "Refused" }, { status: 400 });
 
 function actionsFor(item: MediaItemRead | null = show) {
@@ -35,7 +37,6 @@ it("does nothing while no item is shown", async () => {
   const { calls } = mockFetchRoutes({});
   const actions = actionsFor(null);
   await actions.clearArt("poster");
-  await actions.clearAllArt();
   await actions.clearTheme();
   await actions.toggleMonitored();
   await actions.delete();
@@ -46,59 +47,46 @@ it("does nothing while no item is shown", async () => {
 
 describe("removing art", () => {
   it.each([
-    { tab: "seasons", seasonId: null, what: "every season poster" },
-    { tab: "seasons", seasonId: 3, what: "the season poster" },
-    { tab: "background", seasonId: null, what: "the background" },
-  ] as const)("names $what and removes it alone", async ({ tab, seasonId, what }) => {
-    const artType = tab === "seasons" ? "season_poster" : tab;
+    { tab: "season_poster", seasonId: null, what: "every season poster", files: "files" },
+    { tab: "season_poster", seasonId: 3, what: "the season poster", files: "file" },
+    { tab: "background", seasonId: null, what: "the background", files: "file" },
+    { tab: "art", seasonId: null, what: "all of its art", files: "files" },
+  ] as const)("names $what and removes it alone", async ({ tab, seasonId, what, files }) => {
     const { calls } = mockFetchRoutes({
-      "/api/art/removal-options": options,
-      [`/api/library/items/7/art/${artType}`]: {},
+      "/api/assets/removal-options": options,
+      "/api/assets/removal": removed,
     });
     const clearing = actionsFor().clearArt(tab, seasonId);
     const asked = await settleConfirmation(["forget", "delete_file"]);
     await clearing;
     expect(asked.title).toBe(`Remove ${what}?`);
-    expect(calls[1]?.url.includes("season_id=3")).toBe(seasonId === 3);
-    expect(toastMessages()).toEqual([
-      `Removed ${what}: forgot the selection and deleted the local file.`,
-    ]);
-  });
-
-  it("removes all of it at once", async () => {
-    mockFetchRoutes({
-      "/api/art/removal-options": options,
-      "/api/library/items/7/art": {},
+    expect(JSON.parse(String(calls[1]?.init.body))).toMatchObject({
+      target: { asset: tab, item_ids: [7], season_id: seasonId },
     });
-    const clearing = actionsFor().clearAllArt();
-    await settleConfirmation(["delete_file"]);
-    await clearing;
-    expect(toastMessages()).toEqual(["Removed all of its art: deleted the local files."]);
+    expect(toastMessages()).toEqual([
+      `Removed ${what}: forgot the selection and deleted the local ${files}.`,
+    ]);
   });
 
   it("removes nothing when cancelled, and one thing at a time", async () => {
     const removal = heldRoute();
     const { calls } = mockFetchRoutes({
-      "/api/art/removal-options": options,
-      "/api/library/items/7/art": removal.route,
+      "/api/assets/removal-options": options,
+      "/api/assets/removal": removal.route,
     });
     const actions = actionsFor();
     let clearing = actions.clearArt("poster");
     await settleConfirmation(null);
     await clearing;
-    clearing = actions.clearAllArt();
-    await settleConfirmation(null);
-    await clearing;
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(1);
 
-    clearing = actions.clearAllArt();
+    clearing = actions.clearArt("art");
     await settleConfirmation(["forget"]);
     await expect.poll(() => actions.clearingArt).toBe(true);
     await actions.clearArt("poster");
-    await actions.clearAllArt();
     removal.answer({ detail: "Refused" }, { status: 400 });
     await clearing;
-    expect(calls).toHaveLength(4);
+    expect(calls).toHaveLength(3);
     expect(toastMessages()).toEqual(["Refused"]);
   });
 });
@@ -106,8 +94,8 @@ describe("removing art", () => {
 describe("removing the theme", () => {
   it("removes it once confirmed, and nothing when cancelled", async () => {
     const { calls } = mockFetchRoutes({
-      "/api/art/removal-options": options,
-      "/api/library/items/7/theme": {},
+      "/api/assets/removal-options": options,
+      "/api/assets/removal": removed,
     });
     const actions = actionsFor();
     let clearing = actions.clearTheme();
@@ -123,7 +111,7 @@ describe("removing the theme", () => {
 
   it("waits for the theme's download to end", async () => {
     const { calls } = mockFetchRoutes({});
-    downloadState.trackQueuedItemJob({ jobId: "theme-7", mediaItemId: 70, jobType: "theme" });
+    downloadState.trackQueued("theme-7", { asset: "theme", media_item_id: 70 });
     const actions = actionsFor({ ...show, id: 70 });
     expect(actions.themeBusy).toBe(true);
     await actions.clearTheme();
@@ -141,8 +129,17 @@ describe("removing the item", () => {
     expect(calls).toEqual([]);
   });
 
+  it("returns to the library it was in", async () => {
+    await navigate("/movies", { replace: true });
+    mockFetchRoutes({ "/api/library/items/removal": { item_ids: [7] } });
+    const deleting = actionsFor().delete();
+    await settleConfirmation(["confirm"]);
+    await deleting;
+    await expect.poll(() => route.pathname).toBe("/shows");
+  });
+
   it("reports a refusal", async () => {
-    mockFetchRoutes({ "/api/library/items/7": refused });
+    mockFetchRoutes({ "/api/library/items/removal": refused });
     const actions = actionsFor();
     const deleting = actions.delete();
     await settleConfirmation(["confirm"]);
@@ -154,13 +151,19 @@ describe("removing the item", () => {
 
 it("stops and starts monitoring with the server's answer", async () => {
   const { calls } = mockFetchRoutes({
-    "/api/library/items/7/monitored": ({ init }: FetchCall) =>
-      Response.json(JSON.parse(String(init.body))),
+    "/api/library/items": ({ init }: FetchCall) => Response.json(JSON.parse(String(init.body))),
   });
   await actionsFor().toggleMonitored();
   await actionsFor({ ...show, monitored: false }).toggleMonitored();
   expect(calls.map((call) => call.init.body)).toEqual([
-    JSON.stringify({ monitored: !show.monitored }),
-    JSON.stringify({ monitored: true }),
+    JSON.stringify({ item_ids: [7], monitored: !show.monitored }),
+    JSON.stringify({ item_ids: [7], monitored: true }),
   ]);
+  expect(toastMessages()).toEqual([]);
+});
+
+it("says so when the title to monitor is gone", async () => {
+  mockFetchRoutes({ "/api/library/items": { item_ids: [], monitored: false } });
+  await actionsFor().toggleMonitored();
+  expect(toastMessages()).toEqual(["Severance is no longer in Overture."]);
 });

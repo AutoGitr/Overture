@@ -9,7 +9,6 @@ lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.catalog_contract.contract import validate_entries
 lazy from overture.db.ledger import select_art, select_theme
-lazy from overture.db.models.catalog import CatalogCollection
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
 lazy from overture.db.session import Database
@@ -22,15 +21,15 @@ lazy from overture.domain import (
 )
 lazy from overture.services.catalog.export import (
     REPORT_NAME,
-    collection_entry,
+    collection_contribution,
     export_archive,
     export_selections,
 )
-lazy from overture.utils.art_urls import PublicArtUrl, art_refusals
+lazy from overture.utils.art_urls import PublicArtUrl
 lazy from overture.utils.errors import InvalidRequestError
-lazy from overture.utils.time import utc_now
 lazy from tests.helpers.collection_helpers import stored_collection
-lazy from tests.helpers.factories import seed_theme
+lazy from tests.helpers.factories import catalog_entry, seed_theme
+lazy from tests.helpers.scenarios import left_in
 
 
 async def test_export_reads_saved_season_art_and_omits_private_fields(
@@ -157,10 +156,7 @@ async def test_export_filters_unallowed_art_hosts_and_skips_unsupported(
     with ZipFile(await export_selections(database, tmp_path)) as archive:
         assert set(archive.namelist()) == {"data/movies/tmdb-10.json", REPORT_NAME}
         report = archive.read(REPORT_NAME).decode()
-        assert (
-            "Mixed Art: Poster: OvertureDB won't accept art from m.media-amazon.com"
-            in (report)
-        )
+        assert "Mixed Art: Poster: Artwork must come from" in report
         assert "Amazon Only: Poster:" in report
         entry = json.loads(archive.read("data/movies/tmdb-10.json"))
         validate_entries([entry])
@@ -188,7 +184,7 @@ async def test_export_archive_cleans_up_on_failure(
     await db_session.commit()
     with pytest.raises(InvalidRequestError):
         await export_archive(database, config_dir)
-    assert list(config_dir.iterdir()) == []
+    assert not left_in(config_dir)
 
 
 async def test_export_carries_collection_art_without_a_themerrdb_theme(
@@ -202,12 +198,13 @@ async def test_export_carries_collection_art_without_a_themerrdb_theme(
             media_type=MediaType.MOVIE,
             title="Saga",
             tmdb_collection_id=10,
-            last_synced_at=utc_now(),
         ),
         "themerrdb01",
     )
     db_session.add(
-        CatalogCollection(tmdb_id=10, title="Saga", youtube_id_themerrdb="themerrdb01")
+        catalog_entry(
+            "collection", tmdb_id=10, title="Saga", youtube_id_themerrdb="themerrdb01"
+        )
     )
     select_art(
         collection,
@@ -240,7 +237,6 @@ async def test_export_leaves_out_a_theme_found_in_themerrdb_after_the_catalog_mo
         media_type=MediaType.MOVIE,
         title="Saga",
         tmdb_collection_id=10,
-        last_synced_at=utc_now(),
     )
     select_theme(
         collection,
@@ -258,7 +254,9 @@ async def test_export_leaves_out_a_theme_found_in_themerrdb_after_the_catalog_mo
     )
     # ThemerrDB has moved on to another video since.
     db_session.add(
-        CatalogCollection(tmdb_id=10, title="Saga", youtube_id_themerrdb="newer000001")
+        catalog_entry(
+            "collection", tmdb_id=10, title="Saga", youtube_id_themerrdb="newer000001"
+        )
     )
     db_session.add(collection)
     await db_session.commit()
@@ -269,15 +267,37 @@ async def test_export_leaves_out_a_theme_found_in_themerrdb_after_the_catalog_mo
     assert entry["youtube_id_overturedb"] is None
 
 
-def test_export_names_art_from_a_host_overturedb_refuses() -> None:
-    warning = (
-        "Poster: OvertureDB won't accept art from m.media-amazon.com; it accepts "
-        "TMDB, TPDb, fanart.tv, TVDB, Plex and Mediux"
+async def test_the_report_names_every_link_the_entry_leaves_out(
+    db_session: AsyncSession, tmp_path: Path, database: Database
+) -> None:
+    show = MediaItem(media_type=MediaType.SHOW, title="Show", tmdb_id=99)
+    db_session.add(show)
+    await db_session.flush()
+    assert show.id is not None
+    # A host the catalog links to, but no image there.
+    select_art(
+        show,
+        ServerAsset.BACKGROUND,
+        PublicArtUrl("https://image.tmdb.org/t/p/original/logo.svg"),
     )
-    assert art_refusals(
-        "https://m.media-amazon.com/images/M/a.jpg",
-        "https://image.tmdb.org/t/p/original/b.jpg",
-    ) == [warning]
+    for number, url in (
+        (1, "https://image.tmdb.org/t/p/original/one.jpg"),
+        (2, "https://m.media-amazon.com/images/M/two.jpg"),
+    ):
+        season = Season(media_item_id=show.id, season_num=number)
+        select_art(season, ServerAsset.SEASON_POSTER, PublicArtUrl(url))
+        db_session.add(season)
+    await db_session.commit()
+
+    with ZipFile(await export_selections(database, tmp_path)) as archive:
+        entry = json.loads(archive.read("data/shows/tmdb-99.json"))
+        _, *lines = archive.read(REPORT_NAME).decode().splitlines()
+
+    assert [season["season_num"] for season in entry["seasons"]] == [1]
+    assert [line.split(" artwork links")[0].split(", fanart")[0] for line in lines] == [
+        "- Show: Background: TMDB",
+        "- Show: Season 2 poster: Artwork must come from TMDB, TPDb",
+    ]
 
 
 @pytest.mark.parametrize(("seconds", "kept"), [(19, False), (20, True), (601, False)])
@@ -318,7 +338,7 @@ async def test_export_leaves_out_a_theme_overturedb_refuses_for_its_length(
 
 def test_a_collection_whose_only_choice_is_not_overturedbs_has_no_entry() -> None:
     row = stored_collection(title="Saga", tmdb_collection_id=10)
-    assert collection_entry(row, None) is None
+    assert collection_contribution(row, None) == (None, [])
     select_theme(
         row,
         "abcdefghijk",
@@ -327,7 +347,7 @@ def test_a_collection_whose_only_choice_is_not_overturedbs_has_no_entry() -> Non
         duration=None,
         found_by=ThemeRunSource.THEMERRDB,
     )
-    assert collection_entry(row, None) is None
+    assert collection_contribution(row, None) == (None, [])
 
 
 async def test_export_writes_titles_with_the_same_entry_once(

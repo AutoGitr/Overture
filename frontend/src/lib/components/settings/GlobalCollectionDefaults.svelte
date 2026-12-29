@@ -5,19 +5,16 @@
     getCollectionArrOptionsOptions,
     getCollectionCapabilitiesOptions,
   } from "../../../generated/rest/@tanstack/svelte-query.gen";
-  import type { MediaType } from "../../../generated/rest/types.gen";
+  import type { CollectionDefaults, MediaType } from "../../../generated/rest/types.gen";
   import { settingsState, type SettingsDraft } from "../../stores/settingsState.svelte";
   import CollectionPolicyFields from "../collections/CollectionPolicyFields.svelte";
   import CollectionScheduleFields from "../collections/CollectionScheduleFields.svelte";
-  import type {
-    PolicyData,
-    ScheduleData,
-  } from "../../features/collections/collectionFormShared.svelte";
-  import { POLICY_SETTINGS, TEXT_LIMITS } from "../../../generated/settings";
+  import { MEDIA_TYPES, POLICY_SETTINGS, TEXT_LIMITS } from "../../../generated/settings";
   import DataStatus from "../ui/DataStatus.svelte";
   import FieldRow from "../ui/FieldRow.svelte";
   import Select from "../ui/Select.svelte";
-  import { ARR_NAMES } from "../../features/collections/collectionFormShared.svelte";
+  import { ARR_NAMES, arrNames } from "../../features/collections/collectionFormShared.svelte";
+  import CheckRow from "../ui/CheckRow.svelte";
 
   let { draft: edited }: { draft: InPlace<SettingsDraft> } = $props();
   let draft = $derived(edited.current);
@@ -26,7 +23,7 @@
   const TEXT = new Set(["sort_title_format", "summary_format"]);
 
   // Global defaults always hold a value: cleared text is empty, other blanks are ignored.
-  const policy: PolicyData & ScheduleData = {};
+  const policy: Partial<CollectionDefaults> = {};
   for (const [name, global] of Object.entries(POLICY_SETTINGS)) {
     Object.defineProperty(policy, name, {
       enumerable: true,
@@ -53,24 +50,13 @@
     enabled: settingsState.current.sonarr_configured,
   }));
   let plex = $derived(settingsState.hasServerType("plex"));
-
-  let arrName = $derived(
-    settingsState.current.radarr_configured && settingsState.current.sonarr_configured
-      ? `${ARR_NAMES.movie} and ${ARR_NAMES.show}`
-      : settingsState.current.radarr_configured
-        ? ARR_NAMES.movie
-        : ARR_NAMES.show,
-  );
-  let anyArr = $derived(
-    settingsState.current.radarr_configured || settingsState.current.sonarr_configured,
-  );
 </script>
 
 <h4 class="caps-label">Management</h4>
-<label class="form-row justify-between">
-  <span>Import new server collections as unmanaged</span>
-  <input type="checkbox" bind:checked={draft.collection_import_unmanaged} />
-</label>
+<CheckRow
+  label="Import new server collections as unmanaged"
+  bind:checked={draft.collection_import_unmanaged}
+/>
 <p class="hint">
   Off leaves new server collections out of Overture; ones already imported are kept. Either way,
   Overture changes a collection only once it is adopted.
@@ -101,7 +87,7 @@
     level="global"
     {plex}
     orders={capabilities.data?.orders ?? []}
-    arr={anyArr ? arrName : null}
+    arr={arrNames(MEDIA_TYPES)}
   >
     {#snippet requests()}
       <p class="hint">
@@ -110,12 +96,13 @@
       </p>
       {#each ARR as [mediaType, name, key] (key)}
         {const options = $derived(mediaType === "movie" ? radarr : sonarr)}
-        {const profiles = $derived(
-          (options.data?.quality_profiles ?? []).map((profile) => ({
+        {const profiles = $derived([
+          { value: null, label: "None" },
+          ...(options.data?.quality_profiles ?? []).map((profile) => ({
             value: profile.id,
             label: profile.label,
           })),
-        )}
+        ])}
         {#if settingsState.current[`${key}_configured`]}
           <DataStatus label="{name} options" query={options} />
           <div class="options-col">
@@ -123,14 +110,10 @@
               <Select
                 id="{id}-{key}-profile"
                 options={profiles}
-                placeholder="Choose a profile"
                 bind:value={draft[`${key}_quality_profile_id`]}
               />
             </FieldRow>
-            <label class="form-row justify-between">
-              <span>Search when added</span>
-              <input type="checkbox" bind:checked={draft[`${key}_search`]} />
-            </label>
+            <CheckRow label="Search when added" bind:checked={draft[`${key}_search`]} />
           </div>
         {/if}
       {/each}

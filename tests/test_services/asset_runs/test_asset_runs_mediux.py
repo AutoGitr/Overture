@@ -25,27 +25,26 @@ lazy from overture.domain import (
 lazy from overture.schemas.asset_runs import ArtRunRequest
 lazy from overture.services.art.candidates import CandidatePolicy
 lazy from overture.services.art.collection_art import CollectionArtService
+lazy from overture.services.art.match import ArtReference
 lazy from overture.services.art.matcher import ArtMatcher, ImageComparison
-lazy from overture.services.asset_runs import run as asset_run
-lazy from overture.services.asset_runs.plan import AssetPlan, Target
+lazy from overture.services.asset_runs.plan import AssetPlan
 lazy from overture.services.asset_runs.sources import Answer, ArtSources, BatchFacts
 lazy from overture.services.catalog.index import CatalogIndex
-lazy from overture.services.downloads.queue import JobTarget
+lazy from overture.services.downloads.targets import Target
 lazy from overture.services.storage.assets import AssetStorage
 lazy from tests.helpers.asset_run_helpers import (
     Context,
-    art_matcher,
-    as_job_context,
-    make_run_downloads,
+    make_asset_runs,
     progress_logs,
+    record_downloads,
 )
 lazy from tests.helpers.collection_helpers import stored_collection
 lazy from tests.helpers.factories import (
-    MediaItemFactory,
-    SeasonFactory,
     build,
+    make_season,
     seed_asset,
 )
+lazy from tests.helpers.media_servers import make_item
 lazy from tests.helpers.mediux import (
     FakeMediux,
     asset,
@@ -56,7 +55,6 @@ lazy from tests.helpers.mediux import (
     set_title,
 )
 lazy from tests.helpers.runtime_helpers import (
-    make_local_assets,
     quiet_candidates,
     unused,
 )
@@ -91,9 +89,7 @@ class Comparing(ArtMatcher):
         self.compared = compared
 
     @override
-    async def compare(
-        self, url: str, *, fingerprint: str | None, content_hash: str | None
-    ) -> ImageComparison:
+    async def compare(self, url: str, reference: ArtReference) -> ImageComparison:
         return self.compared
 
 
@@ -102,7 +98,7 @@ class NothingInPlace(CollectionArtService):
         """Hold no image for any collection."""
 
     @override
-    async def in_place(self, row: object, art_type: ArtType) -> None:
+    async def reference(self, row: object, art_type: ArtType) -> None:
         return None
 
 
@@ -348,53 +344,35 @@ async def test_a_season_takes_its_poster_from_a_set_its_show_uses(
 
 async def test_a_run_gives_a_new_season_the_set_of_the_season_before_it(
     db_session: AsyncSession,
-    media_item_factory: MediaItemFactory,
-    season_factory: SeasonFactory,
     monkeypatch: pytest.MonkeyPatch,
     app_config: Settings,
     database: Database,
 ) -> None:
-    db_session.add(
-        media_item_factory(media_type=MediaType.SHOW, title="Dark", tmdb_id=70523)
-    )
+    db_session.add(make_item(media_type=MediaType.SHOW, title="Dark", tmdb_id=70523))
     for number, saved in ((1, image_url(21)), (2, None)):
         art = {"season_poster": {"url": saved}} if saved else None
-        db_session.add(
-            season_factory(art, id=number, season_num=number, episode_count=8)
-        )
+        db_session.add(make_season(art, id=number, season_num=number, episode_count=8))
     await db_session.commit()
-    queued: dict[int | None, str | None] = {}
-
-    async def queue(target: JobTarget, **_kwargs: Any) -> bool:
-        queued[target.season_id] = target.target_url
-        return True
-
-    monkeypatch.setattr(asset_run, "queue_download", queue)
+    queued = record_downloads(monkeypatch)
     context = Context(database)
-    await asset_run.run_art(
-        as_job_context(context),
+    await context.run(
+        make_asset_runs(
+            mediux=_show_mediux().client, app_config=app_config, database=database
+        ).run,
         ArtRunRequest(source_order=BELOW, art_types=[ArtType.SEASON_POSTER]),
-        **make_run_downloads(app_config=app_config, database=database),
-        art_matcher=art_matcher(app_config=app_config, database=database),
-        art=unused(CollectionArtService),
-        candidates=quiet_candidates(
-            app_config=app_config, database=database, mediux=_show_mediux().client
-        ),
-        local_assets=make_local_assets(app_config=app_config, database=database),
-        app_config=app_config,
-        database=database,
     )
-    assert queued[2] == image_url(22), progress_logs(context)
+    assert [target.source for target in queued if target.season_id == 2] == [
+        image_url(22)
+    ], progress_logs(context)
 
 
 async def test_a_large_run_first_reads_which_titles_have_art(
     db_session: AsyncSession,
-    media_item_factory: MediaItemFactory,
     app_config: Settings,
     database: Database,
 ) -> None:
     plan = AssetPlan()
-    plan.visit(media_item_factory(id=1), [(ServerAsset.POSTER, None)])
+    plan.visit(make_item(id=1), [(ServerAsset.POSTER, None)])
     plan.visit(
         stored_collection(id=1, server_item_id="c", media_type=MediaType.MOVIE),
         [(ServerAsset.POSTER, None)],

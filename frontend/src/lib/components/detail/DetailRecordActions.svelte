@@ -1,10 +1,9 @@
 <script lang="ts">
-  import Database from "@lucide/svelte/icons/database";
   import Eye from "@lucide/svelte/icons/eye";
   import EyeOff from "@lucide/svelte/icons/eye-off";
   import Trash from "@lucide/svelte/icons/trash";
   import type { Snippet } from "svelte";
-  import { uiState } from "../../stores/uiState.svelte";
+  import DatabaseRecordButton from "./DatabaseRecordButton.svelte";
 
   let {
     monitored,
@@ -29,14 +28,7 @@
   } = $props();
 </script>
 
-<button
-  type="button"
-  class="tab-item"
-  onclick={() => uiState.openPopupByName("database")}
-  title="Open database record"
->
-  <Database size={16} />
-</button>
+<DatabaseRecordButton />
 <button
   type="button"
   class={["tab-item", { danger: !monitored }]}

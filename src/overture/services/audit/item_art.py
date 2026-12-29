@@ -5,125 +5,57 @@ lazy from pathlib import Path
 lazy from overture.db.ledger import FileFacts, local_file, read_asset
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import ArtType
-lazy from overture.repositories.seasons import SeasonRepository
 lazy from overture.schemas.audit import AuditResult, AuditStatus
-lazy from overture.services.art.targets import target_label
 lazy from overture.services.audit.context import (
     NO_SERVER_COPY,
     AuditContext,
+    compare_image,
     finding,
-    for_server,
-    image_finding,
-    on_server,
+    on_servers,
 )
-lazy from overture.services.audit.work import AuditTarget
 lazy from overture.services.servers.identity import ServerCopy
 lazy from overture.services.storage.assets import require_folder_path
 lazy from overture.utils.errors import ConflictError
-lazy from overture.utils.failures import EXPECTED_ERRORS, failure_reason
 lazy from overture.utils.threads import owned_thread
 
 
 async def audit_item_art(
-    target: AuditTarget, art_type: ArtType, *, context: AuditContext
+    result: AuditResult,
+    item: MediaItem,
+    season: Season | None,
+    art_type: ArtType,
+    context: AuditContext,
 ) -> list[AuditResult]:
     """Audit one local artwork file against each media server holding it."""
-    result = AuditResult(
-        kind="art",
-        item_id=target.item_id,
-        season_id=target.season_id,
-        art_type=art_type.server_asset,
-        status=AuditStatus.ERROR,
-        title="",
-        server_image_present=False,
-    )
-
-    async with context.database.read_session() as session:
-        item = await session.get(MediaItem, target.item_id)
-        if not item:
-            return [result.model_copy(update={"reason": "Item not found"})]
-        owner = await SeasonRepository(session).art_owner(
-            item, art_type, target.season_id
-        )
-    season = owner if isinstance(owner, Season) else None
-    result.title = target_label(item, season=season)
-    result.media_type = item.media_type
-    result.season_num = season.season_num if season else None
-    local_path = await owned_thread(
-        context.asset_storage.find_local_art_path,
+    path = await owned_thread(
+        context.local_assets.asset_storage.find_local_art_path,
         art_type,
         item=item,
         season=season,
     )
-    if local_path is None:
+    if path is None:
         return [finding(result, AuditStatus.LOCAL_MISSING, "Local art file is missing")]
-    result.local_path = str(local_path)
-    known = local_file(read_asset(season or item, art_type.server_asset))
-
-    owners = await context.owners(target.item_id, season.id if season else None)
+    result.local_path = str(path)
+    owners = await context.owners(stored_id(item), season.id if season else None)
     if not owners:
         return [finding(result, AuditStatus.UNRESOLVED_SERVER_ID, NO_SERVER_COPY)]
-    try:
-        local_phash = await local_fingerprint(
-            local_path,
-            Path(require_folder_path(item)),
-            known,
-            context,
-        )
-    except EXPECTED_ERRORS as exc:
-        return [result.model_copy(update={"reason": failure_reason(exc)})]
-    results: list[AuditResult] = []
-    for server_copy in owners:
-        shown = for_server(result, server_copy.provider)
-        results += await on_server(
-            shown,
-            _compare_server_art(
-                shown, server_copy, art_type, local_phash, context=context
-            ),
-        )
-    return results
-
-
-async def _compare_server_art(
-    result: AuditResult,
-    server_copy: ServerCopy,
-    art_type: ArtType,
-    local_phash: str,
-    *,
-    context: AuditContext,
-) -> list[AuditResult]:
-    """Compare the image one server shows for a slot with the local file."""
-    result.server_item_id = server_copy.server_item_id
-    provider = server_copy.provider
-    server_url = await provider.get_active_art_url(server_copy.server_item_id, art_type)
-    if not server_url:
-        return [
-            finding(
-                result,
-                AuditStatus.SERVER_MISSING,
-                f"{provider.server.title} has no {art_type.label} for it",
-            )
-        ]
-    result.server_image_present = True
-    server_phash = await context.server_copies.item_image(provider, server_url)
-    return [image_finding(result, local_phash, server_phash)]
-
-
-async def local_fingerprint(
-    path: Path, root: Path, known: FileFacts | None, context: AuditContext
-) -> str:
-    """Return the fingerprint of the local file at *path* inside *root*.
-
-    The recorded one is reused if it is current.
-
-    Raises:
-        ConflictError: When the file changed while it was read, or holds no
-            image that can be fingerprinted.
-    """
-    facts = await context.local_assets.inspector.inspect(path, root, known)
+    # The recorded facts are reused while the file is the one they describe.
+    facts = await context.local_assets.inspector.inspect(
+        path,
+        Path(require_folder_path(item)),
+        local_file(read_asset(season or item, art_type.server_asset)),
+    )
     if not isinstance(facts, FileFacts):
         raise ConflictError("Local art file changed while it was read")
-    if facts.fingerprint is None:
-        return await context.image_workers.compute_from_file(str(path))
-    return facts.fingerprint
+    if (expected := facts.fingerprint) is None:
+        raise ConflictError("Local art file is not an image Overture can read")
+
+    async def compare(shown: AuditResult, copy: ServerCopy) -> list[AuditResult]:
+        found, _ = await compare_image(
+            shown, copy, art_type, expected, context.server_copies.item_image
+        )
+        return [found]
+
+    return await on_servers(result, owners, compare)

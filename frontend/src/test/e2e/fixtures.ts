@@ -38,18 +38,23 @@ export type Realtime = {
 
 /**
  * A signed-out backend holding one movie and one show. Every test starts with
- * it; a test overrides a route by registering its own, which takes precedence.
+ * it and `settings`, which `test.use` replaces for a file. A test overrides a
+ * route by registering its own, which takes precedence.
  */
-// eslint-disable-next-line @typescript-eslint/no-invalid-void-type -- Playwright types a fixture that gives no value as void, so `use()` takes no argument
-export const test = base.extend<{ backend: void; realtime: Realtime }>({
+
+export const test = base.extend<{
+  // eslint-disable-next-line @typescript-eslint/no-invalid-void-type -- Playwright types a fixture that gives no value as void, so `use()` takes no argument
+  backend: void;
+  realtime: Realtime;
+  settings: ReturnType<typeof appSettings>;
+}>({
+  settings: [appSettings({ workflow: "art", auto_match_art: false }), { option: true }],
   realtime: [
     async ({ page }, use) => {
       let snapshot: unknown = realtimeSnapshot;
       /** The app's latest connection. */
       let socket: WebSocketRoute | undefined;
-      /** The connection that has its snapshot, and so takes live events. */
-      let synced: WebSocketRoute | undefined;
-      /** Events emitted before then, sent right after the snapshot, as the
+      /** Events emitted before the first, sent right after the snapshot, as the
        * server would order them. */
       const pending: string[] = [];
       const { promise: firstConnection, resolve: connected } =
@@ -57,21 +62,16 @@ export const test = base.extend<{ backend: void; realtime: Realtime }>({
 
       await page.routeWebSocket("**/ws", (route) => {
         socket = route;
-        synced = undefined;
         connected(route);
-        route.onMessage((data) => {
-          if (JSON.parse(String(data)).event !== "client.resync") return;
-          route.send(
-            JSON.stringify({
-              epoch,
-              sequence: 0,
-              event: "realtime.snapshot",
-              data: snapshot,
-            }),
-          );
-          synced = route;
-          for (const message of pending.splice(0)) route.send(message);
-        });
+        route.send(
+          JSON.stringify({
+            epoch,
+            sequence: 0,
+            event: "realtime.snapshot",
+            data: snapshot,
+          }),
+        );
+        for (const message of pending.splice(0)) route.send(message);
       });
 
       await use({
@@ -80,7 +80,7 @@ export const test = base.extend<{ backend: void; realtime: Realtime }>({
         },
         emit: (message) => {
           const payload = JSON.stringify(message);
-          if (synced) synced.send(payload);
+          if (socket) socket.send(payload);
           else pending.push(payload);
         },
         close: async (options) => {
@@ -91,7 +91,7 @@ export const test = base.extend<{ backend: void; realtime: Realtime }>({
     { auto: true },
   ],
   backend: [
-    async ({ page, context }, use) => {
+    async ({ page, context, settings }, use) => {
       const pageErrors: string[] = [];
       page.on("pageerror", (error) => {
         pageErrors.push(error.message);
@@ -107,7 +107,6 @@ export const test = base.extend<{ backend: void; realtime: Realtime }>({
         route.fulfill({
           json: {
             auth_mode: "password",
-            oidc_enabled: false,
             display_name: "Sign in with SSO",
             auto_login: false,
           },
@@ -135,7 +134,6 @@ export const test = base.extend<{ backend: void; realtime: Realtime }>({
                   : { id: 2, title: "Twin Peaks", media_type: "show", year: 1990 },
               ),
             ],
-            total: 1,
           },
         });
       });
@@ -155,9 +153,7 @@ export const test = base.extend<{ backend: void; realtime: Realtime }>({
           ),
         });
       });
-      await page.route("**/api/settings", async (route) =>
-        route.fulfill({ json: appSettings({ workflow: "art", auto_match_art: false }) }),
-      );
+      await page.route("**/api/settings", async (route) => route.fulfill({ json: settings }));
       await page.route("**/api/collections/defaults{,?*}", async (route) =>
         route.fulfill({ json: {} }),
       );
@@ -171,7 +167,6 @@ export const test = base.extend<{ backend: void; realtime: Realtime }>({
       await page.route("**/api/library/libraries{,?*}", async (route) =>
         route.fulfill({ json: [] }),
       );
-      await page.route("**/api/assets/schedules", async (route) => route.fulfill({ json: [] }));
       await page.route("**/api/media-server/libraries", async (route) =>
         route.fulfill({ json: [] }),
       );
@@ -179,18 +174,12 @@ export const test = base.extend<{ backend: void; realtime: Realtime }>({
       await page.route("**/api/collections/field-values?*", async (route) =>
         route.fulfill({ json: [] }),
       );
-      await page.route("**/api/sync/schedules", async (route) => route.fulfill({ json: [] }));
+      await page.route("**/api/schedules", async (route) => route.fulfill({ json: [] }));
       await page.route("**/api/library/items/*/art/*/sources**", async (route) =>
         route.fulfill({ json: { current_url: null, sources: {} } }),
       );
       await page.route("**/api/catalog/status", async (route) =>
         route.fulfill({ json: catalogStatus }),
-      );
-      await page.route("**/api/catalog/items/*/record", async (route) =>
-        route.fulfill({ json: { found: false } }),
-      );
-      await page.route("**/api/catalog/items/*/sources", async (route) =>
-        route.fulfill({ json: { found: false, item: null, seasons: [] } }),
       );
       await page.route("**/api/catalog/sync", async (route) =>
         route.fulfill({ json: { status: "started" } }),
@@ -210,7 +199,7 @@ export const test = base.extend<{ backend: void; realtime: Realtime }>({
       await page.route("**/api/themes/search?**", async (route) =>
         route.fulfill({ json: { results: [] } satisfies ThemeSearchResponse }),
       );
-      // The collection editor reads these. A live-data resync refetches every
+      // The collection editor reads these. A live connection's snapshot refetches every
       // active query, so a 404 here reports "Live updates failed" over the page.
       await page.route("**/api/collections/presets{,?*}", async (route) =>
         route.fulfill({
@@ -254,6 +243,21 @@ export async function chooseOption(control: Locator, option: string | RegExp) {
     .getByRole("option", { name: option, exact: typeof option === "string" })
     .click();
 }
+
+/** Bring the sidebar to the front, which it leaves on a phone once a record is open. */
+export async function openSidebar(page: Page) {
+  if (page.viewportSize()!.width <= 768) await page.getByLabel("Toggle sidebar").click();
+}
+
+export async function expectNoOverflow(element: Locator) {
+  await expect.poll(async () => element.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+}
+
+/** The answer to a request for an image whose look does not matter. */
+export const IMAGE = {
+  contentType: "image/svg+xml",
+  body: '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="3"/>',
+};
 
 /** Assert the exact path, with no hash, once the app has navigated there. */
 export async function assertRoute(page: Page, expectedPath: string) {

@@ -25,6 +25,11 @@ describe("catalog badge status", () => {
     );
     expect(catalogStatus({ ...entry, season_posters: 1 }).art).toBe("success");
   });
+
+  it("counts a title OvertureDB says has no theme as settled", () => {
+    expect(catalogStatus(catalogRow({ no_theme: true })).theme).toBe("success");
+    expect(catalogStatus(catalogRow({ no_theme: false })).theme).toBe("danger");
+  });
 });
 
 describe("status tones", () => {

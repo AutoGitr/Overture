@@ -2,21 +2,20 @@
 
 lazy from collections.abc import Sequence
 
+lazy from pydantic import TypeAdapter
 lazy from sqlalchemy import ColumnElement
 lazy from sqlmodel import SQLModel, Table, col, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from overture.db.models.download_job import DownloadJob
+lazy from overture.db.columns import table_of
 lazy from overture.db.models.library import Library
 lazy from overture.db.models.media_server import MediaServer
-lazy from overture.db.tables import table_models, table_of
-lazy from overture.utils.types import JsonValue, as_json_object
+lazy from overture.utils.types import JsonValue
 
 #: One stored row: its table's name and its values.
 type StoredValues = tuple[str, dict[str, JsonValue]]
 
-#: Tables of work done for a record rather than of what it holds.
-_WORK_TABLES = frozenset({DownloadJob.__tablename__})
+_ROW = TypeAdapter(dict[str, object])
 
 
 class RecordRepository:
@@ -28,10 +27,8 @@ class RecordRepository:
     async def rows(self, model: type[SQLModel], key: int) -> list[StoredValues]:
         """The row of *model* with primary key *key*, then the rows referring to it.
 
-        Rows of link tables, which only pair two records, and of jobs, which
-        are work done for it, are left out.
+        Rows of link tables, which only pair two records, are left out.
         """
-        table_models()
         table = table_of(model)
         (primary,) = table.primary_key.columns
         return await self._rows(table, primary == key)
@@ -44,13 +41,13 @@ class RecordRepository:
         for row in (
             await connection.execute(table.select().where(condition))
         ).mappings():
-            found.append((table.name, as_json_object(dict(row))))
+            found.append((table.name, _ROW.dump_python(dict(row), mode="json")))
             (primary,) = table.primary_key.columns
             key = row[primary.name]
             for child in SQLModel.metadata.sorted_tables:
                 # A link table only pairs two records; each record's own view
                 # shows the pairing, so its rows add nothing here.
-                if len(child.primary_key.columns) > 1 or child.name in _WORK_TABLES:
+                if len(child.primary_key.columns) > 1:
                     continue
                 for foreign in child.foreign_keys:
                     if foreign.column is primary:

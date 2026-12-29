@@ -4,7 +4,7 @@
   import { goToGroup } from "../../router/routes";
   import { CollectionDraft } from "../../features/collections/collectionDraft.svelte";
   import type { CollectionEditor } from "../../features/collections/collectionEditor.svelte";
-  import { groupOptions } from "../../features/collections/collectionGroups.svelte";
+  import { groupOptions } from "../../features/collectionGroups.svelte";
   import CollectionPresetField from "./CollectionPresetField.svelte";
   import DetailForm from "../detail/DetailForm.svelte";
   import FieldRow from "../ui/FieldRow.svelte";
@@ -36,7 +36,6 @@
 </script>
 
 <DetailForm
-  collapsible
   title="Setup"
   description={creatingSet
     ? "One collection per value in the library, such as each decade, kept up to date."
@@ -66,18 +65,15 @@
     <LibraryOptions
       {libraries}
       selected={editor.libraryIds}
-      ontoggle={(libraryId) => editor.setLibrary(libraryId, !editor.libraryIds.includes(libraryId))}
-      ontoggleall={(checked) => {
-        for (const library of libraries) {
-          if (editor.libraryIds.includes(library.id) !== checked) {
-            editor.setLibrary(library.id, checked);
-          }
+      onchange={(chosen) => {
+        for (const { id: libraryId } of libraries) {
+          editor.setLibrary(libraryId, chosen.includes(libraryId));
         }
       }}
     />
     {#if editor.libraryIds.length > 1 && !creatingSet}
       <span class="hint"
-        >{editor.capabilities.data?.spans_libraries
+        >{editor.capabilities?.spans_libraries
           ? "One collection on the server holds them all."
           : "Plex keeps a collection in one library, so each gets its own, kept alike."}</span
       >

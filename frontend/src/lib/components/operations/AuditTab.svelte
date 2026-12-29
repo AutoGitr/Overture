@@ -2,7 +2,6 @@
   import { countOf } from "../../utils/plural";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
-  import ShieldCheck from "@lucide/svelte/icons/shield-check";
   import { createMutation } from "@tanstack/svelte-query";
   import { onMount, type Snippet } from "svelte";
   import type { ArtType } from "../../../generated/rest/types.gen";
@@ -10,33 +9,23 @@
   import {
     fixAuditFindingsMutation,
     startAuditMutation,
-    stopAuditFixMutation,
-    stopAuditMutation,
   } from "../../../generated/rest/@tanstack/svelte-query.gen";
   import ArtTypeFiltersCard from "./ArtTypeFiltersCard.svelte";
   import CardColumn from "../ui/CardColumn.svelte";
-  import Checklist from "../ui/Checklist.svelte";
   import FolderScopeCard from "./FolderScopeCard.svelte";
   import PendingButton from "../ui/PendingButton.svelte";
   import JobFooter from "./JobFooter.svelte";
   import AuditResultsPanel from "./AuditResultsPanel.svelte";
   import { confirmAction } from "../../stores/notificationState.svelte";
   import { auditFixState } from "../../stores/auditFixState.svelte";
-  import { auditRowKey, auditState } from "../../stores/auditState.svelte";
-  import { settingsState } from "../../stores/settingsState.svelte";
+  import { auditState } from "../../stores/auditState.svelte";
   import { ART_TYPES, assetsInScope } from "../../utils/artTypes";
-  import { errorMessage } from "../../utils/errors";
   import { createFolderScope } from "../../features/operations/folderScope.svelte";
   import { OperationRun } from "../../features/operations/operationRun.svelte";
   import { persistedState } from "../../utils/persistedState.svelte";
   import { isOneOf } from "../../utils/guards";
   import { flag, listOf } from "../../utils/storage";
-  import { present } from "../../utils/present";
   import { toggleSelectedValue } from "../../utils/popupSelection";
-  import {
-    selectedArtAuditResults,
-    selectedThemeAuditResults,
-  } from "../../features/operations/auditPopup";
 
   let {
     isActive = false,
@@ -52,9 +41,7 @@
     checkThemes: flag(true),
     checkCollections: flag(false),
   });
-  let checkCollections = $derived(
-    settingsState.current.collections_supported && config.checkCollections,
-  );
+  let checkCollections = $derived(config.checkCollections);
   let collectionArtTypes = $derived(config.artTypes.filter(isOneOf(ITEM_ART_TYPES)));
   /** The chosen art types the scope has files for. */
   let artTypes = $derived(
@@ -63,7 +50,7 @@
   let checkThemes = $derived((scope.hasSelection || checkCollections) && config.checkThemes);
   let fixing = $derived(auditFixState.running);
   const run = new OperationRun("audit", {
-    blocker: () => {
+    blocker() {
       if (!scope.ready) return "Loading the folders...";
       if (!scope.hasSelection && !checkCollections) {
         return "Choose a folder, the sidebar's titles or collections";
@@ -73,29 +60,7 @@
         (checkCollections && (collectionArtTypes.length > 0 || checkThemes));
       return checks ? null : "Choose an art type or themes";
     },
-    results: () => ["audit"],
-    stopping: () => (fixing ? auditFixState.stopping : auditState.stopping),
-  });
-  const { feedback } = run;
-  const startAuditRequest = createMutation(() => startAuditMutation());
-  const stopAuditRequest = createMutation(() => stopAuditMutation());
-  const fixRequest = createMutation(() => fixAuditFindingsMutation());
-  const stopFixRequest = createMutation(() => stopAuditFixMutation());
-
-  let selectedArtResults = $derived(selectedArtAuditResults(auditState.selectedItems));
-  let selectedThemeResults = $derived(selectedThemeAuditResults(auditState.selectedItems));
-  let selectedCount = $derived(selectedArtResults.length + selectedThemeResults.length);
-
-  onMount(() => {
-    onfooterchange?.(auditFooter);
-  });
-
-  function toggleArtType(type: ArtType) {
-    config.artTypes = toggleSelectedValue(config.artTypes, type);
-  }
-
-  async function startAudit() {
-    return run.start(async () => {
+    async start() {
       config.save();
       await startAuditRequest.mutateAsync({
         body: {
@@ -106,36 +71,33 @@
         },
       });
       auditState.markStartAccepted();
-    }, "Audit failed");
-  }
+    },
+  });
+  const { feedback } = run;
+  const startAuditRequest = createMutation(() => startAuditMutation());
+  const fixRequest = createMutation(() => fixAuditFindingsMutation());
 
-  /** Stop the fix while one runs, else the audit. */
-  async function stop() {
-    return fixing
-      ? run.stop(async () => {
-          await stopFixRequest.mutateAsync({});
-          auditFixState.markStopRequested();
-        }, "Could not stop the fix. Please retry.")
-      : run.stop(async () => {
-          await stopAuditRequest.mutateAsync({});
-          auditState.markStopRequested();
-        }, "Could not stop the audit. Please retry.");
+  let selected = $derived(auditState.selectedItems);
+
+  onMount(() => {
+    onfooterchange?.(auditFooter);
+  });
+
+  function toggleArtType(type: ArtType) {
+    config.artTypes = toggleSelectedValue(config.artTypes, type);
   }
 
   /**
-   * Fix the selected rows in one background run: images are refreshed, and
-   * themes have their server theme deleted first. Their earlier outcome is
-   * cleared and they wait on the server until the job marks each verified or
-   * failed.
+   * Fix the selected findings in one background run: images are refreshed, and
+   * themes have their server theme deleted first. They wait on the server
+   * until the run marks each verified or failed.
    */
   async function fixSelected() {
-    const snapshot = present(auditState.finished_at, "The audit's finish time");
-    const art = selectedArtResults;
-    const themes = selectedThemeResults;
-    const itemThemes = themes.filter((result) => result.item_id != null);
-    if (itemThemes.length > 0) {
+    const chosen = auditState.selection(selected);
+    const deleted = selected.filter(({ kind, item_id }) => kind === "theme" && item_id != null);
+    if (deleted.length > 0) {
       const confirmed = await confirmAction({
-        title: `Delete ${countOf(itemThemes.length, "server theme")}?`,
+        title: `Delete ${countOf(deleted.length, "server theme")}?`,
         message:
           "The server then reloads each theme from your local file. Jellyfin and Emby may also delete the file behind the server's theme.",
         confirmLabel: "Delete",
@@ -143,50 +105,23 @@
       });
       if (!confirmed) return;
     }
-    const keys = new Set([...art, ...themes].map(auditRowKey));
-    auditFixState.markSubmitted([...keys]);
-    auditState.clearRefreshErrors(keys);
-    feedback.clear();
-    try {
-      const { status } = await fixRequest.mutateAsync({
-        body: {
-          snapshot_finished_at: snapshot,
-          // Only rows naming a server copy to fix can be selected.
-          targets: art.map((result) => ({
-            art_type: result.art_type,
-            item_id: result.item_id,
-            collection_id: result.collection_id,
-            season_id: result.season_id,
-            server_id: result.server_id,
-          })),
-          themes: themes.map((result) => ({
-            item_id: result.item_id,
-            collection_id: result.collection_id,
-            server_id: result.server_id,
-            server_item_id: result.server_item_id,
-            theme_id: result.theme_id,
-          })),
-        },
-      });
+    auditFixState.markSubmitted(chosen.findings);
+    const started = await feedback.attempt("Refresh failed", async () => {
+      const { status } = await fixRequest.mutateAsync({ body: chosen });
       if (status === "already_running") {
         auditFixState.markSubmitted([]);
         feedback.warning("Wait for the current fix to finish.");
       } else {
         auditFixState.markStartAccepted();
       }
-    } catch (error) {
-      auditFixState.markSubmitted([]);
-      feedback.error(errorMessage(error, "Refresh failed"));
-    }
+    });
+    if (!started) auditFixState.markSubmitted([]);
   }
 </script>
 
 {#if !run.hasResults}
   <CardColumn>
-    <FolderScopeCard
-      {scope}
-      collections={settingsState.current.collections_supported ? collectionScope : undefined}
-    />
+    <FolderScopeCard {scope} collections={collectionScope} />
     <ArtTypeFiltersCard
       artTypes={scope.hasSelection ? artTypes : collectionArtTypes}
       hasSelectedFolders={scope.hasSelection || checkCollections}
@@ -197,44 +132,24 @@
     />
   </CardColumn>
 {:else}
-  <AuditResultsPanel
-    selectedArtCount={selectedArtResults.length}
-    selectedThemeCount={selectedThemeResults.length}
-  />
+  <AuditResultsPanel />
 {/if}
 
 {#snippet collectionScope()}
-  <Checklist
-    label="Collections"
-    groups={[]}
-    allSelected={config.checkCollections}
-    ontoggleall={(checked) => (config.checkCollections = checked)}
-    notice={collectionHint}
-  />
-{/snippet}
-
-{#snippet collectionHint()}
-  <span class="hint"
-    >Compares the posters, backgrounds and themes Overture holds for collections with what the
-    server shows and plays.</span
-  >
+  <div>
+    <label class="checkbox-group">
+      <input type="checkbox" bind:checked={config.checkCollections} />
+      <span>Collections</span>
+    </label>
+    <span class="hint"
+      >Compares the posters, backgrounds and themes Overture holds for collections with what the
+      server shows and plays.</span
+    >
+  </div>
 {/snippet}
 
 {#snippet auditFooter()}
-  <JobFooter {run} onstop={stop}>
-    {#snippet start()}
-      <PendingButton
-        class="btn btn-primary"
-        onclick={startAudit}
-        title={run.blocked}
-        disabled={!!run.blocked}
-        pending={run.starting}
-        pendingLabel="Starting..."
-      >
-        <ShieldCheck size={15} />
-        Audit server
-      </PendingButton>
-    {/snippet}
+  <JobFooter {run}>
     {#snippet runningNote()}
       {#if fixing}
         <span class="popup-footer-note" role="status">
@@ -249,8 +164,8 @@
         <PendingButton
           class="btn btn-primary"
           onclick={fixSelected}
-          title={selectedCount ? undefined : "Select the items to refresh"}
-          disabled={selectedCount === 0}
+          title={selected.length > 0 ? undefined : "Select the items to refresh"}
+          disabled={selected.length === 0}
           pending={fixRequest.isPending}
         >
           {#if fixRequest.isPending}
@@ -258,7 +173,7 @@
           {:else}
             <RefreshCw size={15} />
           {/if}
-          Refresh {countOf(selectedCount, "Item")}
+          Refresh {countOf(selected.length, "Item")}
         </PendingButton>
       {/if}
     {/snippet}

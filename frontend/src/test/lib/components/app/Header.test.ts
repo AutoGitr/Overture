@@ -20,6 +20,14 @@ import {
 } from "../../../helpers/fixtures";
 import { renderWithQueryClient } from "../../../helpers/render";
 
+/** Shows the menu, as pressing its button does in a browser. */
+function openMenu(): HTMLElement {
+  const menu = screen.getByText("Settings").closest<HTMLElement>("[popover]")!;
+  expect(menu.id).toBe(screen.getByLabelText("Open menu").getAttribute("popovertarget"));
+  menu.showPopover();
+  return menu;
+}
+
 function browseCatalog(enabled: boolean) {
   settingsState.load(appSettings({ overturedb_browse: true }));
   queryClient.setQueryData(getCatalogStatusOptions().queryKey, {
@@ -32,7 +40,6 @@ describe("Header", () => {
   beforeEach(() => {
     session.config = {
       auth_mode: "password",
-      oidc_enabled: false,
       display_name: "Sign in with SSO",
       auto_login: false,
     };
@@ -61,7 +68,7 @@ describe("Header", () => {
     async (enabled) => {
       browseCatalog(enabled);
       renderWithQueryClient(Header, { onLogout: vi.fn() });
-      await fireEvent.click(screen.getByLabelText("Open menu"));
+      openMenu();
       expect(!!screen.queryByRole("button", { name: "OvertureDB" })).toBe(enabled);
     },
   );
@@ -76,82 +83,6 @@ describe("Header", () => {
     expect(link).toHaveAttribute("target", "_self");
   });
 
-  it("toggles the overflow menu on click rather than opening on pointer hover", async () => {
-    renderWithQueryClient(Header, { onLogout: vi.fn() });
-
-    const menu = screen.getByLabelText("Open menu");
-    const wrapper = menu.parentElement!;
-    expect(menu).toHaveAttribute("aria-expanded", "false");
-
-    await fireEvent.pointerEnter(wrapper, { pointerType: "mouse" });
-    expect(menu).toHaveAttribute("aria-expanded", "false");
-
-    await fireEvent.click(menu);
-    expect(menu).toHaveAttribute("aria-expanded", "true");
-
-    await fireEvent.pointerLeave(wrapper, { pointerType: "mouse" });
-    expect(menu).toHaveAttribute("aria-expanded", "true");
-
-    await fireEvent.click(menu);
-    expect(menu).toHaveAttribute("aria-expanded", "false");
-  });
-
-  it("toggles the overflow menu with a tap, since touch has no hover", async () => {
-    renderWithQueryClient(Header, { onLogout: vi.fn() });
-
-    const menu = screen.getByLabelText("Open menu");
-    const wrapper = menu.parentElement!;
-
-    // A tap reports enter and leave around the press; neither may move the menu.
-    await fireEvent.pointerEnter(wrapper, { pointerType: "touch" });
-    await fireEvent.pointerDown(menu, { pointerType: "touch" });
-    await fireEvent.pointerLeave(wrapper, { pointerType: "touch" });
-    await fireEvent.click(menu);
-    expect(menu).toHaveAttribute("aria-expanded", "true");
-
-    await fireEvent.pointerDown(menu, { pointerType: "touch" });
-    await fireEvent.click(menu);
-    expect(menu).toHaveAttribute("aria-expanded", "false");
-
-    await fireEvent.pointerDown(menu, { pointerType: "touch" });
-    await fireEvent.click(menu);
-    await fireEvent.pointerDown(document.body, { pointerType: "touch" });
-    expect(menu).toHaveAttribute("aria-expanded", "false");
-  });
-
-  it("toggles the overflow menu from the keyboard and closes it on Escape", async () => {
-    renderWithQueryClient(Header, { onLogout: vi.fn() });
-
-    const menu = screen.getByLabelText("Open menu");
-    await fireEvent.click(menu);
-    expect(menu).toHaveAttribute("aria-expanded", "true");
-
-    await fireEvent.keyDown(document, { key: "Escape" });
-    expect(menu).toHaveAttribute("aria-expanded", "false");
-  });
-
-  it("opens overflow popups and closes the menu", async () => {
-    renderWithQueryClient(Header, { onLogout: vi.fn() });
-
-    const menu = screen.getByLabelText("Open menu");
-    await fireEvent.click(menu);
-    await fireEvent.click(screen.getByText("Settings"));
-
-    expect(uiState.openPopup).toBe("settings");
-    expect(menu).toHaveAttribute("aria-expanded", "false");
-  });
-
-  it("opens stats popup from overflow menu and closes the menu", async () => {
-    renderWithQueryClient(Header, { onLogout: vi.fn() });
-
-    const menu = screen.getByLabelText("Open menu");
-    await fireEvent.click(menu);
-    await fireEvent.click(screen.getByText("Statistics"));
-
-    expect(uiState.openPopup).toBe("stats");
-    expect(menu).toHaveAttribute("aria-expanded", "false");
-  });
-
   it("toggles mobile detail/sidebar state", async () => {
     renderWithQueryClient(Header, { onLogout: vi.fn() });
 
@@ -164,7 +95,6 @@ describe("Header", () => {
     const onLogout = vi.fn();
     renderWithQueryClient(Header, { onLogout });
 
-    await fireEvent.click(screen.getByLabelText("Open menu"));
     await fireEvent.click(screen.getByText("Logout"));
 
     expect(onLogout).toHaveBeenCalledOnce();
@@ -173,13 +103,11 @@ describe("Header", () => {
   it("hides the logout button when auth_mode is none", async () => {
     session.config = {
       auth_mode: "none",
-      oidc_enabled: false,
       display_name: "Sign in with SSO",
       auto_login: false,
     };
     renderWithQueryClient(Header, { onLogout: vi.fn() });
 
-    await fireEvent.click(screen.getByLabelText("Open menu"));
     expect(screen.queryByText("Logout")).not.toBeInTheDocument();
   });
 
@@ -195,7 +123,6 @@ describe("Header", () => {
       appSettings({
         overturedb_browse: true,
         media_servers: mediaServers("jellyfin"),
-        collections_supported: true,
       }),
     );
     await navigate("/collections");
@@ -230,15 +157,15 @@ describe("Header", () => {
     browseCatalog(true);
     const { calls } = mockFetchRoutes({});
     renderWithQueryClient(Header, { onLogout: vi.fn() });
-    const menu = screen.getByLabelText("Open menu");
     for (const [label, popup, asks] of [
       ["Backup", "backup", "/api/backups"],
       ["OvertureDB", "overturedb", null],
       ["Statistics", "stats", "/api/stats"],
       ["API keys", "api-keys", "/api/auth/api-keys"],
       ["Notifications", "notifications", null],
+      ["Settings", "settings", null],
     ] as const) {
-      await fireEvent.click(menu);
+      const menu = openMenu();
       const option = screen.getByRole("button", { name: label });
       await fireEvent.pointerEnter(option);
       if (asks) {
@@ -246,13 +173,12 @@ describe("Header", () => {
       }
       await fireEvent.click(option);
       expect(uiState.openPopup).toBe(popup);
-      expect(menu).toHaveAttribute("aria-expanded", "false");
+      expect(menu).not.toBeVisible();
     }
   });
 
   it("opens an operation from the menu, spinning while it runs", async () => {
     renderWithQueryClient(Header, { onLogout: vi.fn() });
-    await fireEvent.click(screen.getByLabelText("Open menu"));
     const audit = screen.getByTitle(OPERATIONS.audit.label);
     expect(audit.querySelector(".animate-spin")).toBeNull();
     auditState.apply(auditEvent("started"));
@@ -262,24 +188,5 @@ describe("Header", () => {
     await fireEvent.click(audit);
     expect(uiState.openPopup).toBe("operations");
     expect(uiState.operationsTab).toBe("audit");
-  });
-
-  it("closes the menu once focus leaves it or the window changes size", async () => {
-    renderWithQueryClient(Header, { onLogout: vi.fn() });
-    const menu = screen.getByLabelText("Open menu");
-    await fireEvent(window, new Event("resize"));
-    await fireEvent.keyDown(document, { key: "Escape" });
-    expect(menu).toHaveAttribute("aria-expanded", "false");
-
-    await fireEvent.click(menu);
-    await fireEvent.keyDown(document, { key: "ArrowDown" });
-    await fireEvent.focusOut(menu, { relatedTarget: screen.getByText("Settings") });
-    expect(menu).toHaveAttribute("aria-expanded", "true");
-    await fireEvent.focusOut(menu, { relatedTarget: document.body });
-    expect(menu).toHaveAttribute("aria-expanded", "false");
-
-    await fireEvent.click(menu);
-    await fireEvent(window, new Event("resize"));
-    expect(menu).toHaveAttribute("aria-expanded", "false");
   });
 });

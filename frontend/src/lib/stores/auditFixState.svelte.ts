@@ -1,22 +1,22 @@
 /** State for the job that fixes audit findings and verifies each fix. */
-import type { JobEnvelope } from "../../generated/ws";
+import type { JobEvent } from "../../generated/rest/types.gen";
 import { JobLifecycleState } from "./jobLifecycleState.svelte";
 
 class AuditFixState extends JobLifecycleState {
   /**
-   * Keys of the audit rows this browser asked to fix, until the run ends.
-   * A row among them without an outcome yet is still waiting on the server.
+   * Places of the audit findings this browser asked to fix, until the run ends.
+   * One among them without an outcome yet is still waiting on the server.
    */
-  pending = $state<ReadonlySet<string>>(new Set());
+  pending = $state<ReadonlySet<number>>(new Set());
 
-  override apply(event: JobEnvelope) {
+  override apply(event: JobEvent) {
     super.apply(event);
     if (!this.running) this.pending = new Set();
   }
 
-  /** Remember the rows a fix request names, before the server can answer. */
-  markSubmitted(rowKeys: string[]) {
-    this.pending = new Set(rowKeys);
+  /** Remember the findings a fix request names, before the server can answer. */
+  markSubmitted(places: readonly number[]) {
+    this.pending = new Set(places);
   }
 
   override reset() {

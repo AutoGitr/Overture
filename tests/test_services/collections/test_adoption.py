@@ -240,6 +240,8 @@ def test_adoption_criteria_name_a_collection_larger_than_one_source_holds() -> N
     too_many = [holding_movie(n, imdb_id=f"tt{n}") for n in range(1, 2002)]
     with pytest.raises(InvalidRequestError, match="more titles without a TMDB ID"):
         member_criteria(row, too_many, franchise=None)
+    with pytest.raises(InvalidRequestError, match="no members to keep"):
+        member_criteria(row, [], franchise=None)
 
 
 async def test_orphan_reverses_adoption_keeping_the_server_copy(
@@ -334,11 +336,12 @@ async def test_a_smart_collection_without_a_server_copy_cannot_be_adopted(
             title="Plex filter",
             kind=CollectionKind.SMART,
             library_id="1:movies",
-            last_synced_at=utc_now(),
         )
         session.add(row)
         await session.flush()
         identity = row_id(row)
 
     with pytest.raises(ConflictError, match="has no server copy"):
-        await manager.service.adoption.adoption_plan(identity)
+        await manager.service.adoption.adopt(
+            identity, CollectionAdoptionRequest(group="Kept")
+        )

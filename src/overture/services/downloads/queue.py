@@ -1,528 +1,328 @@
-"""The download queue: job targets, queuing, cancelling and the jobs in flight."""
+"""The download queue: what is waiting, what is running and how each ended."""
 
 lazy import asyncio
-lazy from collections.abc import (
-    Awaitable,
-    Callable,
-    Collection,
-    Coroutine,
-    Generator,
-    Iterable,
-    Sequence,
-)
-lazy from contextlib import contextmanager
-lazy from dataclasses import asdict, dataclass, field
-lazy from datetime import datetime
-lazy from itertools import batched
-lazy from typing import Any, NamedTuple, Self
+lazy import itertools
+lazy import logging
+lazy import uuid
+lazy from collections.abc import Callable, Iterable
+lazy from dataclasses import dataclass, field
+lazy from typing import NamedTuple
 
+lazy from sqlalchemy import event
+lazy from sqlalchemy.orm import Session
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from overture.db.models.download_job import DownloadJob
-lazy from overture.db.session import CHUNK_SIZE, Database
+lazy from overture.catalog_contract.contract import ART_SOURCE_LABELS
 lazy from overture.domain import (
-    ArtType,
-    AssetScope,
+    ArtSource,
     CollectionPosterStyle,
     DownloadStatus,
-    JobStatus,
-    JobType,
+    JobOutcome,
+    ServerAsset,
 )
 lazy from overture.jobs.lifecycle import INTERRUPTED_MESSAGE
-lazy from overture.repositories.downloads import DownloadJobRepository, TitledJob
-lazy from overture.repositories.seasons import SeasonRepository
-lazy from overture.schemas.downloads import DownloadJobEvent
-lazy from overture.services.downloads.events import DownloadEventPublisher
-lazy from overture.services.downloads.watch import DownloadWatch
+lazy from overture.jobs.progress_log import asset_target, log_entry
+lazy from overture.schemas.common import SaveSelectionResponse
+lazy from overture.schemas.downloads import (
+    DownloadEvent,
+    DownloadTarget,
+)
+lazy from overture.services.collection_policy.locks import collection_lock
+lazy from overture.utils.art_urls import art_source_label
 lazy from overture.utils.errors import ConflictError
-lazy from overture.utils.time import utc_now
-lazy from overture.utils.waiting import someone_waits, waited_on
+lazy from overture.utils.waiting import someone_waits
+lazy from overture.ws.events import EventPublisher
 
-#: The job types each worker lane drains. Artwork is a short fetch and a file
-#: write; a theme is a YouTube download and a transcode that can run for a
-#: minute. They are queued apart, and sized apart, so a library's worth of
-#: posters cannot end up stuck behind one theme in a single line.
-LANES: frozendict[JobType, tuple[JobType, ...]] = frozendict(
-    {
-        JobType.ART: (JobType.ART, JobType.COLLECTION_ART),
-        JobType.THEME: (JobType.THEME, JobType.COLLECTION_THEME),
-    }
-)
-#: The lane each job type is drained by.
-_LANE_OF = frozendict(
-    {job_type: lane for lane, types in LANES.items() for job_type in types}
-)
+logger = logging.getLogger(__name__)
+
+
+class TargetGoneError(Exception):
+    """What a download is for was deleted before its content was stored."""
 
 
 @dataclass(slots=True, frozen=True)
 class JobTarget:
-    """The one asset a download job writes, and where its content comes from.
+    """The one asset a download fills, and where its content comes from."""
 
-    Build targets with :meth:`art`, :meth:`theme`, :meth:`collection_art` or
-    :meth:`collection_theme`, so a target always names exactly what its job
-    type needs.
-    """
-
-    job_type: JobType
-    #: The link to download, or the YouTube ID of a theme.
-    target_url: str | None
+    asset: ServerAsset
+    #: The art's link, a theme's YouTube ID, or the hash of an uploaded image.
+    source: str
+    #: The title whose asset it is, or the season's title.
     media_item_id: int | None = None
-    art_type: ArtType | None = None
     season_id: int | None = None
     collection_id: int | None = None
-    collection_title: str | None = None
-    #: An uploaded image in the image cache, the source of an art job without a link.
-    upload_hash: str | None = None
+    #: *source* is an image the image cache keeps rather than a link.
+    uploaded: bool = False
     #: Which OvertureDB poster a collection poster link is contributed as.
     poster_style: CollectionPosterStyle | None = None
 
+    @property
+    def slot(self) -> tuple[ServerAsset, int | None, int | None, int | None]:
+        """The asset it fills, whatever its source: one download at a time does."""
+        return self.asset, self.media_item_id, self.season_id, self.collection_id
+
+    @property
+    def lock_key(self) -> int | str:
+        """The asset lock that writing the asset takes."""
+        if self.media_item_id is not None:
+            return self.media_item_id
+        return collection_lock(self.collection_id)
+
+    @property
+    def source_label(self) -> str:
+        """Where the content comes from, as events name it."""
+        if self.asset is ServerAsset.THEME:
+            return "YouTube"
+        if self.uploaded:
+            return ArtSource.UPLOAD.label
+        source = art_source_label(self.source)
+        return ART_SOURCE_LABELS.get(source, source)
+
+
+class Ending(NamedTuple):
+    """How a download ended, as every log says it."""
+
+    outcome: JobOutcome
+    reason: str
+
+
+@dataclass(slots=True, eq=False)
+class Download:
+    """One queued or running download."""
+
+    target: JobTarget
+    #: What the title or collection is called.
+    title: str
+    #: Someone is waiting on it, such as art chosen by hand: it goes first.
+    waited_on: bool
+    id: str = field(default_factory=lambda: str(uuid.uuid4()))
+    #: The last event published for it, which a new connection is sent.
+    event: DownloadEvent = field(init=False)
+    #: Set once, when it ends.
+    ended: asyncio.Future[Ending] = field(
+        init=False, default_factory=lambda: asyncio.get_running_loop().create_future()
+    )
+    #: What is doing the work, while it runs.
+    task: asyncio.Task[None] | None = field(init=False, default=None)
+
     def __post_init__(self) -> None:
-        """Refuse a target that names not exactly one source."""
-        if (self.target_url is None) == (self.upload_hash is None):
-            raise ValueError("A download comes from a link or an upload")
+        self.event = self.at(DownloadStatus.PENDING)
 
-    @classmethod
-    def art(
-        cls,
-        media_item_id: int,
-        art_type: ArtType,
-        url: str | None,
-        *,
-        upload_hash: str | None = None,
-        season_id: int | None = None,
-    ) -> Self:
-        """Target one artwork slot of an item, or of one of its seasons.
-
-        The artwork comes from *url*, or from the uploaded image *upload_hash*.
-
-        Raises:
-            ValueError: When a season slot names no season, or an item slot one.
-        """
-        if art_type.owned_by_season != (season_id is not None):
-            raise ValueError("Season artwork requires a season belonging to the item")
-        return cls(
-            JobType.ART,
-            url,
-            media_item_id=media_item_id,
-            art_type=art_type,
-            season_id=season_id,
-            upload_hash=upload_hash,
-        )
-
-    @classmethod
-    def theme(cls, media_item_id: int, youtube_id: str) -> Self:
-        """Target an item's theme."""
-        return cls(JobType.THEME, youtube_id, media_item_id=media_item_id)
-
-    @classmethod
-    def collection_art(
-        cls,
-        collection_id: int,
-        title: str,
-        art_type: ArtType,
-        url: str | None,
-        *,
-        upload_hash: str | None,
-        poster_style: CollectionPosterStyle | None = None,
-    ) -> Self:
-        """Target a collection's poster or background on each server's copy."""
-        return cls(
-            JobType.COLLECTION_ART,
-            url,
-            art_type=art_type,
-            collection_id=collection_id,
-            collection_title=title,
-            upload_hash=upload_hash,
-            poster_style=poster_style,
-        )
-
-    @classmethod
-    def collection_theme(cls, collection_id: int, title: str, youtube_id: str) -> Self:
-        """Target the theme of a media-server collection."""
-        return cls(
-            JobType.COLLECTION_THEME,
-            youtube_id,
-            collection_id=collection_id,
-            collection_title=title,
+    def at(
+        self, status: DownloadStatus, *, error: str | None = None, **fields: object
+    ) -> DownloadEvent:
+        """Return the event that reports the download at *status*."""
+        target = self.target
+        return DownloadEvent.model_validate(
+            {
+                "id": self.id,
+                "status": status,
+                "target": DownloadTarget(
+                    asset=target.asset,
+                    media_item_id=target.media_item_id,
+                    season_id=target.season_id,
+                    collection_id=target.collection_id,
+                    title=self.title,
+                    source=target.source_label,
+                ),
+                "error": error,
+                **fields,
+            }
         )
 
     @property
-    def slot(self) -> AssetScope:
-        """The asset slot this target writes, whatever its source."""
-        return AssetScope(
-            media_item_id=self.media_item_id,
-            collection_id=self.collection_id,
-            job_type=self.job_type,
-            art_type=self.art_type,
-            season_id=self.season_id,
+    def label(self) -> str:
+        """The asset, as job logs name their targets."""
+        target = self.target
+        return asset_target(
+            self.title, target.asset, collection=target.collection_id is not None
         )
 
 
 class QueuedJob(NamedTuple):
-    """The download job a target was queued as."""
+    """The download an asset is filled by."""
 
-    job_id: str
-    #: The job is new, rather than an active one reused.
+    download: Download
+    #: It is new, rather than an active one reused.
     created: bool
 
 
-def _apply_done(target: DownloadJob, *, now: datetime) -> None:
-    target.status = JobStatus.DONE
-    target.error_message = None
-    target.progress_percent = 100
-    target.completed_at = now
-
-
-async def complete_running_job(
-    database: Database,
-    job: DownloadJob,
-    write_assets: Callable[[AsyncSession, datetime], Awaitable[None]] | None = None,
-) -> bool:
-    """Persist any asset updates and mark a running job done in one transaction.
-
-    Returns ``False``, writing nothing, when the job already left the
-    ``RUNNING`` state or is gone with what it was for.
-    """
-    now = utc_now()
-    async with database.write_session() as session:
-        stored = await DownloadJobRepository(session).get(job.id)
-        if not stored or stored.status is not JobStatus.RUNNING:
-            return False
-        if write_assets is not None:
-            await write_assets(session, now)
-        _apply_done(stored, now=now)
-        session.add(stored)
-    _apply_done(job, now=now)
-    return True
-
-
-@dataclass(slots=True)
-class _Staged:
-    """What one transaction did to the queue, acted on once it commits."""
-
-    lanes: set[JobType] = field(default_factory=set[JobType])
-    cancelled: list[TitledJob] = field(default_factory=list[TitledJob])
-    #: Jobs a request queued, which someone waits on.
-    waited_on: set[str] = field(default_factory=set[str])
+def selection_response(queued: QueuedJob | None) -> SaveSelectionResponse:
+    """Describe a recorded selection by the download that fetches it, if one does."""
+    if queued is None:
+        return SaveSelectionResponse(job_id=None, status="selected")
+    return SaveSelectionResponse(
+        job_id=queued.download.id, status="enqueued" if queued.created else "existing"
+    )
 
 
 class DownloadQueue:
-    """The jobs features queue and cancel, and the ones in flight.
+    """The downloads features queue and cancel, handed to a lane's workers in turn.
 
-    Features change the queue inside their own transaction and call
-    :meth:`committed` once it commits. The runner's workers :meth:`claim`
-    jobs and :meth:`run` them here, so cancelling reaches a job wherever it is.
+    Nothing here outlives the application: what a stop interrupts is found
+    missing by the next Assets run. A feature changes the queue as part of its
+    transaction, holding the asset's lock, and the change takes effect as the
+    transaction commits.
     """
 
-    def __init__(self, *, events: DownloadEventPublisher, database: Database) -> None:
-        self._database = database
-        self._events = events
-        self._wake = {lane: asyncio.Event() for lane in LANES}
+    def __init__(self, *, publisher: EventPublisher) -> None:
+        self._publisher = publisher
         self._closed = False
-        self._watches: set[DownloadWatch] = set()
-        self._running: dict[str, asyncio.Task[None]] = {}
-        self._saving: dict[str, asyncio.Task[bool]] = {}
-        #: Pending jobs someone waits on, such as art chosen by hand: a lane
-        #: claims them before the jobs a run queued, and their work goes
-        #: ahead of the run's.
-        self._waited_on: set[str] = set()
+        #: The download filling each slot.
+        self._active: dict[object, Download] = {}
+        self._order = itertools.count()
+        #: The waiting downloads: artwork, and apart from it themes. Artwork is
+        #: a short fetch and a file write, and a theme a download and a
+        #: transcode that can run for a minute, so posters never stand in line
+        #: behind themes.
+        self._waiting = {
+            themes: asyncio.PriorityQueue[tuple[bool, int, Download]]()
+            for themes in (False, True)
+        }
 
     @property
-    def closed(self) -> bool:
-        """Whether the queue refuses new jobs and hands out no more."""
-        return self._closed
+    def active(self) -> list[Download]:
+        """The downloads waiting and running, in the order they were queued."""
+        return list(self._active.values())
 
-    def open(self) -> None:
-        """Accept and hand out jobs."""
-        self._closed = False
-
-    def close(self) -> None:
-        """Refuse new jobs and hand out no more."""
-        self._closed = True
-
-    def _staged(self, session: AsyncSession) -> _Staged:
-        staged: _Staged = session.info.setdefault(self, _Staged())
-        return staged
-
-    async def queue_job(
-        self, session: AsyncSession, target: JobTarget, *, supersede: bool = True
+    def queue_job(
+        self,
+        session: AsyncSession,
+        target: JobTarget,
+        title: str,
+        *,
+        supersede: bool = True,
     ) -> QueuedJob:
-        """Add a job for *target* to the caller's transaction.
+        """Queue a download for *target* once the caller's transaction commits.
 
-        An active job for the same source is reused; one for another source is
-        cancelled, unless *supersede* is off and it is reused instead. Call
-        :meth:`committed` once the transaction commits.
+        An active download from the same source is reused; one from another
+        source is cancelled, unless *supersede* is off and it is reused too.
 
         Raises:
             ConflictError: When the queue is closed.
-            ValueError: When a season slot names a season of another item.
         """
         if self._closed:
             raise ConflictError("Downloads are stopping")
-        if (
-            target.season_id is not None
-            and target.media_item_id is not None
-            and not await SeasonRepository(session).get_for_item(
-                target.season_id, target.media_item_id
-            )
-        ):
-            raise ValueError("Season does not belong to the media item")
+        active = self._active.get(target.slot)
+        if active is not None and (active.target == target or not supersede):
+            return QueuedJob(active, created=False)
+        download = Download(target, title, waited_on=someone_waits())
+        _after_commit(session, lambda: self._add(download))
+        return QueuedJob(download, created=True)
 
-        repository = DownloadJobRepository(session)
-        active = await repository.list_active_with_titles(scope=target.slot)
-        for existing, _ in active:
-            same = (
-                existing.target_url,
-                existing.upload_hash,
-                existing.poster_style,
-            ) == (
-                target.target_url,
-                target.upload_hash,
-                target.poster_style,
-            )
-            if same or not supersede:
-                return QueuedJob(existing.id, created=False)
-
-        self._cancel(session, active)
-        job = repository.create(created_at=utc_now(), **asdict(target))
-        await session.flush()
-        staged = self._staged(session)
-        staged.lanes.add(_LANE_OF[target.job_type])
-        if someone_waits():
-            staged.waited_on.add(job.id)
-        return QueuedJob(job.id, created=True)
-
-    async def cancel_assets(self, session: AsyncSession, scope: AssetScope) -> None:
-        """Cancel the active jobs writing *scope* in the caller's transaction.
-
-        Call :meth:`committed` once the transaction commits.
-        """
-        self._cancel(
-            session,
-            await DownloadJobRepository(session).list_active_with_titles(scope=scope),
+    def _add(self, download: Download) -> None:
+        replaced = self._active.get(download.target.slot)
+        if replaced is not None:
+            self._cancel([replaced])
+        if self._closed:
+            self.end(download, DownloadStatus.CANCELLED)
+            return
+        self._active[download.target.slot] = download
+        self._waiting[download.target.asset is ServerAsset.THEME].put_nowait(
+            (not download.waited_on, next(self._order), download)
         )
 
-    async def cancel_items(
-        self,
-        session: AsyncSession,
-        item_ids: Collection[int],
-        job_types: Collection[JobType],
+    def cancel(
+        self, session: AsyncSession, covers: Callable[[JobTarget], bool]
     ) -> None:
-        """Cancel the active jobs of *job_types* for any of *item_ids*.
-
-        Call :meth:`committed` once the transaction commits.
-        """
-        ids = set(item_ids)
-        rows = await DownloadJobRepository(session).list_active_with_titles()
-        self._cancel(
+        """Cancel the downloads *covers* names once the caller's transaction commits."""
+        _after_commit(
             session,
-            [
-                row
-                for row in rows
-                if row.job.media_item_id in ids and row.job.job_type in job_types
-            ],
+            lambda: self._cancel(
+                [download for download in self.active if covers(download.target)]
+            ),
         )
 
-    def _cancel(self, session: AsyncSession, rows: list[TitledJob]) -> None:
-        DownloadJobRepository(session).cancel((job for job, _ in rows), now=utc_now())
-        self._staged(session).cancelled.extend(rows)
+    def _release(self, download: Download) -> None:
+        """Free the slot, unless a newer download has taken it."""
+        if self._active.get(download.target.slot) is download:
+            del self._active[download.target.slot]
 
-    async def committed(self, session: AsyncSession) -> None:
-        """Act on the jobs *session* queued or cancelled, after it committed."""
-        staged: _Staged | None = session.info.pop(self, None)
-        if staged is None:
-            return
-        self._waited_on |= staged.waited_on
-        await self._finish_cancelling(staged.cancelled)
-        for lane in staged.lanes:
-            self._wake[lane].set()
-
-    async def _finish_cancelling(self, cancelled: Sequence[TitledJob]) -> None:
-        """Stop committed cancellations' tasks, then report how they ended."""
-        if not cancelled:
-            return
-
-        tasks: list[Awaitable[object]] = []
-        for job, _ in cancelled:
-            self._waited_on.discard(job.id)
-            task = self._running.get(job.id)
-            if task is not None and not task.done():
-                task.cancel()
-                tasks.append(task)
-        if tasks:
-            await asyncio.gather(
-                *(asyncio.shield(task) for task in tasks), return_exceptions=True
-            )
-
-        for job, title in cancelled:
-            self.settle(job.id, "the download was cancelled", cancelled=True)
-            await self._events.publish(job, DownloadStatus.CANCELLED, title=title)
-
-    async def interrupt_active(self) -> None:
-        """Cancel every queued and running job, as one a restart interrupted."""
-        async with self._database.write_session() as session:
-            repository = DownloadJobRepository(session)
-            cancelled = await repository.list_active_with_titles()
-            repository.cancel(
-                (job for job, _ in cancelled), now=utc_now(), error=INTERRUPTED_MESSAGE
-            )
-
-        for job, title in cancelled:
-            self.settle(job.id, INTERRUPTED_MESSAGE, cancelled=True)
-            await self._events.publish(
-                job, DownloadStatus.CANCELLED, title=title, error=INTERRUPTED_MESSAGE
-            )
-
-    @contextmanager
-    def watch(self) -> Generator[DownloadWatch]:
-        """Follow the jobs queued through the watch, for as long as it is held."""
-        watch = DownloadWatch()
-        self._watches.add(watch)
-        try:
-            yield watch
-        finally:
-            self._watches.discard(watch)
-
-    async def cancel_jobs(self, job_ids: Iterable[str]) -> None:
-        """Cancel pending or running download jobs by ID.
-
-        A job already saving its file or upload finishes instead.
-        """
-        ids = set(job_ids)
-        if not ids:
-            return
-
-        active: list[TitledJob] = []
-        async with self._database.write_session() as session:
-            repository = DownloadJobRepository(session)
-            for batch in batched(ids, CHUNK_SIZE, strict=False):
-                active += await repository.list_active_with_titles(job_ids=batch)
-            # Classify without yielding: a download can start saving while the
-            # queries above are awaiting the database.
-            saving = [
-                save
-                for job, _ in active
-                if (save := self._saving.get(job.id)) is not None
-            ]
-            cancelled = [row for row in active if row.job.id not in self._saving]
-            repository.cancel((job for job, _ in cancelled), now=utc_now())
-        if saving:
-            await asyncio.gather(
-                *(asyncio.shield(save) for save in saving), return_exceptions=True
-            )
-        await self._finish_cancelling(cancelled)
-
-    async def cancel_watch(self, watch: DownloadWatch) -> None:
-        """Cancel all unsettled download jobs tracked by this watch."""
-        await self.cancel_jobs(watch.active_job_ids)
-
-    def settle(
-        self,
-        job_id: str,
-        error: str | None = None,
-        *,
-        unchanged: bool = False,
-        cancelled: bool = False,
-        uploaded: bool = False,
-    ) -> None:
-        """Tell whoever is watching how one job ended.
-
-        The first outcome a job reports wins: a settled job is no longer
-        tracked, so the backstop in :meth:`run` speaks only for one that
-        ended without saying anything.
-        """
-        for watch in self._watches:
-            watch.settle(
-                job_id,
-                error,
-                unchanged=unchanged,
-                cancelled=cancelled,
-                uploaded=uploaded,
-            )
-
-    async def snapshot_events(self) -> list[DownloadJobEvent]:
-        """Return every queued and running download, for reconnect snapshots."""
-        async with self._database.read_session() as session:
-            jobs = await DownloadJobRepository(session).list_active_with_titles()
-        return self._events.snapshot_from_jobs(jobs)
-
-    async def claim(self, lane: JobType) -> str | None:
-        """Claim the next pending job of *lane*, sleeping until a commit adds one.
-
-        An idle lane makes no query until it is woken. After a claim the lane
-        stays awake, so the next call looks again: more may be pending.
-
-        Returns:
-            The claimed job's ID, or ``None`` once the queue is closed.
-        """
-        wake = self._wake[lane]
-        while not self._closed:
-            await wake.wait()
-            wake.clear()
-            async with self._database.write_session() as session:
-                job_id = await DownloadJobRepository(session).claim_pending(
-                    LANES[lane], first=self._waited_on
-                )
-            if self._closed:
-                return None
-            if job_id is not None:
-                wake.set()
-                return job_id
-        return None
-
-    async def run(self, job_id: str, work: Callable[[str], Awaitable[None]]) -> None:
-        """Run a claimed job's *work* where :meth:`cancel_jobs` can stop it.
-
-        Whoever watches the job hears how it ended, even when it was cancelled
-        before it started or ended without saying. A cancelled job ends here;
-        a cancelled caller is cancelled still.
-        """
-        task = asyncio.create_task(self._settled(job_id, work))
-        self._running[job_id] = task
-        try:
-            await task
-        except asyncio.CancelledError:
-            current = asyncio.current_task()
-            if current is not None and current.cancelling():
-                raise
-        finally:
-            self._running.pop(job_id, None)
-
-    async def _settled(
-        self, job_id: str, work: Callable[[str], Awaitable[None]]
-    ) -> None:
-        try:
-            if job_id in self._waited_on:
-                with waited_on():
-                    await work(job_id)
+    def _cancel(self, downloads: Iterable[Download]) -> None:
+        for download in downloads:
+            self._release(download)
+            if download.task is None:
+                self.end(download, DownloadStatus.CANCELLED)
             else:
-                await work(job_id)
-        except asyncio.CancelledError:
-            self.settle(job_id, "the download was cancelled", cancelled=True)
-            raise
-        finally:
-            self._waited_on.discard(job_id)
-            self.settle(job_id, "the download did not run")
+                download.task.cancel()
 
-    async def save(self, job_id: str, save: Coroutine[Any, Any, bool]) -> bool:
-        """Run a job's file write or upload to the end, even when cancelled.
+    async def stop(self, downloads: Iterable[Download]) -> None:
+        """Cancel *downloads* and wait until each has ended.
 
-        :meth:`cancel_jobs` waits for a job that is saving rather than cancel
-        it. A cancellation that arrives meanwhile is raised once the save
-        settled, so its outcome is recorded and announced first.
+        One already saving its file or upload finishes instead.
         """
-        task = asyncio.create_task(save)
-        self._saving[job_id] = task
-        cancelled = False
-        try:
-            while not task.done():
-                try:
-                    await asyncio.shield(task)
-                except asyncio.CancelledError:
-                    cancelled = True
-            saved = task.result()
-        finally:
-            self._saving.pop(job_id, None)
-        if cancelled:
-            raise asyncio.CancelledError
-        return saved
+        active = [download for download in downloads if not download.ended.done()]
+        self._cancel(active)
+        if active:
+            await asyncio.wait([download.ended for download in active])
+
+    async def close(self) -> None:
+        """Refuse new downloads, and stop every active one."""
+        self._closed = True
+        await self.stop(self.active)
+
+    async def next(self, *, themes: bool) -> Download:
+        """Wait for the next download of a theme, or of artwork."""
+        while True:
+            _, _, download = await self._waiting[themes].get()
+            if not download.ended.done():
+                return download
+
+    def report(
+        self,
+        download: Download,
+        status: DownloadStatus,
+        *,
+        error: str | None = None,
+        **fields: object,
+    ) -> None:
+        """Publish how far one download has come."""
+        download.event = download.at(status, error=error, **fields)
+        self._publisher.publish("download", download.event)
+
+    def end(
+        self,
+        download: Download,
+        status: DownloadStatus,
+        *,
+        error: str | None = None,
+        unchanged: bool = False,
+    ) -> None:
+        """End one download, unless it already ended, and say how it did.
+
+        The download owns the write, so a written file is logged as info here
+        while the Assets run that queued it mirrors it at debug.
+        """
+        if download.ended.done():
+            return
+        self._release(download)
+        level = logging.INFO
+        if status is DownloadStatus.FAILED:
+            level = logging.WARNING
+            ending = Ending(JobOutcome.ERROR, f"download failed: {error}")
+        elif status is DownloadStatus.CANCELLED:
+            error = INTERRUPTED_MESSAGE if self._closed else None
+            ending = Ending(JobOutcome.SKIPPED, "download cancelled")
+        elif unchanged:
+            level = logging.DEBUG
+            ending = Ending(
+                JobOutcome.DOWNLOADED,
+                "download is identical to the local file; kept on disk",
+            )
+        elif download.target.collection_id is not None:
+            ending = Ending(JobOutcome.DOWNLOADED, "uploaded to the media server")
+        else:
+            ending = Ending(JobOutcome.DOWNLOADED, "written to disk")
+        entry = log_entry(ending.outcome, download.label, ending.reason)
+        logger.log(level, "Download: %s", entry.format())
+        self.report(download, status, error=error, unchanged=unchanged)
+        download.ended.set_result(ending)
+
+
+def _after_commit(session: AsyncSession, act: Callable[[], None]) -> None:
+    """Run *act* when *session* commits; a transaction that fails leaves it undone."""
+
+    def committed(_session: Session) -> None:
+        act()
+
+    event.listen(session.sync_session, "after_commit", committed, once=True)

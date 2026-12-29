@@ -2,7 +2,6 @@
   import type { CatalogEntryRow } from "../../../generated/rest/types.gen";
   import { confirmAction, createNotifier } from "../../stores/notificationState.svelte";
   import { discardDrafts } from "../../features/catalog/catalogDrafts";
-  import { errorMessage } from "../../utils/errors";
   import { countOf } from "../../utils/plural";
   import PopupSection from "../ui/PopupSection.svelte";
 
@@ -24,14 +23,10 @@
     });
     if (!confirmed) return;
     busy = true;
-    feedback.clear();
-    try {
+    await feedback.attempt("Could not discard the drafts", async () => {
       feedback.success(`Discarded ${countOf(await discardDrafts(targets), "draft")}.`);
-    } catch (error) {
-      feedback.error(errorMessage(error, "Could not discard the drafts"));
-    } finally {
-      busy = false;
-    }
+    });
+    busy = false;
   }
 </script>
 

@@ -5,8 +5,7 @@ lazy from typing import Annotated, Literal
 
 lazy from pydantic import AwareDatetime, Field
 
-lazy from overture.domain import Agreement, CatalogMediaType, MediaType
-lazy from overture.schemas.art import ArtCandidate
+lazy from overture.domain import Agreement, CatalogMediaType
 lazy from overture.schemas.base import PublicText, StrictBaseModel
 
 
@@ -59,88 +58,6 @@ class CatalogStatus(StrictBaseModel):
     last_status: CatalogSyncOutcome = "never_synced"
     last_stats: CatalogSyncStats | None = None
     next_run: datetime | None = None
-
-
-class CatalogSeasonSource(StrictBaseModel):
-    """One catalog season source."""
-
-    season_num: int
-    season_id: int | None = None
-    poster_url: str
-    candidate: ArtCandidate
-
-
-class CatalogSourcesItem(StrictBaseModel):
-    """Item-level catalog sources."""
-
-    poster: list[ArtCandidate] = Field(default_factory=list[ArtCandidate])
-    background: list[ArtCandidate] = Field(default_factory=list[ArtCandidate])
-    youtube_id_overturedb: str | None = None
-    youtube_id_themerrdb: str | None = None
-    #: The catalog entry's name, which its drafts are saved under.
-    entry_key: str | None = None
-
-
-class CatalogSources(StrictBaseModel):
-    """Catalog sources response."""
-
-    found: bool
-    item: CatalogSourcesItem | None = None
-    seasons: list[CatalogSeasonSource] = Field(
-        default_factory=list[CatalogSeasonSource]
-    )
-
-
-class CatalogRecordItem(StrictBaseModel):
-    """Persisted catalog item record."""
-
-    id: int | None = None
-    media_type: MediaType
-    tmdb_id: int | None = None
-    tvdb_id: int | None = None
-    imdb_id: str | None = None
-    title: str | None = None
-    year: int | None = None
-    poster_url: str | None = None
-    background_url: str | None = None
-    youtube_id_overturedb: str | None = None
-    youtube_id_themerrdb: str | None = None
-    no_theme: bool = False
-
-
-class CatalogRecordSeason(StrictBaseModel):
-    """Persisted catalog season record."""
-
-    id: int | None = None
-    catalog_item_id: int
-    season_num: int
-    poster_url: str | None = None
-
-
-class CatalogRecordCollection(StrictBaseModel):
-    """Persisted catalog collection record."""
-
-    id: int | None = None
-    tmdb_id: int
-    title: str
-    poster_url_individual: str | None = None
-    poster_url_matte: str | None = None
-    poster_url_overlay: str | None = None
-    background_url: str | None = None
-    youtube_id_overturedb: str | None = None
-    youtube_id_themerrdb: str | None = None
-    no_theme: bool = False
-
-
-class CatalogRecord(StrictBaseModel):
-    """Catalog record response."""
-
-    found: bool
-    item: CatalogRecordItem | None = None
-    collection: CatalogRecordCollection | None = None
-    seasons: list[CatalogRecordSeason] = Field(
-        default_factory=list[CatalogRecordSeason]
-    )
 
 
 class CatalogSeason(StrictBaseModel):

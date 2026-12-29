@@ -1,15 +1,22 @@
 import { parsedJson } from "../../utils/json";
 import { hasKey, isRecord } from "../../utils/guards";
 import { createMutation, createQuery } from "@tanstack/svelte-query";
-import { SvelteMap } from "svelte/reactivity";
-import { MEDIA_TYPES, UNMANAGED_GROUP } from "../../../generated/settings";
+import {
+  DEFAULT_COLLECTION_RULE,
+  DEFAULT_GENERATOR,
+  DEFAULT_GROUP_POLICY,
+  DIMENSION_LABELS,
+  UNMANAGED_GROUP,
+} from "../../../generated/settings";
 import {
   createCollectionMutation,
   getCollectionGroupPolicyOptions,
   listCollectionGroupsOptions,
   listCollectionPresetsOptions,
   listCollectionsOptions,
+  listPresetUsesQueryKey,
   readCollectionPresetFileMutation,
+  recordPresetUseMutation,
   saveCollectionArtMutation,
   saveCollectionGroupPolicyMutation,
 } from "../../../generated/rest/@tanstack/svelte-query.gen";
@@ -17,7 +24,6 @@ import type {
   CollectionDimensionRead,
   CollectionLibraryCriteriaOutput,
   CollectionPresetFileInput,
-  FilterGroupOutput,
   LibrarySectionRead,
   MediaType,
   PortableCollectionOutput,
@@ -31,29 +37,23 @@ import { storeCollectionDetail } from "../../rest/cache";
 import { queryClient } from "../../rest/queryClient";
 import { goToCollection, goToCollectionsList, goToGroup } from "../../router/routes";
 import { createNotifier } from "../../stores/notificationState.svelte";
-import { settingsState } from "../../stores/settingsState.svelte";
-import { reportBulk } from "../bulkOperations";
+import { reportOutcome } from "../bulkOperations";
 import { emptyGroup, franchiseCriteria } from "../../utils/collections/collectionCriteria";
-import {
-  collectionBody,
-  CollectionRuleForm,
-  defaultGenerator,
-  defaultRule,
-  type DraftKind,
-  dropUnoffered,
-  setLibrary,
-} from "./collectionFormShared.svelte";
+import { CollectionRuleForm, type DraftKind } from "./collectionFormShared.svelte";
 import { CollectionGroupForm } from "./collectionGroupForm.svelte";
-import { CriteriaPreview } from "./criteriaPreview.svelte";
 import { errorMessage } from "../../utils/errors";
-import type { CollectionOptions as Capabilities } from "../libraries.svelte";
-import { PresetUses, type PresetSubject } from "./presetUses.svelte";
+import { librarySummary, type CollectionOptions as Capabilities } from "../libraries.svelte";
 import { countOf } from "../../utils/plural";
 import { openSync } from "./syncShortcut";
 
 /** Whether *value* can be a file Overture exports; the server checks what it holds. */
 function isCollectionsFile(value: unknown): value is CollectionPresetFileInput {
   return isRecord(value);
+}
+
+/** What a set splits by, in a sentence. */
+function dimensionLabel(dimension: keyof typeof DIMENSION_LABELS): string {
+  return DIMENSION_LABELS[dimension].toLowerCase();
 }
 
 /** Something a new set's form found that the person should know before saving. */
@@ -73,11 +73,6 @@ function groupPolicy({ name: _name, generator: _generator, ...policy }: Portable
   return policy;
 }
 
-/** A preset's template, or the one that keeps its *text* as it is; null inherits. */
-function templateOf(template: string | null, text: string | null) {
-  return template || text?.replaceAll("{", "{{").replaceAll("}", "}}") || null;
-}
-
 /** One collection or set of a preset or file, which fills the form. */
 export type PresetItem = {
   listing: PresetListing;
@@ -89,9 +84,7 @@ export type PresetItem = {
 export class CollectionDraft extends CollectionRuleForm {
   readonly defaults;
   readonly options: Capabilities;
-  /** Criteria of a library just left, so swapping one for another keeps them. */
-  readonly lastCriteria = new SvelteMap<MediaType, FilterGroupOutput>();
-  readonly creating = true;
+  readonly collectionId = null;
   readonly manualMembersAllowed = false;
   readonly generated = false;
   kind = $state<DraftKind>("collection");
@@ -102,19 +95,17 @@ export class CollectionDraft extends CollectionRuleForm {
   rule = $derived.by(() => {
     const seed = this.seed();
     const rule = $state({
-      ...defaultRule(),
+      ...DEFAULT_COLLECTION_RULE,
       libraries: this.startingLibraries(seed),
     });
     return rule;
   });
   /** The group a new set saves: its defaults and what it creates. */
   readonly set: CollectionGroupForm;
-  readonly preview: CriteriaPreview;
   readonly request = createMutation(() => createCollectionMutation());
   private readonly groupRequest = createMutation(() => saveCollectionGroupPolicyMutation());
   private readonly artRequest = createMutation(() => saveCollectionArtMutation());
-  /** What collections and sets saved from OvertureDB's presets came from. */
-  private readonly presetUses = new PresetUses(false);
+  private readonly trackRequest = createMutation(() => recordPresetUseMutation());
   /** OvertureDB's presets, whose collections and sets fill the form. */
   readonly presets = createQuery(() => listCollectionPresetsOptions());
   readonly fileRequest = createMutation(() => readCollectionPresetFileMutation());
@@ -146,7 +137,6 @@ export class CollectionDraft extends CollectionRuleForm {
     const queries = this.formQueries();
     this.defaults = queries.defaults;
     this.options = queries.options;
-    this.preview = new CriteriaPreview(() => this);
     this.set = new CollectionGroupForm(libraries, () => []);
   }
 
@@ -171,7 +161,7 @@ export class CollectionDraft extends CollectionRuleForm {
   /** Choose a library in Setup, which a new set spans as well. */
   setLibrary(libraryId: string, chosen: boolean) {
     const seed = this.typeOf(libraryId) === "movie" ? this.seed() : null;
-    setLibrary(this, libraryId, chosen, this.fallbackCriteria(seed));
+    this.chooseLibrary(libraryId, chosen, this.fallbackCriteria(seed));
     this.set.setLibrary(libraryId, chosen);
   }
   /** The group a set saves into: the one named, or else the dimension's name. */
@@ -186,12 +176,6 @@ export class CollectionDraft extends CollectionRuleForm {
   get busy() {
     return this.request.isPending || this.set.busy || this.groupRequest.isPending;
   }
-  private dimensionLabel(dimension: string) {
-    return (
-      this.set.dimensions.find((entry) => entry.dimension === dimension)?.label.toLowerCase() ??
-      dimension
-    );
-  }
   /** The groups that are sets, with what each splits by. */
   private get sets() {
     return (this.groups.data ?? []).flatMap((group) =>
@@ -199,19 +183,10 @@ export class CollectionDraft extends CollectionRuleForm {
     );
   }
 
-  private libraryNames(ids: string[]) {
-    return ids
-      .map((id) => {
-        const library = this.libraries().find((each) => each.id === id);
-        return library ? settingsState.libraryLabel(library) : id;
-      })
-      .join(", ");
-  }
-
   get groupHint(): string | null {
     const set = this.sets.find((entry) => sameName(entry.group, this.collectionGroup));
     return set
-      ? `"${set.group}" is a set that splits by ${this.dimensionLabel(set.dimension)}; this collection sits beside the ones it makes and inherits the group's defaults.`
+      ? `"${set.group}" is a set that splits by ${dimensionLabel(set.dimension)}; this collection sits beside the ones it makes and inherits the group's defaults.`
       : null;
   }
 
@@ -234,7 +209,7 @@ export class CollectionDraft extends CollectionRuleForm {
         {
           tone: "error",
           title: `"${existing.group}" already is a set`,
-          message: `It splits ${this.libraryNames(existing.library_ids)} by ${this.dimensionLabel(existing.dimension)}. Edit that set on its group's page, or name another group.`,
+          message: `It splits ${librarySummary(existing.library_ids, this.libraries())} by ${dimensionLabel(existing.dimension)}. Edit that set on its group's page, or name another group.`,
           group: existing.group,
         },
       ];
@@ -257,8 +232,8 @@ export class CollectionDraft extends CollectionRuleForm {
       if (set.dimension !== this.set.generator?.dimension || shared.length === 0) continue;
       notices.push({
         tone: "warning",
-        title: `"${set.group}" already splits by ${this.dimensionLabel(set.dimension)}`,
-        message: `It covers ${this.libraryNames(shared)}, so this set makes a second collection per value there. Narrow one of them with criteria, or edit that set instead.`,
+        title: `"${set.group}" already splits by ${dimensionLabel(set.dimension)}`,
+        message: `It covers ${librarySummary(shared, this.libraries())}, so this set makes a second collection per value there. Narrow one of them with criteria, or edit that set instead.`,
         group: set.group,
       });
     }
@@ -281,7 +256,10 @@ export class CollectionDraft extends CollectionRuleForm {
   selectKind(kind: DraftKind) {
     this.kind = kind;
     if (kind !== "set") return;
-    this.set.generator ??= defaultGenerator(this.libraryIds);
+    this.set.generator ??= {
+      ...structuredClone(DEFAULT_GENERATOR),
+      library_ids: this.libraryIds,
+    };
     const dimension = this.set.dimensions.find(
       (entry) => entry.dimension === this.set.generator?.dimension,
     );
@@ -310,11 +288,9 @@ export class CollectionDraft extends CollectionRuleForm {
       this.feedback.error(`${file.name} is not a collections file exported from Overture`);
       return;
     }
-    try {
+    await this.feedback.attempt(`Could not read ${file.name}`, async () => {
       this.file = await this.fileRequest.mutateAsync({ body });
-    } catch (error) {
-      this.feedback.error(errorMessage(error, `Could not read ${file.name}`));
-    }
+    });
   }
 
   /**
@@ -322,8 +298,7 @@ export class CollectionDraft extends CollectionRuleForm {
    * media types it holds; the libraries and everything else stay editable.
    */
   applyPreset(item: PresetItem) {
-    const file = item.listing.file;
-    if (!file) return;
+    const { file } = item.listing;
     this.preset = item;
     this.presetArt = null;
     this.presetGroup = null;
@@ -340,13 +315,12 @@ export class CollectionDraft extends CollectionRuleForm {
       file.groups.find(
         (group) => !group.generator && sameName(group.name, collection.collection_group ?? ""),
       ) ?? null;
-    this.presetArt = collection.art;
   }
 
   private fillSet(group: PortableGroupOutput, set: PortableSetOutput) {
     const { media_types: mediaTypes, ...generator } = set;
     const rule = $state({
-      ...defaultRule(),
+      ...DEFAULT_COLLECTION_RULE,
       libraries: this.libraries()
         .filter((library) => mediaTypes.includes(library.media_type))
         .map((library) => ({ library_id: library.id, criteria: emptyGroup() })),
@@ -355,8 +329,9 @@ export class CollectionDraft extends CollectionRuleForm {
     this.rule = rule;
     this.collectionGroup = group.name;
     this.set.reset({
+      ...DEFAULT_GROUP_POLICY,
       ...groupPolicy(group),
-      generator: { ...defaultGenerator(this.libraryIds), ...structuredClone(generator) },
+      generator: { ...structuredClone(generator), library_ids: this.libraryIds },
     });
     // A preset is smart where Plex can keep it so; elsewhere it is regular.
     this.set.dropUnoffered();
@@ -367,34 +342,30 @@ export class CollectionDraft extends CollectionRuleForm {
    * themes stay at Default, which the group and this install decide.
    */
   private fillCollection(collection: PortableCollectionOutput) {
-    for (const mediaType of MEDIA_TYPES) {
-      const criteria = collection.criteria[mediaType];
-      // A library of the kind chosen later starts with the preset's criteria.
-      if (criteria) this.lastCriteria.set(mediaType, criteria);
-    }
+    const {
+      title,
+      collection_group: group,
+      tmdb_collection_id: tmdbCollectionId,
+      criteria: selects,
+      art,
+      ...policy
+    } = collection;
     const rule = $state({
-      ...defaultRule(),
-      minimum_items: collection.minimum_items,
-      smart: collection.smart,
-      limit: collection.limit,
-      order_type: collection.order_type,
-      sort_title_format: templateOf(collection.sort_title_format, collection.sort_title),
-      summary_format: templateOf(collection.summary_format, collection.summary),
-      active_start_mmdd: collection.active_start_mmdd,
-      active_end_mmdd: collection.active_end_mmdd,
-      delete_when_inactive: collection.delete_when_inactive,
+      ...DEFAULT_COLLECTION_RULE,
+      ...policy,
       libraries: this.libraries().flatMap((library) => {
-        const criteria = collection.criteria[library.media_type];
+        const criteria = selects[library.media_type];
         return criteria ? [{ library_id: library.id, criteria: structuredClone(criteria) }] : [];
       }),
     });
     this.kind = "collection";
     this.rule = rule;
-    this.title = collection.title;
-    this.collectionGroup = collection.collection_group ?? "";
-    this.tmdbCollectionId = collection.tmdb_collection_id;
+    this.title = title;
+    this.collectionGroup = group ?? "";
+    this.tmdbCollectionId = tmdbCollectionId;
+    this.presetArt = art;
     // A preset is smart where Plex can keep it so; elsewhere it is regular.
-    dropUnoffered(this);
+    this.dropUnoffered();
   }
 
   /** Give the collection's group its preset's defaults where the group leaves them at Default. */
@@ -437,12 +408,20 @@ export class CollectionDraft extends CollectionRuleForm {
     }
   }
 
-  /** Keep track of the OvertureDB preset item *subject* was saved from, if it was. */
-  private async trackPreset(subject: PresetSubject) {
+  /** Keep track of the OvertureDB preset item *subject* was saved from; failing leaves it saved. */
+  private async trackPreset(subject: { collection_id: number } | { group: string }) {
     const preset = this.preset;
     // A file read from disk has no OvertureDB version to follow.
     if (!preset || preset.listing === this.file || !preset.listing.preset) return;
-    await this.presetUses.record({ ...subject, preset_id: preset.listing.id, item: preset.name });
+    await this.feedback.attempt(
+      "Saved, but OvertureDB's changes to its preset are not tracked",
+      async () => {
+        await this.trackRequest.mutateAsync({
+          body: { ...subject, preset_id: preset.listing.id, item: preset.name },
+        });
+        await queryClient.invalidateQueries({ queryKey: listPresetUsesQueryKey() });
+      },
+    );
   }
 
   /** Save in Overture; with `sync`, then open Sync with only what was saved chosen. */
@@ -455,7 +434,7 @@ export class CollectionDraft extends CollectionRuleForm {
   private async persistCollection() {
     await this.fillGroup();
     const collection = await this.request.mutateAsync({
-      body: collectionBody(this),
+      body: this.body(),
     });
     const artFailure = await this.applyArt(collection.id);
     await this.trackPreset({ collection_id: collection.id });
@@ -464,16 +443,12 @@ export class CollectionDraft extends CollectionRuleForm {
   }
 
   private async saveCollection(sync: boolean) {
-    try {
+    return this.feedback.attempt("Could not save the collection", async () => {
       const { collection, artFailure } = await this.persistCollection();
       goToCollection(collection);
       if (artFailure) this.feedback.error(`"${collection.title}" was ${artFailure}`);
       if (sync) await openSync({ collectionIds: [collection.id] });
-      return true;
-    } catch (error) {
-      this.feedback.error(errorMessage(error, "Could not save the collection"));
-      return false;
-    }
+    });
   }
 
   /** Save the set the form holds into its group, with its preset. */
@@ -512,7 +487,7 @@ export class CollectionDraft extends CollectionRuleForm {
     if (this.busy) return;
     /** The group each saved preset joined; a collection may join none. */
     const groups: (string | null)[] = [];
-    await reportBulk(this.feedback, [], "Could not add the presets", async () => {
+    await reportOutcome(this.feedback, [], "Could not add the presets", async () => {
       const errors: Record<string, string> = {};
       for (const item of items) {
         this.applyPreset(item);

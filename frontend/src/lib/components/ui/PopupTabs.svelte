@@ -1,6 +1,7 @@
 <script lang="ts" generics="T extends string">
   import type Image from "@lucide/svelte/icons/image";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
+  import { navigateTabs } from "../../utils/tabs";
 
   let {
     tabs,
@@ -17,43 +18,11 @@
     idPrefix: string;
     onselect: (tab: T) => void;
   } = $props();
-
-  /** The tab *key* moves to from the one at *index*, wrapping at the ends. */
-  function target(key: string, index: number): (typeof tabs)[number] | undefined {
-    switch (key) {
-      case "ArrowRight": {
-        return tabs[(index + 1) % tabs.length];
-      }
-      case "ArrowLeft": {
-        return tabs.at(Math.max(index, 0) - 1);
-      }
-      case "Home": {
-        return tabs[0];
-      }
-      case "End": {
-        return tabs.at(-1);
-      }
-    }
-    return undefined;
-  }
-
-  /** The arrow keys, Home and End move between tabs, which are one Tab stop. */
-  function onkeydown(event: KeyboardEvent & { currentTarget: HTMLElement }) {
-    const tab = target(
-      event.key,
-      tabs.findIndex((each) => each.id === active),
-    );
-    if (!tab) return;
-    event.preventDefault();
-    onselect(tab.id);
-    const id = CSS.escape(`${idPrefix}-tab-${tab.id}`);
-    event.currentTarget.querySelector<HTMLElement>(`#${id}`)?.focus();
-  }
 </script>
 
 <!-- Rendered in a popup's header under its title, so the tabs never scroll
-     away with the body. -->
-<div class="popup-tabs" role="tablist" aria-label={label} tabindex="-1" {onkeydown}>
+     away with the body. The list is one Tab stop. -->
+<div class="popup-tabs" role="tablist" aria-label={label} tabindex="-1" onkeydown={navigateTabs}>
   {#each tabs as tab (tab.id)}
     <button
       type="button"

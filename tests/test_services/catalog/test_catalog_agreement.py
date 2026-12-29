@@ -2,13 +2,12 @@
 
 lazy import pytest
 
-lazy from overture.db.models.catalog import CatalogCollection
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.domain import ArtType, CollectionPosterStyle, MediaType
 lazy from overture.schemas.catalog import CatalogSelections
 lazy from overture.services.catalog.agreement import collection_agreement
 lazy from tests.helpers.collection_helpers import stored_collection
-lazy from tests.helpers.factories import seed_asset
+lazy from tests.helpers.factories import entry_of, seed_asset
 
 _MATTE = "https://theposterdb.com/api/assets/668235"
 _INDIVIDUAL = "https://image.tmdb.org/t/p/original/saga.jpg"
@@ -41,7 +40,8 @@ def _collection(
 def test_a_collection_poster_is_compared_with_the_style_it_was_selected_as(
     row: MediaCollection, agreement: str | None
 ) -> None:
-    entry = CatalogCollection(
+    entry = entry_of(
+        "collection",
         tmdb_id=10,
         title="Saga",
         poster_url_individual=_INDIVIDUAL,
@@ -55,8 +55,12 @@ def test_a_collection_poster_is_compared_with_the_style_it_was_selected_as(
 
 
 def test_each_collection_slot_is_compared_on_its_own() -> None:
-    entry = CatalogCollection(
-        tmdb_id=10, title="Saga", poster_url_matte=_MATTE, youtube_id_overturedb="t"
+    entry = entry_of(
+        "collection",
+        tmdb_id=10,
+        title="Saga",
+        poster_url_matte=_MATTE,
+        youtube_id_overturedb="t",
     )
 
     assert collection_agreement(

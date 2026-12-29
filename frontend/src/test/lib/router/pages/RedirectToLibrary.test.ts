@@ -4,7 +4,7 @@ import RedirectToLibrary from "../../../../lib/router/pages/RedirectToLibrary.sv
 import { navigate, route } from "../../../../lib/router/routes";
 import { queryClient } from "../../../../lib/rest/queryClient";
 import { mockFetch, mockFetchRoutes, type FetchCall } from "../../../helpers/fetch";
-import { appSettings, catalogStatus, mediaServers } from "../../../helpers/fixtures";
+import { appSettings, catalogStatus } from "../../../helpers/fixtures";
 import { renderWithQueryClient } from "../../../helpers/render";
 
 describe("RedirectToLibrary", () => {
@@ -22,7 +22,7 @@ describe("RedirectToLibrary", () => {
     "selects $expected with movies=$movies and shows=$shows",
     async ({ movies, shows, expected }) => {
       mockFetchRoutes({
-        "/api/settings": appSettings({ media_servers: mediaServers("plex") }),
+        "/api/settings": appSettings(),
         "/api/catalog/status": catalogStatus(),
         "/api/library/libraries": ({ url }: FetchCall) =>
           Response.json(
@@ -90,7 +90,7 @@ describe("RedirectToLibrary", () => {
 
   it.each(["movie", "show"])("stays put while the %s libraries are unread", async (missing) => {
     mockFetchRoutes({
-      "/api/settings": appSettings({ media_servers: mediaServers("plex") }),
+      "/api/settings": appSettings(),
       "/api/catalog/status": catalogStatus(),
       "/api/library/libraries": ({ url }: FetchCall) =>
         url.includes(`media_type=${missing}`)

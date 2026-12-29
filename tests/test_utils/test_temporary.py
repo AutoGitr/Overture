@@ -3,35 +3,18 @@
 lazy from pathlib import Path
 
 lazy from overture.utils.temporary import (
-    OperationDirectory,
     clean_abandoned_operations,
     operation_directory,
 )
 
 
-def test_operation_directory_removes_root_when_empty(tmp_path: Path) -> None:
-    assert not (tmp_path / ".tmp").exists()
-    with operation_directory(tmp_path) as op_dir:
-        assert op_dir.is_dir()
-        assert (tmp_path / ".tmp").is_dir()
-        (op_dir / "file.txt").write_text("content")
+def test_an_operation_directory_goes_with_what_it_holds(tmp_path: Path) -> None:
+    with operation_directory(tmp_path) as name:
+        folder = Path(name)
+        assert folder.is_relative_to(tmp_path)
+        (folder / "file.txt").write_text("content")
 
-    # Once the context exits, the op directory and empty root are cleaned up
-    assert not (tmp_path / ".tmp").exists()
-
-
-def test_an_operation_directory_released_by_its_owner_removes_the_empty_root(
-    tmp_path: Path,
-) -> None:
-    assert not (tmp_path / ".tmp").exists()
-    op = OperationDirectory(tmp_path)
-    op_path = Path(op.name)
-    assert op_path.is_dir()
-    assert (tmp_path / ".tmp").is_dir()
-
-    op.cleanup()
-    assert not op_path.exists()
-    assert not (tmp_path / ".tmp").exists()
+    assert not folder.exists()
 
 
 def test_clean_abandoned_operations_removes_only_owned_temp_dirs(
@@ -71,12 +54,3 @@ def test_clean_abandoned_operations_removes_only_owned_temp_dirs(
     assert db_file.exists()
     assert (backup_dir / "backup.db").exists()
     assert link.is_symlink()
-    # .tmp is preserved because it still contains unrelated items
-    assert tmp_root.exists()
-
-    # Once unrelated items are removed, clean_abandoned_operations cleans the empty root
-    link.unlink()
-    unrelated_file.unlink()
-    unrelated_dir.rmdir()
-    clean_abandoned_operations(tmp_path)
-    assert not tmp_root.exists()

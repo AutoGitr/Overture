@@ -2,15 +2,14 @@
 
 lazy import asyncio
 lazy import os
-lazy from collections.abc import Iterator
 lazy from dataclasses import dataclass, field
 lazy from typing import Any
 
 lazy import httpx2
 
 lazy from overture.catalog_contract.contract import is_object
+lazy from overture.media_servers.connection import server_answer
 lazy from overture.media_servers.errors import MediaServerError
-lazy from overture.media_servers.http_client import server_answer
 lazy from overture.services.auth.credentials import API_KEY_HEADER
 lazy from overture.utils.rate_limit import retry_after_seconds
 
@@ -302,73 +301,6 @@ def field_value(kind: str, operator: str, values: list[dict[str, Any]]) -> Any:
         return None
     text = str(common["value"])
     return text[:3] if operator in {"contains", "does_not_contain"} else text
-
-
-def expected_kind(entry: dict[str, Any], operator: str) -> str:
-    """The kind Overture's rule recommends for one condition on Plex.
-
-    A condition only Plex tests needs a smart collection; one Overture
-    evaluates, itself or through a label it keeps, suits a regular one unless
-    Plex tests it natively.
-    """
-    native = operator in entry["smart_operators"] and not entry["labelled"]
-    return "smart" if native or operator not in entry["operators"] else "regular"
-
-
-def described(group: dict[str, Any]) -> str:
-    """A criteria group as text: its conditions and nested groups."""
-    terms = [
-        f"{condition['field']} {condition['operator']} {condition['value']!r}"
-        if condition.get("kind", "field") == "field"
-        else f"{condition['source']['type']} {condition['operator']}"
-        for condition in group.get("conditions", [])
-    ]
-    terms.extend(f"({described(nested)})" for nested in group.get("groups", []))
-    return f" {group.get('mode', 'all')} ".join(terms)
-
-
-def field_conditions(group: dict[str, Any]) -> Iterator[dict[str, Any]]:
-    """Every field condition in a criteria group and its nested groups."""
-    for condition in group.get("conditions", []):
-        if condition.get("kind", "field") == "field":
-            yield condition
-    for nested in group.get("groups", []):
-        yield from field_conditions(nested)
-
-
-def first_difference(
-    ours: list[str], theirs: list[str], *, complete: tuple[bool, bool]
-) -> tuple[str, bool] | None:
-    """The first title one sorted list holds and the other leaves out.
-
-    Returns the title and whether Plex holds it. A list cut short by the
-    preview may hold more titles past its end, so none past it are compared.
-    """
-    ends = [
-        members[-1].casefold()
-        for members, whole in ((ours, complete[0]), (theirs, complete[1]))
-        if members and not whole
-    ]
-    last = min(ends, default=None)
-    for title in sorted({*ours, *theirs}, key=str.casefold):
-        if last is not None and title.casefold() > last:
-            return None
-        if (title in ours) != (title in theirs):
-            return title, title in theirs
-    return None
-
-
-@dataclass(slots=True, frozen=True)
-class Members:
-    """What one evaluator selects: how many, and the first of them by title."""
-
-    count: int
-    names: list[str]
-
-    @property
-    def whole(self) -> bool:
-        """Whether *names* holds every member."""
-        return len(self.names) == self.count
 
 
 @dataclass(slots=True, frozen=True)

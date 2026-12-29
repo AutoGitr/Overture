@@ -1,33 +1,19 @@
-import type {
-  CatalogEntryRow,
-  CollectionRead,
-  MediaItemSummary,
-} from "../../../generated/rest/types.gen";
+import type { CatalogEntryRow, CollectionRead } from "../../../generated/rest/types.gen";
 import { ASPECT_RATIOS, UNMANAGED_GROUP } from "../../../generated/settings";
-import { hasKey } from "../guards";
 import { present } from "../present";
 import { keysOf } from "../records";
+import type { SelectOption } from "../selectOptions";
 import {
   inCollectionGroup,
   timestamp,
   titleCollator,
   type CollectionGroupRow,
-  type MenuEntry,
+  type ScopeRows,
   type SidebarSortDir,
   type SortScope,
-  type TmdbRow,
 } from "./sidebarShared";
 
 type SortKey = number | string | null;
-
-/** What each list's rows are. */
-type ScopeRows = {
-  library: MediaItemSummary;
-  collections: CollectionRead;
-  overturedb: CatalogEntryRow;
-  groups: CollectionGroupRow;
-  tmdb: TmdbRow;
-};
 
 /** The row's key in each list the sort applies to; rows without one stay last. */
 type SortKeys = { [S in SortScope]?: (row: ScopeRows[S]) => SortKey };
@@ -171,9 +157,9 @@ const SORTS = {
 } as const satisfies Record<string, SortDef>;
 export type SidebarSortField = keyof typeof SORTS;
 
-function sortKey<S extends SortScope>(field: string, scope: S): SortKeys[S] {
-  const sort: SortKeys | undefined = hasKey(SORTS, field) ? SORTS[field] : undefined;
-  return sort?.[scope];
+function sortKey<S extends SortScope>(field: SidebarSortField, scope: S): SortKeys[S] {
+  const sort: SortKeys = SORTS[field];
+  return sort[scope];
 }
 
 /**
@@ -184,14 +170,19 @@ function sortKey<S extends SortScope>(field: string, scope: S): SortKeys[S] {
 export function sortMenu(
   scope: SortScope,
   context: { inGroup?: boolean; plex?: boolean } = {},
-): MenuEntry<SidebarSortField>[] {
+): SelectOption<SidebarSortField>[] {
   const pointless = new Set<SidebarSortField>([
     ...(context.inGroup ? (["group"] as const) : []),
     ...(context.plex === false ? (["home_order"] as const) : []),
   ]);
   return keysOf(SORTS)
     .filter((id) => sortKey(id, scope) && !pointless.has(id))
-    .map((id) => ({ id, label: SORTS[id].label, shortLabel: SORTS[id].shortLabel }));
+    .map((id) => ({ value: id, label: SORTS[id].label }));
+}
+
+/** A sort's name where there is no room for its label. */
+export function shortSortLabel(field: SidebarSortField): string {
+  return SORTS[field].shortLabel;
 }
 
 export type SidebarSortPreference = { field: SidebarSortField; dir: SidebarSortDir };
@@ -210,8 +201,10 @@ export function defaultSortDir(field: SidebarSortField): SidebarSortDir {
 }
 
 /** A list's default sort: its first, ascending. */
-export function defaultSort(fields: readonly MenuEntry<SidebarSortField>[]): SidebarSortPreference {
-  return { field: fields[0]?.id ?? "title", dir: "asc" };
+export function defaultSort(
+  fields: readonly SelectOption<SidebarSortField>[],
+): SidebarSortPreference {
+  return { field: fields[0]?.value ?? "title", dir: "asc" };
 }
 
 export function normalizeSortPreference(value: unknown, scope: SortScope): SidebarSortPreference {
@@ -220,7 +213,7 @@ export function normalizeSortPreference(value: unknown, scope: SortScope): Sideb
   const dir = "dir" in stored ? stored.dir : undefined;
   const menu = sortMenu(scope);
   return {
-    field: menu.find((entry) => entry.id === field)?.id ?? defaultSort(menu).field,
+    field: menu.find((entry) => entry.value === field)?.value ?? defaultSort(menu).field,
     dir: dir === "desc" ? "desc" : "asc",
   };
 }
@@ -287,13 +280,13 @@ export function sortCollectionGroups(
 export function sortBy<S extends SortScope, T extends ScopeRows[S]>(
   rows: T[],
   scope: S,
-  field: string | undefined,
-  dir: SidebarSortDir | undefined,
+  field: SidebarSortField,
+  dir: SidebarSortDir,
 ): T[] {
-  // A list's own sorts take its row type; an unknown field sorts by title.
+  // A list beside the one shown is given that one's sort, which it may not have.
   const key = present<(row: ScopeRows[S]) => SortKey>(
-    sortKey(field ?? "title", scope) ?? sortKey("title", scope),
+    sortKey(field, scope) ?? sortKey("title", scope),
     "The list's title sort",
   );
-  return sortRows(rows, key, dir ?? "asc");
+  return sortRows(rows, key, dir);
 }

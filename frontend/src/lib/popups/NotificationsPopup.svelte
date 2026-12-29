@@ -10,7 +10,6 @@
   import { createNotifier } from "../stores/notificationState.svelte";
   import { uiState } from "../stores/uiState.svelte";
   import { present } from "../utils/present";
-  import { errorMessage } from "../utils/errors";
   import DataStatus from "../components/ui/DataStatus.svelte";
   import PendingButton from "../components/ui/PendingButton.svelte";
   import PopupShell from "../components/ui/PopupShell.svelte";
@@ -39,8 +38,7 @@
   let busy = $derived(saveRequest.isPending || testRequest.isPending);
 
   async function save() {
-    feedback.clear();
-    try {
+    await feedback.attempt("Failed to save the notification settings", async () => {
       const saved = await saveRequest.mutateAsync({
         body: {
           rules: present(rules.current, "The notification rules").map(
@@ -51,19 +49,14 @@
       queryClient.setQueryData(getNotificationsOptions().queryKey, saved);
       uiState.closePopup();
       feedback.success("Notification settings saved.");
-    } catch (error) {
-      feedback.error(errorMessage(error, "Failed to save the notification settings"));
-    }
+    });
   }
 
   async function sendTest() {
-    feedback.clear();
-    try {
+    await feedback.attempt("Failed to send the test notification", async () => {
       await testRequest.mutateAsync({});
       feedback.success(`Test notification sent to ${service}.`);
-    } catch (error) {
-      feedback.error(errorMessage(error, "Failed to send the test notification"));
-    }
+    });
   }
 </script>
 

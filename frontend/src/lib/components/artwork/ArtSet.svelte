@@ -35,7 +35,6 @@
   import { invalidateArtSets } from "../../rest/cache";
   import { createNotifier } from "../../stores/notificationState.svelte";
   import { SET_GAP, SET_PADDING, aspectOf, type PlacedSet } from "../../utils/artwork/setLayout";
-  import { errorMessage } from "../../utils/errors";
   import { buildMediuxSetUrl } from "../../utils/externalLinks";
   import { countOf } from "../../utils/plural";
   import { present } from "../../utils/present";
@@ -131,7 +130,7 @@
     feedback.clear();
     const { kind, set_id } = row;
     const body = { slots: chosen.map((piece) => piece.slot) };
-    try {
+    await feedback.attempt("Could not apply the Set", async () => {
       const { applied, errors } =
         owner.kind === "item"
           ? await applyToItem.mutateAsync({ path: { item_id: owner.id, kind, set_id }, body })
@@ -142,9 +141,7 @@
       const done = `Applied ${countOf(applied, "image")} by ${row.creator}.`;
       if (errors.length > 0) feedback.error(`${done} ${errors.join(" ")}`);
       else feedback.success(done);
-    } catch (error) {
-      feedback.error(errorMessage(error, "Could not apply the Set"));
-    }
+    });
   }
 </script>
 
@@ -215,8 +212,8 @@
       {#snippet placeholder()}<span class="text-muted">No preview</span>{/snippet}
     </FallbackImage>
     <span class="badges">
-      {#if piece.selected}<span class="badge badge-success">In use</span>{/if}
-      {#if !piece.in_library}<span class="badge badge-muted">Not in library</span>{/if}
+      {#if piece.selected}<span class="badge" data-tone="success">In use</span>{/if}
+      {#if !piece.in_library}<span class="badge" data-tone="muted">Not in library</span>{/if}
     </span>
   </button>
 {/snippet}

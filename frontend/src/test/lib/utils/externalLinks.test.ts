@@ -1,24 +1,23 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  type DetailSubject,
+  type LinkedRecord,
   buildImdbUrl,
   buildMediuxUrl,
   buildPosterDbUrl,
   buildTmdbUrl,
   buildTvdbUrl,
 } from "../../../lib/utils/externalLinks";
-import { mediaItem, season as fixtureSeason } from "../../helpers/fixtures";
+import { mediaItem } from "../../helpers/fixtures";
 
 const item = mediaItem({ id: 1, title: "Show", media_type: "show", tmdb_id: 117_648 });
-const season = fixtureSeason({ id: 10, media_item_id: 1, season_num: 2 });
 
 describe("buildTmdbUrl", () => {
   it.each([
     ["poster", "posters"],
     ["background", "backdrops"],
   ] as const)("opens collection %s artwork directly", (artType, section) => {
-    const collection: DetailSubject = {
+    const collection: LinkedRecord = {
       title: "Saga",
       year: null,
       media_type: "collection",
@@ -26,22 +25,18 @@ describe("buildTmdbUrl", () => {
       tvdb_id: null,
       imdb_id: null,
     };
-    expect(buildTmdbUrl(collection, "art", artType, null)).toBe(
+    expect(buildTmdbUrl(collection, artType)).toBe(
       `https://www.themoviedb.org/collection/10/images/${section}`,
     );
-    expect(buildTmdbUrl(collection, "themes", artType, null)).toBe(
-      "https://www.themoviedb.org/collection/10",
-    );
+    expect(buildTmdbUrl(collection, "theme")).toBe("https://www.themoviedb.org/collection/10");
   });
 
   it("keeps the season grid on the item page until drill-down", () => {
-    expect(buildTmdbUrl(item, "art", "season_poster", null)).toBe(
-      "https://www.themoviedb.org/tv/117648",
-    );
+    expect(buildTmdbUrl(item, "seasons")).toBe("https://www.themoviedb.org/tv/117648");
   });
 
   it("uses season-specific links after drill-down", () => {
-    expect(buildTmdbUrl(item, "art", "season_poster", season)).toBe(
+    expect(buildTmdbUrl(item, "season:2")).toBe(
       "https://www.themoviedb.org/tv/117648/season/2/images/posters",
     );
   });

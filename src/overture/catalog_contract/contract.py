@@ -2,7 +2,7 @@
 
 lazy import json
 lazy import re
-lazy from collections.abc import Iterable, Iterator
+lazy from collections.abc import Iterable
 lazy from dataclasses import dataclass
 lazy from datetime import datetime
 lazy from pathlib import Path
@@ -234,10 +234,6 @@ ASPECT_TOLERANCE = 0.01
 #: The shortest and longest theme OvertureDB takes, in seconds: a shorter one
 #: is a sting rather than a theme, and a longer one a soundtrack.
 THEME_SECONDS_RANGE: tuple[int, int] = (20, 600)
-#: How the art sources catalog entries may link to are named, in source order.
-CATALOG_ART_SOURCE_LABELS: tuple[str, ...] = tuple(
-    source.label for source in _ART_SOURCES if source.catalog
-)
 #: How each art source is named to people, by its name.
 ART_SOURCE_LABELS: frozendict[str, str] = frozendict(
     {source.name: source.label for source in _ART_SOURCES}
@@ -526,6 +522,46 @@ def entry_identities(entry: Identified) -> list[Identity]:
     ]
 
 
+def season_posters(entry: Entry) -> dict[int, str]:
+    """Return an entry's season posters, by season number."""
+    return {
+        season["season_num"]: season["poster_url"]
+        for season in entry.get("seasons", [])
+    }
+
+
+def replaced_fields(held: Entry, given: Entry) -> list[str]:
+    """Name the fields where *given* puts another value in place of one *held* has.
+
+    A season is named ``seasons.<number>``. A field *given* leaves empty
+    replaces nothing, and neither does the theme ThemerrDB already gives.
+    Saying that a title has no theme replaces the one held.
+    """
+
+    def replaces(name: str) -> bool:
+        old, new = held.get(name), given.get(name)
+        if name == "youtube_id_overturedb":
+            if given.get("no_theme"):
+                return old is not None
+            if new == held["youtube_id_themerrdb"]:
+                return False
+        return old is not None and new is not None and old != new
+
+    posters = season_posters(held)
+    return [
+        *(
+            name
+            for name in entry_fields(held["media_type"])
+            if name != "seasons" and replaces(name)
+        ),
+        *(
+            f"seasons.{number}"
+            for number, url in season_posters(given).items()
+            if posters.get(number, url) != url
+        ),
+    ]
+
+
 def entry_art_urls(entry: Entry) -> list[tuple[str, str]]:
     """Return each artwork link of an entry with the path it sits at."""
     fields = [
@@ -556,8 +592,7 @@ def _integer(_checker: TypeChecker, value: object) -> bool:
 
 
 _TYPES: TypeChecker = Draft202012Validator.TYPE_CHECKER
-# jsonschema's stubs leave the factory's version parameter untyped.
-_Validator = validators.create(  # pyright: ignore[reportUnknownMemberType]
+_Validator = validators.create(  # pyright: ignore[reportUnknownMemberType] -- jsonschema's stubs leave its version parameter untyped
     meta_schema=Draft202012Validator.META_SCHEMA,
     validators=Draft202012Validator.VALIDATORS,
     type_checker=_TYPES.redefine("integer", _integer),
@@ -676,15 +711,17 @@ def dump_catalog(header: CatalogHeader, entries: Iterable[Entry]) -> bytes:
     )
 
 
-def read_catalog(lines: Iterable[bytes]) -> Iterator[Entry]:
-    """Validate the header line, then yield each entry line once it is valid.
+def read_catalog(data: bytes) -> list[Entry]:
+    """Return the entries of a published catalog.
 
-    Identity uniqueness spans the whole catalog, so callers enforce it.
+    Raises:
+        ValueError: The header or an entry breaks the contract, or two entries
+            name the same title.
     """
-    records = iter(lines)
-    validate_header(_record(next(records, b"")))
-    for line in records:
-        yield validate_entry(_record(line))
+    lines = data.splitlines() or [b""]
+    header, *records = [_record(line) for line in lines]
+    validate_header(header)
+    return validate_entries(records)
 
 
 def _record(line: bytes) -> object:
@@ -699,11 +736,8 @@ def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 
 # Presets: ready-made collections, sets and groups Overture copies into a
-# library. Overture's models define their shape: it generates
-# preset.schema.json and preset-vocabulary.json, so both sides test the same
-# fields, operators, sources and dimensions. A preset says what its
-# collections are; how they are shown, their art and themes, and what they
-# request or label follow the defaults of the install adding them.
+# library. Overture's models define and check them; the contract holds what
+# both sides name them by.
 
 #: The version of the preset file format and of the published presets bundle.
 #: It increases only when Overture could not read a preset as it stands.
@@ -712,8 +746,6 @@ PRESET_VERSION = 2
 PRESET_ID_PATTERN = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 #: The repository folder preset files and their image folders live in.
 PRESET_DIR = "data/presets"
-#: The art sources a preset may link to; ``overturedb`` serves its own images.
-PRESET_ART_SOURCES = ("tmdb", "tpdb", "fanart", "tvdb", "mediux", "overturedb")
 #: The issue form that contributes a preset.
 PRESET_ISSUE_FORM = "preset.yml"
 #: The issue form field each part of a preset contribution fills.
@@ -731,288 +763,6 @@ PRESET_ISSUE_FORM_FIELDS: frozendict[str, str] = frozendict(
         "remove": "remove",
     }
 )
-
-PRESET_SCHEMA = _schema("preset.schema.json")
-PRESET_VOCABULARY = _schema("preset-vocabulary.json")
-Draft202012Validator.check_schema(PRESET_SCHEMA)
-_PRESET_VALIDATOR: Validator = _Validator(PRESET_SCHEMA)
-
-
-def preset_repo_path(preset_id: str) -> str:
-    """Return the repository path of a preset's file: ``data/presets/decades.json``."""
-    return f"{PRESET_DIR}/{preset_id}.json"
-
-
-def preset_image_url(preset_id: str, name: str) -> str:
-    """Return the published link of an image in a preset's folder."""
-    source = next(source for source in _ART_SOURCES if source.name == "overturedb")
-    return f"https://{source.host}{source.canonical.format(file=f'{preset_id}/{name}')}"
-
-
-def preset_image_path(url: str) -> str | None:
-    """Return the repository path of a preset image link, or None for other art."""
-    if art_source(url) != "overturedb":
-        return None
-    file = urlsplit(canonical_art_url(url)).path.removeprefix("/OvertureDB/presets/")
-    return f"{PRESET_DIR}/{file}"
-
-
-def _criteria(preset: dict[str, Any]) -> Iterator[tuple[str, str, dict[str, Any]]]:
-    """Yield each criteria group of a preset as (path, media type, group)."""
-    for index, collection in enumerate(preset.get("collections", [])):
-        for media_type, group in collection["criteria"].items():
-            yield f"collections.{index}.criteria.{media_type}", media_type, group
-    for index, group in enumerate(preset.get("groups", [])):
-        generator = group.get("generator")
-        if generator is None:
-            continue
-        path = f"groups.{index}.generator"
-        for media_type in generator["media_types"]:
-            if (shared := generator.get("criteria")) is not None:
-                yield f"{path}.criteria", media_type, shared
-            for number, value in enumerate(generator.get("custom_values", [])):
-                if (criteria := value["criteria"].get(media_type)) is not None:
-                    yield (
-                        f"{path}.custom_values.{number}.criteria.{media_type}",
-                        media_type,
-                        criteria,
-                    )
-
-
-def _conditions(group: dict[str, Any]) -> Iterator[dict[str, Any]]:
-    yield from group.get("conditions", [])
-    for nested in group.get("groups", []):
-        yield from _conditions(nested)
-
-
-def _condition_problem(condition: dict[str, Any], media_type: str) -> str | None:
-    vocabulary = PRESET_VOCABULARY
-    if condition["kind"] == "source":
-        source = condition["source"]
-        spec = vocabulary["sources"][source["type"]]
-        if media_type not in spec["media_types"]:
-            return f"the {source['type']} source cannot select {media_type}s"
-        if (
-            source["type"] == "tmdb_chart"
-            and media_type not in (vocabulary["charts"][source["chart"]])
-        ):
-            return f"TMDB has no {source['chart']} chart of {media_type}s"
-        return None
-    field = vocabulary["fields"][condition["field"]]
-    if not field["portable"]:
-        return f"{condition['field']} names something only one install has"
-    if media_type not in field["media_types"]:
-        return f"{condition['field']} cannot be tested on {media_type}s"
-    if condition["operator"] not in vocabulary["operators"][field["kind"]]:
-        return f"{condition['field']} cannot use the {condition['operator']} operator"
-    return None
-
-
-def _media_types(preset: dict[str, Any]) -> set[str]:
-    return {media_type for _, media_type, _ in _criteria(preset)} | {
-        media_type
-        for group in preset.get("groups", [])
-        if (generator := group.get("generator")) is not None
-        for media_type in generator["media_types"]
-    }
-
-
-def preset_art_urls(preset: dict[str, Any]) -> list[tuple[str, str]]:
-    """Return each artwork link of a preset with the path it sits at."""
-    return [
-        (f"collections.{index}.art.{slot}.url", art[slot]["url"])
-        for index, collection in enumerate(preset.get("collections", []))
-        if (art := collection.get("art"))
-        for slot in ("poster", "background")
-        if art.get(slot)
-    ]
-
-
-def validate_preset(value: object, *, published: bool) -> dict[str, Any]:
-    """Validate a preset file, as OvertureDB publishes it when *published*.
-
-    An export from Overture need not describe itself; a published preset
-    does, and links only to preset art sources in their canonical form.
-
-    Raises:
-        ValueError: Naming the first part of the preset that is refused.
-    """
-    preset: dict[str, Any] = _validated(value, _PRESET_VALIDATOR, "Preset")
-    _distinct_items(preset)
-    for path, media_type, group in _criteria(preset):
-        for condition in _conditions(group):
-            if problem := _condition_problem(condition, media_type):
-                raise ValueError(f"Preset contract violation at {path}: {problem}")
-    _set_dimensions(preset)
-    if published:
-        _published_preset(preset)
-    return preset
-
-
-def _distinct_items(preset: dict[str, Any]) -> None:
-    """Require something to add, each once, as Overture's models do."""
-    if not preset.get("groups") and not preset.get("collections"):
-        raise ValueError("Preset contract violation at root: add a collection or a set")
-    for kind, key in (("groups", "name"), ("collections", "title")):
-        names = [item[key].strip().casefold() for item in preset.get(kind, [])]
-        if len(names) != len(set(names)):
-            raise ValueError(
-                f"Preset contract violation at {kind}: give each its own {key}"
-            )
-
-
-def _set_dimensions(preset: dict[str, Any]) -> None:
-    """Require each set's dimension to hold its media types."""
-    for index, group in enumerate(preset.get("groups", [])):
-        generator = group.get("generator")
-        if generator is None:
-            continue
-        dimension = PRESET_VOCABULARY["dimensions"][generator["dimension"]]
-        for media_type in generator["media_types"]:
-            if media_type not in dimension["media_types"]:
-                raise ValueError(
-                    f"Preset contract violation at groups.{index}.generator: "
-                    f"{generator['dimension']} sets cannot hold {media_type}s"
-                )
-        for number, value in enumerate(generator.get("custom_values", [])):
-            if extra := set(value["criteria"]) - set(generator["media_types"]):
-                raise ValueError(
-                    "Preset contract violation at "
-                    f"groups.{index}.generator.custom_values.{number}.criteria: "
-                    f"the set holds no {', '.join(sorted(extra))}s"
-                )
-
-
-def _plex_tests(criteria: dict[str, Any], media_type: str) -> bool:
-    """Whether Plex tests every condition of *criteria* on *media_type* itself."""
-    return all(
-        condition["kind"] == "field"
-        and media_type in PRESET_VOCABULARY["fields"][condition["field"]]["plex"]
-        for condition in _conditions(criteria)
-    )
-
-
-def preset_smart(item: dict[str, Any], *, generator: bool) -> bool:
-    """Whether a preset's collection, or a set (*generator*), is smart.
-
-    It is smart exactly when Plex tests all it selects by, for every media type
-    it holds: Plex then keeps it current and per user without the labels
-    Overture would otherwise keep on the titles. A list, or a fact only TMDB
-    has, keeps it regular.
-    """
-    if not generator:
-        return all(
-            _plex_tests(criteria, media_type)
-            for media_type, criteria in item["criteria"].items()
-        )
-    dimension = PRESET_VOCABULARY["dimensions"][item["dimension"]]
-    return all(
-        media_type in dimension["plex"]
-        and _plex_tests(item.get("criteria") or {}, media_type)
-        and all(
-            _plex_tests(value["criteria"][media_type], media_type)
-            for value in item.get("custom_values", [])
-            if media_type in value["criteria"]
-        )
-        for media_type in item["media_types"]
-    )
-
-
-def _smart(preset: dict[str, Any]) -> None:
-    """Require each collection and set to be smart as :func:`preset_smart` says."""
-    items = [
-        *(
-            (f"collections.{index}", collection, False)
-            for index, collection in enumerate(preset.get("collections", []))
-        ),
-        *(
-            (f"groups.{index}.generator", group["generator"], True)
-            for index, group in enumerate(preset.get("groups", []))
-            if group.get("generator") is not None
-        ),
-    ]
-    for path, item, generator in items:
-        smart = preset_smart(item, generator=generator)
-        if item.get("smart", False) != smart:
-            raise ValueError(
-                f"Preset contract violation at {path}.smart: set it to "
-                f"{str(smart).lower()}, as "
-                + (
-                    "Plex tests all it selects by"
-                    if smart
-                    else "it selects by a list or a fact Plex lacks"
-                )
-            )
-
-
-def _published_preset(preset: dict[str, Any]) -> None:
-    metadata = preset.get("preset")
-    if metadata is None:
-        raise ValueError("Preset contract violation at preset: describe the preset")
-    if unlisted := _media_types(preset) - set(metadata["media_types"]):
-        raise ValueError(
-            "Preset contract violation at preset.media_types: add "
-            + ", ".join(sorted(unlisted))
-        )
-    _smart(preset)
-    for path, url in preset_art_urls(preset):
-        try:
-            canonical = canonical_art_url(url)
-        except ValueError as exc:
-            raise ValueError(f"Preset contract violation at {path}: {exc}") from exc
-        if art_source(canonical) not in PRESET_ART_SOURCES:
-            labels = [
-                source.label
-                for source in _ART_SOURCES
-                if source.name in PRESET_ART_SOURCES
-            ]
-            raise ValueError(
-                f"Preset contract violation at {path}: artwork must come from "
-                f"{', '.join(labels[:-1])} or {labels[-1]}"
-            )
-        if canonical != url:
-            raise ValueError(
-                f"Preset contract violation at {path}: artwork link must use "
-                f"its canonical form {canonical}"
-            )
-        image = preset_image_path(url)
-        if image is not None and not image.startswith(
-            f"{PRESET_DIR}/{metadata['id']}/"
-        ):
-            raise ValueError(
-                f"Preset contract violation at {path}: link the preset's own images"
-            )
-
-
-def preset_requires(preset: dict[str, Any]) -> list[str]:
-    """Return the integrations a preset's criteria and sets need, sorted."""
-    vocabulary = PRESET_VOCABULARY
-    needs: set[str | None] = set()
-    for _, _, group in _criteria(preset):
-        needs.update(
-            vocabulary["sources"][condition["source"]["type"]]["requires"]
-            if condition["kind"] == "source"
-            else vocabulary["fields"][condition["field"]]["requires"]
-            for condition in _conditions(group)
-        )
-    for group in preset.get("groups", []):
-        if (generator := group.get("generator")) is not None:
-            needs.add(vocabulary["dimensions"][generator["dimension"]]["requires"])
-    return sorted(need for need in needs if need is not None)
-
-
-def _set(value: object) -> object:
-    """*value* without the nulls that leave a setting unset, at any depth."""
-    if is_object(value):
-        return {key: _set(item) for key, item in value.items() if item is not None}
-    if is_array(value):
-        return [_set(item) for item in value]
-    return value
-
-
-def preset_text(preset: dict[str, Any]) -> str:
-    """Return a preset file as it is written: only what it sets, indented."""
-    return json.dumps(_set(preset), indent=2, ensure_ascii=False) + "\n"
 
 
 def dump_presets(header: BundleHeader, presets: Iterable[dict[str, Any]]) -> bytes:

@@ -1,4 +1,5 @@
 import type { Snippet } from "svelte";
+import { errorMessage } from "../utils/errors";
 
 export type NoticeTone = "success" | "info" | "warning" | "error";
 
@@ -203,7 +204,11 @@ class NotificationState {
 export const notificationState = new NotificationState();
 
 type ToastFn = (message: string, options?: ToastOptions) => number;
-export type Notifier = Record<NoticeTone, ToastFn> & { clear: () => void };
+export type Notifier = Record<NoticeTone, ToastFn> & {
+  clear: () => void;
+  /** Do *work*, saying why it failed, or *failure* without a reason; resolves whether it succeeded. */
+  attempt: (failure: string, work: () => Promise<unknown>) => Promise<boolean>;
+};
 
 /**
  * A notification slot for one component or workflow: each new message
@@ -222,12 +227,23 @@ export function createNotifier(): Notifier {
       current = notificationState.show(tone, message, options);
       return current;
     };
+  const error = show("error");
   return {
     success: show("success"),
     info: show("info"),
     warning: show("warning"),
-    error: show("error"),
+    error,
     clear,
+    attempt: async (failure, work) => {
+      clear();
+      try {
+        await work();
+        return true;
+      } catch (error_) {
+        error(errorMessage(error_, failure));
+        return false;
+      }
+    },
   };
 }
 

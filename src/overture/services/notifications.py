@@ -7,9 +7,8 @@ and sends one ``POST`` in the format of the service the URL names (see
 
 lazy import asyncio
 lazy import logging
-lazy from collections.abc import Callable, Mapping
+lazy from collections.abc import Mapping
 
-lazy import httpx2
 lazy from sqlmodel import select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -17,13 +16,12 @@ lazy from overture.config import Settings
 lazy from overture.db.models.notification import NotificationRule
 lazy from overture.db.session import Database
 lazy from overture.domain import (
-    NOTIFIABLE_KINDS,
     JobKind,
     JobOutcome,
     LifecycleStatus,
     NotifyCompleted,
 )
-lazy from overture.integrations.http import create_client
+lazy from overture.integrations.http import JsonClient
 lazy from overture.integrations.notify import (
     NotifyLevel,
     NotifyMessage,
@@ -31,29 +29,20 @@ lazy from overture.integrations.notify import (
     notify_service,
 )
 lazy from overture.jobs.progress_log import CHANGE_OUTCOMES
-lazy from overture.schemas.common import JobEnvelope, Status, StatusResponse
+lazy from overture.schemas.common import Status, StatusResponse
+lazy from overture.schemas.jobs import JobEvent
 lazy from overture.schemas.notifications import (
     NotificationRuleRead,
     NotificationRuleWrite,
     NotificationSettingsRead,
     NotificationSettingsUpdate,
 )
-lazy from overture.utils.errors import ConflictError, UnavailableError, UpstreamError
-lazy from overture.utils.security import sanitise_error
+lazy from overture.utils.errors import ConflictError, UpstreamError
+lazy from overture.utils.security import Redactor
 lazy from overture.utils.text import sentence_case
-lazy from overture.ws.events import EventPublisher, event_model
+lazy from overture.ws.events import EventPublisher
 
 logger = logging.getLogger(__name__)
-
-_TERMINAL = (LifecycleStatus.COMPLETED, LifecycleStatus.STOPPED, LifecycleStatus.FAILED)
-#: The events that end a run, and the kind and ending of each.
-_ENDINGS: Mapping[str, tuple[JobKind, LifecycleStatus]] = frozendict(
-    {
-        f"{kind.event_prefix}.{status}": (kind, status)
-        for kind in NOTIFIABLE_KINDS
-        for status in _TERMINAL
-    }
-)
 
 
 async def notification_rules(
@@ -65,7 +54,7 @@ async def notification_rules(
         kind: NotificationRuleWrite.model_validate(
             saved[kind].model_dump() if kind in saved else {"kind": kind}
         )
-        for kind in NOTIFIABLE_KINDS
+        for kind in JobKind
     }
 
 
@@ -83,20 +72,16 @@ def _summary(outcomes: Mapping[JobOutcome, int]) -> str:
 
 
 def message_for(
-    rule: NotificationRuleWrite,
-    status: LifecycleStatus,
-    envelope: JobEnvelope,
-    *,
-    secrets: tuple[str, ...],
+    rule: NotificationRuleWrite, ended: JobEvent, redactor: Redactor
 ) -> NotifyMessage | None:
-    """Return what *rule* announces for a run that ended with *status*, if anything."""
-    if rule.scheduled_only and envelope.schedule is None:
+    """Return what *rule* announces for a run that *ended*, if anything."""
+    if rule.scheduled_only and ended.schedule is None:
         return None
-    error = envelope.job.error
-    detail = None if error is None else sanitise_error(error.message, secrets=secrets)
-    outcomes = envelope.log_targets
+    error = ended.error
+    detail = None if error is None else redactor.text(error)
+    outcomes = ended.log_targets
     errors = outcomes.get(JobOutcome.ERROR, 0)
-    match status:
+    match ended.status:
         case LifecycleStatus.FAILED if rule.failed:
             body, level = (
                 detail or "See the run's log.",
@@ -116,7 +101,7 @@ def message_for(
             level = NotifyLevel.WARNING if errors else NotifyLevel.SUCCESS
         case _:
             return None
-    return NotifyMessage(title=_title(rule.kind, status), body=body, level=level)
+    return NotifyMessage(title=_title(rule.kind, ended.status), body=body, level=level)
 
 
 class RunNotifier:
@@ -126,32 +111,42 @@ class RunNotifier:
         self._url = app_config.NOTIFY_URL.get_secret_value()
         self.service = notify_service(self._url) if self._url else None
         self._database = database
-        self._secrets = tuple(app_config.secret_values())
-        self._client: httpx2.AsyncClient | None = None
+        self._redactor = Redactor(app_config.secret_values())
+        # The URL holds its credentials, so a failure names only the status, or
+        # the kind of error.
+        self._client = JsonClient(self.service.label) if self.service else None
         self._sending: set[asyncio.Task[None]] = set()
+        #: The run of each kind whose end was last seen.
+        self._ended: dict[JobKind, str] = {}
 
-    def observe(self, event: str, payload: object) -> None:
-        """Start announcing the run *event* ends, when its rule says to."""
-        ending = _ENDINGS.get(event)
-        if self.service is None or ending is None:
+    def observe(self, event: JobEvent) -> None:
+        """Start announcing the run *event* ends, when its rule says to.
+
+        A result sent again, as its findings changed, ends no run.
+        """
+        if (
+            self.service is None
+            or not event.status.terminal
+            or self._ended.get(event.kind) == event.run_id
+        ):
             return
-        task = asyncio.create_task(self._announce(event, *ending, payload))
+        self._ended[event.kind] = event.run_id
+        task = asyncio.create_task(self._announce(event))
         self._sending.add(task)
         task.add_done_callback(self._sending.discard)
 
-    async def _announce(
-        self, event: str, kind: JobKind, status: LifecycleStatus, payload: object
-    ) -> None:
-        envelope = event_model(event, payload, JobEnvelope)
+    async def _announce(self, ended: JobEvent) -> None:
         async with self._database.read_session() as session:
-            rule = (await notification_rules(session))[kind]
-        message = message_for(rule, status, envelope, secrets=self._secrets)
+            rule = (await notification_rules(session))[ended.kind]
+        message = message_for(rule, ended, self._redactor)
         if message is None:
             return
         try:
             await self.send(message)
         except UpstreamError as exc:
-            logger.warning("Could not send the %s notification: %s", kind.label, exc)
+            logger.warning(
+                "Could not send the %s notification: %s", ended.kind.label, exc
+            )
 
     async def send(self, message: NotifyMessage) -> None:
         """Send *message* to ``NOTIFY_URL``.
@@ -161,33 +156,18 @@ class RunNotifier:
             UpstreamError: When the service refuses it.
             UnavailableError: When the service cannot be reached.
         """
-        if self.service is None:
+        if self.service is None or self._client is None:
             raise ConflictError("Set NOTIFY_URL to send notifications")
-        self._client = self._client or create_client()
-        # The URL holds its credentials, so a failure names only the status, or
-        # the kind of error.
-        try:
-            response = await self._client.post(
-                self._url, **notify_request(self.service, message)
-            )
-            response.raise_for_status()
-        except httpx2.HTTPStatusError as exc:
-            status = exc.response.status_code
-            raise UpstreamError(
-                f"The service refused the notification: HTTP {status}"
-            ) from exc
-        except httpx2.HTTPError as exc:
-            raise UnavailableError(
-                f"Could not reach the service: {type(exc).__name__}"
-            ) from exc
+        await self._client.send(
+            "POST", self._url, **notify_request(self.service, message)
+        )
 
     async def close(self) -> None:
         """Let notifications being sent finish, then close the client."""
         if self._sending:
             await asyncio.gather(*self._sending, return_exceptions=True)
         if self._client is not None:
-            await self._client.aclose()
-            self._client = None
+            await self._client.close()
 
 
 class NotificationSettings:
@@ -247,19 +227,8 @@ class NotifyingPublisher:
         self._inner = inner
         self._notifier = notifier
 
-    async def broadcast(
-        self,
-        event: str,
-        payload: object = None,
-        *,
-        before_publish: Callable[[], None] | None = None,
-    ) -> None:
+    def publish(self, event: str, payload: object = None) -> None:
         """Publish *event*, then let the notifier announce the run it ends."""
-        await self._inner.broadcast(event, payload, before_publish=before_publish)
-        self._notifier.observe(event, payload)
-
-    async def broadcast_built(
-        self, builder: Callable[[], tuple[str, object] | None]
-    ) -> None:
-        """Publish what *builder* builds: a change to a run's result, not its end."""
-        await self._inner.broadcast_built(builder)
+        self._inner.publish(event, payload)
+        if isinstance(payload, JobEvent):
+            self._notifier.observe(payload)

@@ -36,7 +36,7 @@ describe("settingsState", () => {
     expect(settingsState.current.workflow).toBe("art_and_themes");
     expect(settingsState.current.auto_match_art).toBe(DEFAULT_APP_SETTINGS.auto_match_art);
     expect(settingsState.media_server_name).toBe("Jellyfin");
-    expect(settingsState.initial_tab).toBe("art");
+    expect(settingsState.initial_slot).toBe("poster");
   });
 
   it("leaves read-only environment fields out of the update payload", () => {
@@ -62,7 +62,7 @@ describe("settingsState", () => {
 
   it("names the chosen servers in a sentence", () => {
     settingsState.load(appSettings({ media_servers: mediaServers("plex", "jellyfin", "emby") }));
-    expect(settingsState.serverNames([1, 2, 3])).toBe("Plex, Jellyfin and Emby");
+    expect(settingsState.serverNames([1, 2, 3])).toBe("Plex, Jellyfin, and Emby");
     expect(settingsState.serverNames([2])).toBe("Jellyfin");
     expect(settingsState.serverNames([])).toBe("media server");
   });

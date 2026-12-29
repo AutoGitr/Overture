@@ -1,29 +1,27 @@
-type RealtimeConnectionPhase = "disconnected" | "connecting" | "syncing" | "connected";
+import { errorMessage } from "../utils/errors";
 
 class RealtimeConnectionState {
-  phase = $state<RealtimeConnectionPhase>("disconnected");
+  /** Whether the live connection has brought its snapshot, and so follows the server. */
+  connected = $state(false);
   error = $state("");
   refreshing = $state(false);
   lastSyncedAt = $state<number | null>(null);
 
   reset(): void {
-    this.phase = "disconnected";
+    this.connected = false;
     this.error = "";
     this.refreshing = false;
     this.lastSyncedAt = null;
   }
 
+  /** Say that what the page shows could not be read again. */
+  refreshFailed(error: unknown): void {
+    this.error = errorMessage(error, "Could not refresh live data. Please retry.");
+  }
+
   synced(): void {
     this.lastSyncedAt = Date.now();
     this.error = "";
-  }
-
-  setPhase(phase: RealtimeConnectionPhase) {
-    this.phase = phase;
-  }
-
-  get connected(): boolean {
-    return this.phase === "connected";
   }
 }
 

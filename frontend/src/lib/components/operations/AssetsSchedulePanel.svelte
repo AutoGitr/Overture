@@ -4,11 +4,7 @@
     PERFECT_MATCH_ONLY,
     THEME_SOURCE_LABELS,
   } from "../../../generated/settings";
-  import type {
-    AssetsScheduleResponse,
-    LibrarySectionRead,
-  } from "../../../generated/rest/types.gen";
-  import type { AssetsRequest } from "../../features/operations/assetsPopup";
+  import type { AssetsForm } from "../../features/operations/assetsForm.svelte";
   import {
     artTypeSummary,
     collectionSummary,
@@ -16,50 +12,29 @@
     workflowSummary,
   } from "../../features/operations/assetsPopup";
   import type { ScheduleController } from "../../features/operations/schedules.svelte";
-  import { chosenTitles, type ChoosableCollection } from "../../utils/popupSelection";
+  import { chosenTitles } from "../../utils/popupSelection";
   import { librarySummary } from "../../features/libraries.svelte";
   import Schedules from "../schedules/Schedules.svelte";
 
-  let {
-    canSchedule,
-    scheduleCronExpression,
-    controller,
-    libraries,
-    collections,
-    oncronchange,
-    onedit,
-  }: {
-    canSchedule: boolean;
-    scheduleCronExpression: string;
-    controller: ScheduleController<AssetsRequest, AssetsScheduleResponse>;
-    libraries: LibrarySectionRead[];
-    /** The collections a schedule can name one by one. */
-    collections: ChoosableCollection[];
-    /** The cron expression lives in the shared configuration, which the popup owns. */
-    oncronchange: (value: string) => void;
-    /** Loading a schedule also rewrites the shared configuration, which the popup owns. */
-    onedit: (schedule: AssetsScheduleResponse) => void;
-  } = $props();
+  let { controller, form }: { controller: ScheduleController<"assets">; form: AssetsForm } =
+    $props();
 </script>
 
 <Schedules
   {controller}
   emptyMessage="No saved assets schedules."
-  {onedit}
-  cronExpression={scheduleCronExpression}
   namePlaceholder="Nightly assets"
-  {oncronchange}
-  unavailable={canSchedule
-    ? undefined
-    : "Sidebar items can only be run now. Select libraries to save a schedule."}
+  unavailable={form.config.useSidebarItems
+    ? "Sidebar items can only be run now. Select libraries to save a schedule."
+    : undefined}
 >
   {#snippet badges(schedule)}
-    <span class="badge badge-muted">{workflowSummary(schedule.config)}</span>
+    <span class="badge" data-tone="muted">{workflowSummary(schedule.config)}</span>
   {/snippet}
   {#snippet details(schedule)}
     {#if schedule.config.library_ids.length > 0}
       <div>
-        Libraries: {librarySummary(schedule.config.library_ids, libraries)}
+        Libraries: {librarySummary(schedule.config.library_ids, form.offeredLibraries)}
       </div>
     {/if}
     {#if schedule.config.all_collections || schedule.config.collection_groups?.length || schedule.config.collection_ids?.length}
@@ -67,7 +42,7 @@
         Collections: {collectionSummary(
           !!schedule.config.all_collections,
           schedule.config.collection_groups,
-          chosenTitles(schedule.config.collection_ids, collections),
+          chosenTitles(schedule.config.collection_ids, form.collections()),
         )}
       </div>
     {/if}

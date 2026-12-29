@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { debounced } from "../../utils/delayedFlag.svelte";
   import { inPlace } from "../../utils/draft.svelte";
   import Copy from "@lucide/svelte/icons/copy";
   import CopyPlus from "@lucide/svelte/icons/copy-plus";
@@ -7,17 +8,16 @@
   import { listCollectionFieldValuesOptions } from "../../../generated/rest/@tanstack/svelte-query.gen";
   import type {
     CollectionFieldRead,
-    CollectionSourceRead,
     ConditionOutput,
     FieldConditionOutput,
     FilterOperator,
-    MediaType,
   } from "../../../generated/rest/types.gen";
   import {
     defaultValue,
     fieldCondition,
     isDateOperator,
     sourceCondition,
+    type CriteriaTarget,
   } from "../../utils/collections/collectionCriteria";
   import {
     FIELD_LABELS,
@@ -33,11 +33,7 @@
 
   let {
     condition = $bindable(),
-    fields,
-    sources,
-    mediaType,
-    libraryId,
-    scope,
+    target,
     label,
     onduplicate,
     oncopy,
@@ -45,13 +41,7 @@
   }: {
     /** Replaced when another field or source is chosen. */
     condition: ConditionOutput;
-    fields: CollectionFieldRead[];
-    sources: CollectionSourceRead[];
-    mediaType: MediaType;
-    /** The library whose values are suggested; null for every library of the media type. */
-    libraryId: string | null;
-    /** What the criteria test, as a message names it, such as "Movies on Plex". */
-    scope: string;
+    target: CriteriaTarget;
     /** Names the condition for assistive technology, such as "Criteria condition 2". */
     label: string;
     /** Adds a copy of the condition right after it. */
@@ -61,6 +51,7 @@
     onremove: () => void;
   } = $props();
 
+  let { fields, sources, mediaType, libraryId, scope } = $derived(target);
   let subject = $derived(
     condition.kind === "field" ? `field:${condition.field}` : `source:${condition.source.type}`,
   );
@@ -77,12 +68,7 @@
   // TMDB knows keywords no title has yet, so a keyword condition asks it about
   // what is typed, once typing pauses.
   let searchesTmdb = $derived(condition.kind === "field" && condition.field === "tmdb_keyword");
-  let asked = $state("");
-  $effect(() => {
-    const query = current.trim();
-    const timer = setTimeout(() => (asked = query), 300);
-    return () => clearTimeout(timer);
-  });
+  const asked = debounced(() => current.trim());
   const values = createQuery(() => ({
     ...listCollectionFieldValuesOptions({
       query: {
@@ -90,7 +76,7 @@
         // Without a library, the values every library of the media type holds.
         ...(libraryId && { library_id: libraryId }),
         field: condition.kind === "field" ? condition.field : "title",
-        ...(searchesTmdb && asked && { query: asked }),
+        ...(searchesTmdb && asked.current && { query: asked.current }),
       },
     }),
     enabled: suggested,

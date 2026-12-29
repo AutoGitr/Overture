@@ -38,10 +38,12 @@ lazy from overture.domain import (
     CollectionOrder,
     CollectionPosterStyle,
     FilterOperator,
+    JobKind,
     MediaType,
     MetadataIssue,
     ServerAsset,
     ServerType,
+    SetDimension,
     ThemeIdSource,
     ThemeRunSource,
     TmdbChart,
@@ -49,8 +51,11 @@ lazy from overture.domain import (
 lazy from overture.schemas.audit import AuditStatus
 lazy from overture.schemas.auth import ApiKeyCreate
 lazy from overture.schemas.collections import (
-    CollectionCreate,
+    CollectionGenerator,
     CollectionGeneratorBase,
+    CollectionGroupPolicy,
+    CollectionRuleWrite,
+    CollectionWrite,
     CustomSetValue,
     SetValueAlias,
 )
@@ -105,7 +110,12 @@ def render_settings_defaults() -> str:
     lines = [
         SETTINGS_HEADER.rstrip(),
         "",
-        'import type { AppSettingsUpdate } from "./rest/types.gen";',
+        "import type {",
+        "  AppSettingsUpdate,",
+        "  CollectionGeneratorOutput,",
+        "  CollectionGroupPolicyOutput,",
+        "  CollectionRuleRead,",
+        '} from "./rest/types.gen";',
         "",
         "export const DEFAULT_APP_SETTINGS = {",
     ]
@@ -117,7 +127,36 @@ def render_settings_defaults() -> str:
         "",
         "export type AppSettingsDefaults = typeof DEFAULT_APP_SETTINGS;",
         "",
+        "// What forms start with; copy one before editing it.",
     ]
+    # Built without validation, as each still needs its libraries.
+    for name, contract, model in (
+        (
+            "DEFAULT_COLLECTION_RULE",
+            (
+                'Omit<CollectionRuleRead, "last_error" | "last_synced_at" '
+                '| "source_summary">'
+            ),
+            CollectionRuleWrite.model_construct(libraries=[]),
+        ),
+        (
+            "DEFAULT_GROUP_POLICY",
+            "CollectionGroupPolicyOutput",
+            CollectionGroupPolicy(),
+        ),
+        (
+            "DEFAULT_GENERATOR",
+            "CollectionGeneratorOutput",
+            CollectionGenerator.model_construct(
+                dimension=SetDimension.DECADE,
+                title_format=DIMENSIONS[SetDimension.DECADE].title_format,
+                library_ids=[],
+            ),
+        ),
+    ):
+        value = json.dumps(model.model_dump(mode="json"))
+        lines.append(f"export const {name}: {contract} = {value};")
+    lines.append("")
     lines.append("// Shared constants.")
     for name, value in (
         (
@@ -185,6 +224,7 @@ def render_settings_defaults() -> str:
         ),
         ("ORDER_LABELS", {order.value: order.label for order in CollectionOrder}),
         ("CHART_LABELS", {chart.value: chart.label for chart in TmdbChart}),
+        ("JOB_KIND_LABELS", {kind.value: kind.label for kind in JobKind}),
         ("ASSET_LABELS", {asset.value: asset.label for asset in ServerAsset}),
         (
             "MEDIA_TYPE_PLURALS",
@@ -206,7 +246,7 @@ def render_settings_defaults() -> str:
         (
             "TEXT_LIMITS",
             {
-                "collectionTitle": _field_limit(CollectionCreate, "title"),
+                "collectionTitle": _field_limit(CollectionWrite, "title"),
                 "groupName": _type_limit(TypeAdapter(GroupName)),
                 "displayName": _type_limit(TypeAdapter(DisplayName)),
                 "apiKeyName": _field_limit(ApiKeyCreate, "name"),

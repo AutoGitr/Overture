@@ -1,14 +1,19 @@
-"""Jellyfin media-server adapter and the MediaBrowser behaviour Emby shares."""
+"""Jellyfin media-server adapter, and the MediaBrowser behaviour Emby shares."""
 
+lazy from collections import Counter, defaultdict
 lazy from collections.abc import AsyncIterator, Collection, Iterable
 lazy from dataclasses import replace
 lazy from datetime import datetime
+lazy from itertools import batched
 lazy from typing import ClassVar, override
 
+lazy import httpx2
+lazy from pydantic import TypeAdapter
+
+lazy from overture.catalog_contract.contract import canonical_art_url
 lazy from overture.config import MediaServerConfig, Settings
 lazy from overture.domain import (
     ArtType,
-    CollectionOrder,
     ImageSize,
     MediaType,
     ServerAsset,
@@ -17,40 +22,49 @@ lazy from overture.domain import (
 )
 lazy from overture.media_servers.adapters import (
     MAX_SEASONS_PER_SHOW,
-    CollectionDetails,
-    MemberWrite,
-    ProviderImageRequest,
-    ServerCollection,
     ServerItem,
     ServerSeason,
     ServerSection,
+    ServerTheme,
     ServerWebLinks,
     StreamMetadata,
+    audio_layout_label,
+    stream_language_label,
     video_resolution,
 )
 lazy from overture.media_servers.base import BaseMediaServerProvider
-lazy from overture.media_servers.collections import (
-    FolderThemes,
-    NoCollectionThemes,
-    ServerCollections,
-)
 lazy from overture.media_servers.errors import MediaServerError
-lazy from overture.media_servers.health import MediaServerHealthTracker
-lazy from overture.media_servers.jellyfin.client import (
-    COLLECTION_TYPES,
+lazy from overture.media_servers.jellyfin.collections import JellyfinCollections
+lazy from overture.media_servers.jellyfin.connection import (
     IMAGE_TYPES,
-    ITEM_TYPES,
-    JellyfinClient,
-    mediabrowser_stream_metadata,
+    JellyfinConnection,
     provider_ids,
 )
-lazy from overture.media_servers.wire import MediaBrowserItem, MediaBrowserPerson
+lazy from overture.media_servers.wire import (
+    MEDIA_BROWSER_ITEMS,
+    MEDIA_BROWSER_SECTIONS,
+    REMOTE_IMAGES,
+    MediaBrowserImage,
+    MediaBrowserItem,
+    MediaBrowserPerson,
+    MediaBrowserSection,
+    media_browser_items,
+    media_browser_page,
+    parse_wire,
+)
+lazy from overture.schemas.art import ArtCandidate
+lazy from overture.utils.art_urls import art_preview_url, art_source_label
 lazy from overture.utils.path import server_path
 lazy from overture.utils.time import parse_calendar_date, parse_utc_datetime
 
+#: The library collection type that holds each media type.
+_COLLECTION_TYPES = frozendict({MediaType.MOVIE: "movies", MediaType.SHOW: "tvshows"})
+#: The item type a library of each media type lists.
+ITEM_TYPES = frozendict({MediaType.MOVIE: "Movie", MediaType.SHOW: "Series"})
+_IMAGES = TypeAdapter(list[MediaBrowserImage])
 #: The media type each supported library collection type holds.
 _COLLECTION_MEDIA_TYPES = frozendict(
-    {collection: media_type for media_type, collection in COLLECTION_TYPES.items()}
+    {collection: media_type for media_type, collection in _COLLECTION_TYPES.items()}
 )
 
 
@@ -72,18 +86,6 @@ def _people(people: list[MediaBrowserPerson], role: str) -> tuple[str, ...]:
         for person in people
         if person.get("Type") == role and (name := person.get("Name"))
     )
-
-
-def _media_browser_image_url(
-    client: JellyfinClient,
-    item_id: str,
-    kind: str,
-    tag: str | None,
-) -> str | None:
-    """Return an image URL for a MediaBrowser item, when one exists."""
-    if not tag:
-        return None
-    return client.api_url(f"/Items/{item_id}/Images/{kind}", tag=tag)
 
 
 def _media_browser_item_folder(
@@ -119,39 +121,127 @@ def _one_per_number(seasons: Iterable[ServerSeason]) -> list[ServerSeason]:
     ]
 
 
-class MediaBrowserProvider[C: JellyfinClient](BaseMediaServerProvider[C]):
-    """Adapt MediaBrowser (Jellyfin and Emby) responses to the shared contract."""
+def file_streams(item: MediaBrowserItem) -> StreamMetadata | None:
+    """What the files of a movie or an episode are, where the server says."""
+    sources = item.get("MediaSources")
+    if not sources:
+        return None
+    streams = StreamMetadata(
+        file_size_bytes=max(source.get("Size") or 0 for source in sources) or None,
+        bitrate_kbps=max(source.get("Bitrate") or 0 for source in sources) // 1000
+        or None,
+    )
+    streams.add(TermKind.RESOLUTION, video_resolution(item.get("Width")))
+    for source in sources:
+        for stream in source.get("MediaStreams") or []:
+            streams.record(
+                (stream.get("Type") or "").casefold(),
+                codec=stream.get("Codec"),
+                language=stream_language_label(
+                    stream.get("DisplayLanguage"), stream.get("Language")
+                ),
+                layout=audio_layout_label(
+                    stream.get("ChannelLayout"), stream.get("Channels")
+                ),
+                labels=(
+                    stream.get("Profile"),
+                    stream.get("DisplayTitle"),
+                    stream.get("Title"),
+                    stream.get("ColorTransfer"),
+                    stream.get("VideoRange"),
+                    stream.get("VideoRangeType"),
+                    stream.get("ExtendedVideoType"),
+                    stream.get("AudioSpatialFormat"),
+                    None if stream.get("DvProfile") is None else "Dolby Vision",
+                    "HDR10+" if stream.get("Hdr10PlusPresentFlag") else None,
+                ),
+            )
+    return streams
 
-    keeps_collections: ClassVar[bool] = True
+
+class JellyfinProvider(BaseMediaServerProvider[JellyfinConnection]):
+    """Adapt Jellyfin responses to the shared media-server contract."""
+
+    server_type: ClassVar[ServerType] = ServerType.JELLYFIN
     collections_span_libraries: ClassVar[bool] = True
+    _CONNECTION: ClassVar[type[JellyfinConnection]] = JellyfinConnection
+    _COLLECTIONS: ClassVar[type[JellyfinCollections]] = JellyfinCollections
+    #: Lists a library's titles each on its own. With grouping into
+    #: collections on, Jellyfin lists a collection in place of its titles,
+    #: as if it were one of them.
+    _UNGROUPED: ClassVar[dict[str, str]] = {"collapseBoxSetItems": "false"}
+    #: What a listing of theme songs asks for besides the songs.
+    _THEME_FIELDS: ClassVar[dict[str, str]] = {}
+    # Ids per People lookup, and the seconds one may take. The server resolves
+    # every credit before it answers, and long-running shows have hundreds each:
+    # 25 shows took one server up to 29 s.
+    _PEOPLE_BATCH: ClassVar[int] = 25
+    _PEOPLE_TIMEOUT: ClassVar[float] = 100
 
-    def _server_season(
-        self, season: MediaBrowserItem, season_num: int, episode_count: int
-    ) -> ServerSeason:
-        """Normalize one numbered season row with its counted episodes."""
-        season_id = season["Id"]
-        return ServerSeason(
-            num=season_num,
-            title=season.get("Name") or None,
-            episode_count=episode_count,
-            server_item_id=season_id,
-            poster_url=_media_browser_image_url(
-                self.client,
-                season_id,
-                "Primary",
-                (season.get("ImageTags") or {}).get("Primary", ""),
-            ),
+    def __init__(
+        self,
+        server: MediaServerConfig,
+        *,
+        server_id: int,
+        app_config: Settings,  # ruff: ignore[unused-method-parameter] -- every provider is built alike
+        transport: httpx2.AsyncBaseTransport | None = None,
+    ) -> None:
+        super().__init__(
+            self._CONNECTION(server, transport=transport), server_id=server_id
         )
+        self.collections = self._COLLECTIONS(self.api)
+
+    async def _library_rows(self) -> list[MediaBrowserSection]:
+        """Return the server's libraries.
+
+        Raises:
+            MediaServerError: Two libraries share an ID.
+        """
+        rows = parse_wire(
+            MEDIA_BROWSER_SECTIONS, await self.api.get("/Library/VirtualFolders")
+        )
+        if len({row["ItemId"] for row in rows}) != len(rows):
+            raise MediaServerError("Media server returned duplicate library IDs")
+        return rows
+
+    @override
+    async def _list_sections(self) -> list[ServerSection]:
+        """Return the server's movie and show libraries."""
+        return [
+            ServerSection(
+                key=section["ItemId"],
+                title=section.get("Name") or section["ItemId"],
+                media_type=media_type,
+            )
+            for section in await self._library_rows()
+            if (
+                media_type := _COLLECTION_MEDIA_TYPES.get(
+                    section.get("CollectionType") or ""
+                )
+            )
+        ]
 
     async def _show_details(
         self, parent_id: str
-    ) -> tuple[
-        dict[str, list[ServerSeason]], dict[str, set[str]], dict[str, StreamMetadata]
-    ]:
-        """Read the seasons, resolutions and stream metadata under a library or show."""
+    ) -> tuple[dict[str, list[ServerSeason]], dict[str, StreamMetadata]]:
+        """Read each show's seasons and streams under a library or show.
+
+        Episodes are counted by season, and their streams noted by show. The
+        server can also list missing and unaired episodes, as Jellyfin's TheTVDB
+        plugin adds them; those are virtual.
+        """
         rows: dict[str, list[MediaBrowserItem]] = {}
         seen: set[str] = set()
-        async for page in self.client.iter_seasons(parent_id):
+        # ChildCount and RecursiveItemCount need a user, so episodes are counted.
+        async for page in self.api.snapshot(
+            parentId=parent_id,
+            includeItemTypes="Season",
+            recursive="true",
+            enableImages="true",
+            enableImageTypes="Primary",
+            imageTypeLimit="1",
+            enableUserData="false",
+        ):
             for season in page:
                 show_id = season.get("SeriesId")
                 if not show_id or season["Id"] in seen:
@@ -164,24 +254,42 @@ class MediaBrowserProvider[C: JellyfinClient](BaseMediaServerProvider[C]):
                     raise MediaServerError("Media server returned too many seasons")
                 show_seasons.append(season)
         if not rows:
-            return {}, {}, {}
-        episodes = await self.client.tally_episodes(parent_id)
+            return {}, {}
+        episodes: Counter[str] = Counter()
+        streams: dict[str, StreamMetadata] = defaultdict(StreamMetadata)
+        async for page in self.api.snapshot(
+            parentId=parent_id,
+            includeItemTypes="Episode",
+            fields="Width,MediaSources",
+            recursive="true",
+            enableImages="false",
+            enableUserData="false",
+        ):
+            for episode in page:
+                if episode.get("LocationType") == "Virtual":
+                    continue
+                if season_id := episode.get("SeasonId"):
+                    episodes[season_id] += 1
+                if (show_id := episode.get("SeriesId")) and (
+                    files := file_streams(episode)
+                ):
+                    streams[show_id].merge(files)
         # A season the server could not number, such as "Season Unknown" for
         # episodes it could not place, has no number to key it by: 0 is Specials.
-        return (
-            {
-                show_id: _one_per_number(
-                    self._server_season(
-                        season, season_num, episodes.per_season[season["Id"]]
-                    )
-                    for season in show_seasons
-                    if (season_num := season.get("IndexNumber")) is not None
+        return {
+            show_id: _one_per_number(
+                ServerSeason(
+                    num=season_num,
+                    title=season.get("Name") or None,
+                    episode_count=episodes[season["Id"]],
+                    server_item_id=season["Id"],
+                    poster_url=self.api.image_url(season, ArtType.SEASON_POSTER),
                 )
-                for show_id, show_seasons in rows.items()
-            },
-            episodes.resolutions,
-            episodes.stream_metadata,
-        )
+                for season in show_seasons
+                if (season_num := season.get("IndexNumber")) is not None
+            )
+            for show_id, show_seasons in rows.items()
+        }, streams
 
     def _to_server_item(
         self,
@@ -191,7 +299,6 @@ class MediaBrowserProvider[C: JellyfinClient](BaseMediaServerProvider[C]):
         library_id: str,
     ) -> ServerItem:
         """Normalize one item, without its seasons, into a ServerItem."""
-        item_id = metadata["Id"]
         studios = metadata.get("Studios") or []
         etag = metadata.get("Etag")
         movie = media_type is MediaType.MOVIE
@@ -200,25 +307,15 @@ class MediaBrowserProvider[C: JellyfinClient](BaseMediaServerProvider[C]):
         community_rating = metadata.get("CommunityRating")
         critic_rating = metadata.get("CriticRating")
         runtime_ticks = metadata.get("RunTimeTicks")
-        server_item = ServerItem(
-            id=item_id,
+        return ServerItem(
+            id=metadata["Id"],
             title=metadata.get("Name") or "",
             sort_title=metadata.get("SortName") or None,
             year=metadata.get("ProductionYear"),
             media_type=media_type,
             guids=provider_ids(metadata),
-            poster_url=_media_browser_image_url(
-                self.client,
-                item_id,
-                "Primary",
-                (metadata.get("ImageTags") or {}).get("Primary", ""),
-            ),
-            background_url=_media_browser_image_url(
-                self.client,
-                item_id,
-                "Backdrop",
-                next(iter(metadata.get("BackdropImageTags") or []), None),
-            ),
+            poster_url=self.api.image_url(metadata, ArtType.POSTER),
+            background_url=self.api.image_url(metadata, ArtType.BACKGROUND),
             library_id=library_id,
             folder_path=_media_browser_item_folder(metadata, media_type),
             credits_etag=etag,
@@ -233,9 +330,7 @@ class MediaBrowserProvider[C: JellyfinClient](BaseMediaServerProvider[C]):
             ),
             content_rating=metadata.get("OfficialRating") or None,
             # A show's episodes are read with its seasons.
-            resolutions=(resolution,)
-            if movie and (resolution := video_resolution(metadata.get("Width")))
-            else (),
+            streams=file_streams(metadata) if movie else None,
             # Critic ratings are percentages; Overture rates out of ten like Plex.
             critic_rating=float(critic_rating) / 10
             if isinstance(critic_rating, int | float)
@@ -252,26 +347,6 @@ class MediaBrowserProvider[C: JellyfinClient](BaseMediaServerProvider[C]):
                 metadata.get("DateLastMediaAdded") or metadata.get("DateModified")
             ),
         )
-        if movie:
-            mediabrowser_stream_metadata(metadata).apply_to(server_item, movie=True)
-        return server_item
-
-    @override
-    async def _list_sections(self) -> list[ServerSection]:
-        """Return the server's movie and show libraries."""
-        return [
-            ServerSection(
-                key=section["ItemId"],
-                title=section.get("Name") or section["ItemId"],
-                media_type=media_type,
-            )
-            for section in await self.client.get_sections()
-            if (
-                media_type := _COLLECTION_MEDIA_TYPES.get(
-                    section.get("CollectionType") or ""
-                )
-            )
-        ]
 
     @override
     async def _iter_items(
@@ -284,13 +359,21 @@ class MediaBrowserProvider[C: JellyfinClient](BaseMediaServerProvider[C]):
         """
         for section in await self.select_sections(library_ids):
             show = section.media_type is MediaType.SHOW
-            seasons, resolutions, stream_metadata = (
+            seasons, streams = (
                 await self._show_details(section.key)
                 if show and since is None
-                else ({}, {}, {})
+                else ({}, {})
             )
-            async for page in self.client.iter_section_items(
-                section.key, ITEM_TYPES[section.media_type]
+            async for page in self.api.snapshot(
+                parentId=section.key,
+                fields=self.api.ITEM_FIELDS,
+                includeItemTypes=ITEM_TYPES[section.media_type],
+                recursive="true",
+                enableImages="true",
+                enableImageTypes="Primary,Backdrop",
+                imageTypeLimit="1",
+                enableUserData="false",
+                **self._UNGROUPED,
             ):
                 batch = [
                     item
@@ -307,15 +390,9 @@ class MediaBrowserProvider[C: JellyfinClient](BaseMediaServerProvider[C]):
                 if show:
                     for item in batch:
                         if since is not None:
-                            (
-                                seasons,
-                                resolutions,
-                                stream_metadata,
-                            ) = await self._show_details(item.id)
+                            seasons, streams = await self._show_details(item.id)
                         item.seasons = seasons.pop(item.id, [])
-                        item.resolutions = tuple(sorted(resolutions.pop(item.id, ())))
-                        if (meta := stream_metadata.pop(item.id, None)) is not None:
-                            meta.apply_to(item, movie=False)
+                        item.streams = streams.pop(item.id, None)
                 if batch:
                     yield batch
 
@@ -324,13 +401,33 @@ class MediaBrowserProvider[C: JellyfinClient](BaseMediaServerProvider[C]):
         self, server_item_ids: list[str]
     ) -> dict[str, dict[TermKind, tuple[str, ...]]]:
         """Return the people credited in each listed title."""
-        return {
-            item["Id"]: {
-                kind: _people(item.get("People") or [], role)
-                for kind, role in _PERSON_TYPES.items()
-            }
-            for item in await self.client.get_people(server_item_ids)
-        }
+        credited: dict[str, dict[TermKind, tuple[str, ...]]] = {}
+        for batch in batched(server_item_ids, self._PEOPLE_BATCH, strict=False):
+            found = await self.api.get(
+                "/Items",
+                params=self.api.query_params(
+                    ids=",".join(batch),
+                    fields="People",
+                    enableImages="false",
+                    enableUserData="false",
+                ),
+                timeout=self._PEOPLE_TIMEOUT,
+            )
+            for item in media_browser_page(found, MEDIA_BROWSER_ITEMS).items:
+                credited[item["Id"]] = {
+                    kind: _people(item.get("People") or [], role)
+                    for kind, role in _PERSON_TYPES.items()
+                }
+        return credited
+
+    @override
+    async def find_season_id(self, server_item_id: str, season_num: int) -> str | None:
+        for season in media_browser_items(
+            await self.api.get(f"/Shows/{server_item_id}/Seasons")
+        ):
+            if season.get("IndexNumber") == season_num:
+                return season["Id"]
+        return None
 
     @override
     async def refresh_item(
@@ -341,215 +438,158 @@ class MediaBrowserProvider[C: JellyfinClient](BaseMediaServerProvider[C]):
         MediaBrowser servers lock no fields a refresh replaces.
         """
         if ServerAsset.BACKGROUND in unlock:
-            await self.client.drop_downloaded_backdrops(item_id)
-        await self.client.refresh_item(item_id)
+            await self._drop_downloaded_backdrops(item_id)
+        await self.api.request(
+            "POST",
+            f"/Items/{item_id}/Refresh",
+            params=self.api.query_params(
+                metadataRefreshMode="FullRefresh", imageRefreshMode="FullRefresh"
+            ),
+            idempotent=True,
+        )
+
+    async def _drop_downloaded_backdrops(self, item_id: str) -> None:
+        """Delete the backdrops the server keeps outside the item's folder.
+
+        A refresh adds the backdrops beside the media after the ones the item
+        already has, so the one it shows stays the first the server
+        downloaded. Those live in the server's metadata folder and can be
+        downloaded again; files beside the media are left alone.
+        """
+        item = await self.api.item(item_id)
+        if not (path := item.get("Path")):
+            return
+        media = server_path(path)
+        folder = media if item.get("IsFolder") else media.parent
+        images = parse_wire(_IMAGES, await self.api.get(f"/Items/{item_id}/Images"))
+        downloaded = sorted(
+            (
+                image.get("ImageIndex") or 0
+                for image in images
+                if image["ImageType"] == "Backdrop"
+                and (kept := image.get("Path"))
+                and not server_path(kept).is_relative_to(folder)
+            ),
+            reverse=True,
+        )
+        # Deleting one moves those after it up, so the last goes first.
+        for index in downloaded:
+            await self.api.request(
+                "DELETE",
+                f"/Items/{item_id}/Images/Backdrop/{index}",
+                answered={404},
+            )
 
     @override
     async def web_links(self) -> ServerWebLinks:
         """Return Jellyfin web links, which open items and collections alike."""
-        link = f"{self.client.web_base_url}/web/index.html#!/details?id={{id}}"
+        link = f"{self.api.web_base_url}/web/index.html#!/details?id={{id}}"
         return ServerWebLinks(item=link, collection=link)
 
     @override
-    async def build_provider_art_request(
+    async def item_image_url(
         self, server_item_id: str, art_type: ArtType, size: ImageSize | None
-    ) -> ProviderImageRequest:
-        """Return an image request, scaled by the server when sized."""
+    ) -> str:
+        """Return an image's URL, scaled by the server when sized."""
         params = (
             {}
             if size is None
             else {"maxWidth": str(art_type.display_width), "quality": "90"}
         )
-        return ProviderImageRequest(
-            url=self.client.api_url(
-                f"/Items/{server_item_id}/Images/{IMAGE_TYPES[art_type]}", **params
-            ),
-            headers=self.client.auth_headers,
+        return self.api.api_url(
+            f"/Items/{server_item_id}/Images/{IMAGE_TYPES[art_type]}", **params
         )
 
     @override
-    async def build_collection_image_request(
+    async def collection_image_url(
         self,
         server_item_id: str,
         art_type: ArtType,
         size: ImageSize | None,
         *,
         current_url: str,
-    ) -> ProviderImageRequest:
-        """Request a BoxSet's image as any item's: by its ID, not its address."""
-        return await self.build_provider_art_request(server_item_id, art_type, size)
+    ) -> str:
+        """Return a BoxSet's image as any item's: by its ID, not its address."""
+        return await self.item_image_url(server_item_id, art_type, size)
 
     @override
-    async def get_active_art_url(self, server_id: str, art_type: ArtType) -> str | None:
-        """Return the currently selected artwork URL."""
-        return await self.client.get_active_image_url(server_id, art_type)
-
-    @override
-    async def get_collection_image_url(
-        self, server_collection_id: str, art_type: ArtType
+    async def current_image_url(
+        self, server_item_id: str, art_type: ArtType
     ) -> str | None:
-        """Return the BoxSet's image URL with its tag, which changes on upload."""
-        boxset = await self.client.get_item(server_collection_id)
-        tag = (
-            next(iter(boxset.get("BackdropImageTags") or []), None)
-            if art_type is ArtType.BACKGROUND
-            else (boxset.get("ImageTags") or {}).get(IMAGE_TYPES[art_type])
+        item = await self.api.find(server_item_id)
+        return None if item is None else self.api.image_url(item, art_type)
+
+    @override
+    async def _list_art(
+        self, server_item_id: str, art_type: ArtType
+    ) -> list[ArtCandidate]:
+        images = await self.api.pages(
+            f"/Items/{server_item_id}/RemoteImages",
+            REMOTE_IMAGES,
+            identity=None,
+            key="Images",
+            params=self.api.query_params(
+                type=IMAGE_TYPES[art_type], includeAllLanguages="true"
+            ),
         )
-        return _media_browser_image_url(
-            self.client, server_collection_id, IMAGE_TYPES[art_type], tag
+        results: list[ArtCandidate] = []
+        seen: set[str] = set()
+        for image in images:
+            try:
+                url = canonical_art_url(image["Url"])
+            except ValueError:
+                continue
+            if url in seen:
+                continue
+            seen.add(url)
+            results.append(
+                ArtCandidate(
+                    url=url,
+                    preview_url=art_preview_url(url, art_type)
+                    or image.get("ThumbnailUrl")
+                    or url,
+                    width=image.get("Width") or 0,
+                    height=image.get("Height") or 0,
+                    source=art_source_label(url),
+                )
+            )
+        return results
+
+    @override
+    async def _list_themes(self, server_item_id: str) -> list[ServerTheme]:
+        listed = media_browser_items(
+            await self.api.get(
+                f"/Items/{server_item_id}/ThemeSongs",
+                params=self.api.query_params(
+                    inheritFromParent="false", **self._THEME_FIELDS
+                ),
+            )
         )
+        themes: list[ServerTheme] = []
+        for theme in listed:
+            ticks = theme.get("RunTimeTicks")
+            if ticks is None:
+                ticks = (await self.api.item(theme["Id"])).get("RunTimeTicks")
+            themes.append(
+                ServerTheme(
+                    id=theme["Id"],
+                    path=theme.get("Path"),
+                    duration=ticks / 10_000_000 if ticks is not None else None,
+                )
+            )
+        return themes
 
     @override
     async def delete_theme(self, server_item_id: str, theme_id: str | None) -> None:
         """Delete a theme song; MediaBrowser themes are items of their own."""
         if theme_id:
-            await self.client.delete_item(theme_id)
+            await self.api.delete_item(theme_id)
 
     @override
     async def delete_art(self, server_id: str, art_type: ArtType) -> None:
-        await self.client.delete_image(server_id, art_type)
-
-
-class MediaBrowserCollections(ServerCollections):
-    """MediaBrowser's BoxSets, which it keeps outside its libraries."""
-
-    def __init__(
-        self,
-        client: JellyfinClient,
-        *,
-        themes: FolderThemes | NoCollectionThemes,
-    ) -> None:
-        super().__init__(themes=themes)
-        self._client = client
-
-    @override
-    async def list_all(self) -> list[ServerCollection]:
-        """Return every BoxSet; Jellyfin keeps them outside the libraries."""
-        return [
-            await self._server_collection(boxset)
-            for boxset in await self._client.get_boxsets()
-        ]
-
-    @override
-    async def find(
-        self, library_id: str, title: str, media_type: MediaType
-    ) -> ServerCollection | None:
-        """BoxSets are outside the libraries, so any of the title is the one."""
-        wanted = title.casefold()
-        boxset = next(
-            (
-                boxset
-                for boxset in await self._client.get_boxsets()
-                if (boxset.get("Name") or "").casefold() == wanted
-            ),
-            None,
+        """Delete the item's first image of the type; a saved file goes with it."""
+        await self.api.request(
+            "DELETE",
+            f"/Items/{server_id}/Images/{IMAGE_TYPES[art_type]}",
+            answered={404},
         )
-        return None if boxset is None else await self._server_collection(boxset)
-
-    async def _server_collection(self, boxset: MediaBrowserItem) -> ServerCollection:
-        boxset_id = boxset["Id"]
-        tmdb_id = provider_ids(boxset).get("tmdb", "")
-        return ServerCollection(
-            id=boxset_id,
-            title=boxset.get("Name") or "",
-            member_ids=tuple(await self._client.get_boxset_member_ids(boxset_id)),
-            summary=boxset.get("Overview") or None,
-            thumb_url=_media_browser_image_url(
-                self._client,
-                boxset_id,
-                "Primary",
-                (boxset.get("ImageTags") or {}).get("Primary"),
-            ),
-            art_url=_media_browser_image_url(
-                self._client,
-                boxset_id,
-                "Backdrop",
-                next(iter(boxset.get("BackdropImageTags") or []), None),
-            ),
-            tmdb_id=int(tmdb_id) if tmdb_id.isdecimal() else None,
-            path=boxset.get("Path"),
-            added_at=parse_utc_datetime(boxset.get("DateCreated")),
-        )
-
-    @override
-    async def create(
-        self, library_id: str, title: str, media_type: MediaType, member_ids: list[str]
-    ) -> ServerCollection:
-        collection_id, held = await self._client.create_collection(title, member_ids)
-        metadata = await self._client.get_item(collection_id)
-        return ServerCollection(
-            id=collection_id,
-            title=title,
-            member_ids=tuple(held),
-            library_id=library_id,
-            media_type=media_type,
-            path=metadata.get("Path"),
-        )
-
-    @override
-    async def delete(self, server_collection_id: str) -> None:
-        await self._client.delete_item(server_collection_id)
-
-    @override
-    async def exists(self, server_collection_id: str) -> bool:
-        return await self._client.has_item(server_collection_id)
-
-    @override
-    async def update_details(
-        self,
-        server_collection_id: str,
-        library_id: str,
-        details: CollectionDetails,
-    ) -> None:
-        await self._client.update_collection_details(server_collection_id, details)
-
-    @override
-    async def member_ids(self, server_collection_id: str) -> list[str]:
-        return await self._client.get_boxset_member_ids(server_collection_id)
-
-    @override
-    async def set_members(
-        self,
-        server_collection_id: str,
-        server_item_ids: list[str],
-        *,
-        order: CollectionOrder,
-        append: bool = False,
-    ) -> MemberWrite:
-        return await self._client.set_collection_members(
-            server_collection_id, server_item_ids, append=append
-        )
-
-    @override
-    async def upload_art(
-        self,
-        server_collection_id: str,
-        art_type: ArtType,
-        image_bytes: bytes,
-        mime_type: str,
-    ) -> None:
-        await self._client.upload_collection_art(
-            server_collection_id, art_type, image_bytes, mime_type
-        )
-
-
-class JellyfinProvider(MediaBrowserProvider[JellyfinClient]):
-    """Adapt Jellyfin responses to the shared media-server contract."""
-
-    server_type: ClassVar[ServerType] = ServerType.JELLYFIN
-
-    def __init__(
-        self,
-        *,
-        client: JellyfinClient | None = None,
-        server: MediaServerConfig,
-        server_id: int,
-        app_config: Settings,
-        health: MediaServerHealthTracker | None = None,
-    ) -> None:
-        super().__init__(
-            client=client or JellyfinClient(server=server, health=health),
-            server_id=server_id,
-            app_config=app_config,
-        )
-        self.collections = MediaBrowserCollections(self.client, themes=FolderThemes())

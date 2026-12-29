@@ -75,14 +75,24 @@
 
   // Plex orders each library's copy of a collection on its own.
   function moveTo(member: MediaItemSummary, neighbour: MediaItemSummary) {
-    void editor.moveMember(member.id, editor.memberIds.indexOf(neighbour.id));
+    void editor.moveMember(member.id, neighbour.id);
   }
-  let available = $derived(editor.availableMembers(libraryItems));
+  let draggedId = $state<number | null>(null);
+  let search = $state("");
+  let query = $derived(search.trim().toLowerCase());
+  /** The titles of its libraries a search finds that are not members yet. */
+  let available = $derived(
+    libraryItems.filter(
+      (item) =>
+        item.library_ids.some((id) => editor.collection.library_ids.includes(id)) &&
+        !editor.memberIds.includes(item.id) &&
+        item.title.toLowerCase().includes(query),
+    ),
+  );
 </script>
 
 <section aria-label="Collection members">
   <DetailSection
-    collapsible
     title="Members"
     description={smart
       ? "Plex decides the members and their order from the smart filter."
@@ -90,7 +100,7 @@
         ? "Add, remove or drag members into place. The next sync sends them."
         : "Add or remove members. The next sync sends them."}
   >
-    <span class="badge badge-muted" aria-label="Resolved member count"
+    <span class="badge" data-tone="muted" aria-label="Resolved member count"
       >{editor.collection.child_count} members</span
     >
     {#if editor.manualMembersAllowed}
@@ -99,12 +109,12 @@
         <input
           type="search"
           placeholder="Search library"
-          bind:value={editor.memberSearch}
+          bind:value={search}
           disabled={editor.busy}
         />
       </label>
     {/if}
-    {#if editor.manualMembersAllowed && editor.memberSearch.trim()}
+    {#if editor.manualMembersAllowed && query}
       {#each available.slice(0, 20) as item (item.id)}
         <button
           type="button"
@@ -141,9 +151,9 @@
                 ondrop={(event) => {
                   if (!orderable) return;
                   event.preventDefault();
-                  const dragged = group.members.find(({ id }) => id === editor.draggingMemberId);
+                  const dragged = group.members.find(({ id }) => id === draggedId);
                   if (dragged && dragged !== member) moveTo(dragged, member);
-                  editor.draggingMemberId = null;
+                  draggedId = null;
                 }}
               >
                 {#if orderable}
@@ -154,7 +164,7 @@
                     aria-label="Drag {member.title} to reorder"
                     disabled={editor.busy}
                     ondragstart={(event) => {
-                      editor.draggingMemberId = member.id;
+                      draggedId = member.id;
                       if (!event.dataTransfer) {
                         return;
                       }
@@ -162,8 +172,7 @@
                       event.dataTransfer.effectAllowed = "move";
                       event.dataTransfer.setData("text/plain", String(member.id));
                     }}
-                    ondragend={() => (editor.draggingMemberId = null)}
-                    ><GripVertical size={16} /></button
+                    ondragend={() => (draggedId = null)}><GripVertical size={16} /></button
                   >
                 {/if}
                 <button

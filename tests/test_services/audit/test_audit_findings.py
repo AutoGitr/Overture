@@ -2,11 +2,11 @@
 
 lazy import asyncio
 lazy from collections.abc import Awaitable, Callable, Sequence
+lazy from dataclasses import replace
 lazy from datetime import date
 lazy from pathlib import Path
 lazy from typing import override
 
-lazy import httpx2
 lazy import pytest
 lazy from PIL import Image
 
@@ -26,49 +26,41 @@ lazy from overture.domain import (
     ArtType,
     DeliveryChannel,
     JobKind,
+    LifecycleStatus,
     MediaType,
     ServerAsset,
     ServerType,
 )
 lazy from overture.media_servers.adapters import ServerTheme
-lazy from overture.media_servers.jellyfin import JellyfinProvider
-lazy from overture.media_servers.plex import PlexProvider
+lazy from overture.media_servers.jellyfin.provider import JellyfinProvider
+lazy from overture.media_servers.plex.provider import PlexProvider
 lazy from overture.schemas.audit import AuditRequest, AuditStatus
 lazy from overture.schemas.common import Status
-lazy from overture.services.art.collection_art import CollectionArtService
-lazy from overture.services.audit import collection_assets, compare, themes
+lazy from overture.services.audit import collection_assets, compare, themes, work
 lazy from overture.services.audit.compare import audit_target
-lazy from overture.services.audit.context import AuditContext
 lazy from overture.services.audit.work import (
     AuditTarget,
-    CollectionAuditTarget,
     plan_audit,
 )
-lazy from overture.services.downloads.theme import DownloadThemeHandler
-lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.servers import copies as server_copies
-lazy from overture.services.storage.assets import AssetStorage
+lazy from overture.services.servers.copies import ServerCopies
 lazy from overture.utils.errors import ConflictError
 lazy from overture.utils.hashing import compute_bytes_hash
-lazy from overture.utils.time import utc_now
+lazy from tests.helpers.audit_helpers import MakeContext, serving
 lazy from tests.helpers.collection_helpers import stored_collection
 lazy from tests.helpers.factories import JPEG, MP3, seed_asset, seed_theme
-lazy from tests.helpers.http_mock import mock_client_factory
 lazy from tests.helpers.media_servers import (
     TEST_SERVER_ID,
     configure,
     served_item,
     server_of,
 )
-lazy from tests.helpers.publishers import NullEventPublisher
 lazy from tests.helpers.runtime_helpers import (
     JobProbe,
     NoopProviderRegistry,
-    StaticImageClients,
     make_local_assets,
     make_runtime,
-    make_server_copies,
-    unused,
+    run_findings,
 )
 
 THEME_URL = "http://plex.local:32400/library/metadata/s1/theme"
@@ -88,79 +80,32 @@ class Server:
         self.themes = list(themes)
         self._asked = asked
 
-    async def find_item_id(self, _item: MediaItem) -> str | None:
-        return None
-
     async def get_theme_songs(self, _server_item_id: str) -> list[ServerTheme]:
         if self._asked is not None:
             await self._asked()
         return self.themes
 
-    async def get_collection_image_url(self, _id: str, _art_type: ArtType) -> None:
+    async def current_image_url(self, _id: str, _art_type: ArtType) -> None:
         if self._asked is not None:
             await self._asked()
-
-    async def get_active_art_url(self, _id: str, _art_type: ArtType) -> str | None:
-        return None
 
     def get_download_headers(self, _url: str) -> dict[str, str]:
         return {}
 
 
-class Uploads(CollectionArtService):
-    """The collection art an audit compares: one answer for every image."""
+class HeldImages(ServerCopies):
+    """The images an audit compares copies with: one answer for every image."""
 
-    def __init__(self, answer: ContentFacts | Exception | None) -> None:
+    def __init__(self, answer: tuple[str, str] | Exception | None) -> None:
         self._answer = answer
 
     @override
-    async def uploaded(
+    async def held_image(
         self, row: MediaCollection, art_type: ArtType
-    ) -> ContentFacts | None:
+    ) -> tuple[str, str] | None:
         if isinstance(self._answer, Exception):
             raise self._answer
         return self._answer
-
-
-type MakeContext = Callable[..., AuditContext]
-
-
-@pytest.fixture
-def make_context(
-    tmp_path: Path, app_config: Settings, database: Database
-) -> MakeContext:
-    def make(
-        provider: object,
-        *,
-        art: CollectionArtService | None = None,
-        served: bytes = b"",
-    ) -> AuditContext:
-        workers = ImageWorkers(app_config.IMAGE_WORKERS)
-        factory, _transport = mock_client_factory(
-            lambda _request: (
-                httpx2.Response(200, content=served) if served else httpx2.Response(404)
-            )
-        )
-        return AuditContext(
-            provider_registry=NoopProviderRegistry(provider),
-            asset_storage=AssetStorage(app_config=app_config),
-            local_assets=make_local_assets(
-                app_config=app_config, database=database, image_workers=workers
-            ),
-            image_workers=workers,
-            database=database,
-            collection_art=art or unused(CollectionArtService),
-            server_copies=make_server_copies(
-                app_config=app_config,
-                image_clients=StaticImageClients(factory()),
-                config_dir=tmp_path / "config",
-                image_workers=workers,
-            ),
-            theme_handler=unused(DownloadThemeHandler),
-            publisher=NullEventPublisher(),
-        )
-
-    return make
 
 
 @pytest.fixture(autouse=True)
@@ -203,7 +148,6 @@ async def _store_collection(
             id=1,
             server_item_id=server_item_id,
             title="Saga",
-            last_synced_at=utc_now(),
         )
         if theme:
             seed_theme(row, "yt-saga", content_hash="theme-bytes")
@@ -235,7 +179,9 @@ async def test_a_theme_that_cannot_be_compared_says_why(
     if local:
         (folder / "theme.mp3").write_bytes(MP3)
 
-    [result] = await audit_target(AuditTarget(1), context=make_context(Server()))
+    [result] = await audit_target(
+        AuditTarget(ServerAsset.THEME, 1), context=make_context(Server())
+    )
 
     assert result.status is status
 
@@ -249,7 +195,8 @@ async def test_an_unrecorded_theme_is_read_once_for_every_theme_it_is_compared_w
     server = Server([ServerTheme(id=name, url=THEME_URL) for name in ("a", "b")])
 
     results = await audit_target(
-        AuditTarget(1), context=make_context(server, served=b"other")
+        AuditTarget(ServerAsset.THEME, 1),
+        context=make_context(server, transport=serving(b"other")),
     )
 
     assert [result.status for result in results] == [AuditStatus.THEME_MISMATCH] * 2
@@ -277,7 +224,7 @@ async def test_a_theme_deleted_during_the_audit_still_gets_a_result(
         theme.unlink()
 
     [result] = await audit_target(
-        AuditTarget(1), context=make_context(Server(asked=delete))
+        AuditTarget(ServerAsset.THEME, 1), context=make_context(Server(asked=delete))
     )
 
     assert result.status is AuditStatus.THEME_SERVER_MISSING
@@ -291,19 +238,31 @@ async def test_a_theme_of_unknown_length_is_only_called_different(
     (folder / "theme.mp3").write_bytes(MP3)
     server = Server([ServerTheme(id="a", path="/elsewhere/theme.mp3")])
 
-    [result] = await audit_target(AuditTarget(1), context=make_context(server))
+    [result] = await audit_target(
+        AuditTarget(ServerAsset.THEME, 1), context=make_context(server)
+    )
 
     assert result.status is AuditStatus.THEME_MISMATCH
     assert result.reason == "Media server plays a different file"
 
 
-@pytest.mark.parametrize("readable", [True, False])
-async def test_a_local_image_is_fingerprinted_from_its_file_or_the_audit_says_why(
+@pytest.mark.parametrize(
+    ("facts", "reason"),
+    [
+        (None, "Local art file changed while it was read"),
+        (
+            FileFacts("hash", 1, 1),
+            "Local art file is not an image Overture can read",
+        ),
+    ],
+)
+async def test_a_local_image_without_a_fingerprint_is_an_error(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     database: Database,
     make_context: MakeContext,
-    readable: bool,
+    facts: FileFacts | None,
+    reason: str,
 ) -> None:
     folder = tmp_path / "Movie"
     await _store_movie(database, folder)
@@ -311,46 +270,87 @@ async def test_a_local_image_is_fingerprinted_from_its_file_or_the_audit_says_wh
     context = make_context(Server())
 
     async def inspect(*_args: object) -> FileFacts | None:
-        return FileFacts("hash", 1, 1) if readable else None
+        return facts
 
     monkeypatch.setattr(context.local_assets.inspector, "inspect", inspect)
 
-    [result] = await audit_target(AuditTarget(1, ArtType.POSTER), context=context)
+    [result] = await audit_target(AuditTarget(ServerAsset.POSTER, 1), context=context)
 
-    assert (result.status, result.reason) == (
-        (AuditStatus.SERVER_MISSING, "Plex has no poster for it")
-        if readable
-        else (AuditStatus.ERROR, "Local art file changed while it was read")
-    )
+    assert (result.status, result.reason) == (AuditStatus.ERROR, reason)
 
 
 @pytest.mark.parametrize(
     ("answer", "server_item_id", "reason"),
     [
         (ConflictError("It is gone"), "box", "It is gone"),
-        (ContentFacts("up"), "box", "The uploaded image could not be decoded"),
-        (
-            ContentFacts("up", fingerprint="0" * 64),
-            None,
-            "The collection has no server copy",
-        ),
+        (("0" * 64, "up"), None, "The collection has no server copy"),
     ],
 )
 async def test_a_collection_image_that_cannot_be_compared_says_why(
     database: Database,
     make_context: MakeContext,
-    answer: ContentFacts | Exception,
+    answer: tuple[str, str] | Exception,
     server_item_id: str | None,
     reason: str,
 ) -> None:
     await _store_collection(database, server_item_id=server_item_id)
-    context = make_context(Server(), art=Uploads(answer))
+    context = make_context(Server(), copies=HeldImages(answer))
 
     [result] = await audit_target(
-        CollectionAuditTarget(1, ServerAsset.POSTER), context=context
+        AuditTarget(ServerAsset.POSTER, collection_id=1), context=context
     )
 
     assert result.reason == reason
+
+
+async def test_a_server_left_out_of_the_run_is_not_compared(
+    tmp_path: Path, database: Database, make_context: MakeContext
+) -> None:
+    folder = tmp_path / "Movie"
+    await _store_movie(database, folder)
+    (folder / "theme.mp3").write_bytes(MP3)
+    await _store_collection(database)
+
+    async def asked() -> None:
+        raise AssertionError("The server was asked")
+
+    context = replace(
+        make_context(Server(asked=asked), copies=HeldImages(("0" * 64, "up"))),
+        servers=frozenset(),
+    )
+
+    for target in (
+        AuditTarget(ServerAsset.THEME, 1),
+        AuditTarget(ServerAsset.POSTER, collection_id=1),
+    ):
+        [result] = await audit_target(target, context=context)
+        assert result.status is AuditStatus.UNRESOLVED_SERVER_ID
+
+
+async def test_a_season_is_named_with_its_show(
+    tmp_path: Path, database: Database, make_context: MakeContext
+) -> None:
+    folder = tmp_path / "Show"
+    folder.mkdir()
+    async with database.write_session() as session:
+        session.add(
+            served_item(
+                id=1, media_type=MediaType.SHOW, title="Show", folder_path=str(folder)
+            )
+        )
+        await session.flush()
+        session.add(Season(id=5, media_item_id=1, season_num=2, episode_count=3))
+
+    [held] = await audit_target(
+        AuditTarget(ServerAsset.SEASON_POSTER, 1, 5), context=make_context()
+    )
+    [gone] = await audit_target(
+        AuditTarget(ServerAsset.SEASON_POSTER, 1, 6), context=make_context()
+    )
+
+    assert (held.title, held.season_num) == ("Show S02", 2)
+    assert held.status is AuditStatus.LOCAL_MISSING
+    assert (gone.status, gone.reason) == (AuditStatus.ERROR, "Season not found")
 
 
 async def test_a_collection_gone_from_the_library_is_an_error(
@@ -358,7 +358,7 @@ async def test_a_collection_gone_from_the_library_is_an_error(
 ) -> None:
     for asset in (ServerAsset.POSTER, ServerAsset.THEME):
         [result] = await audit_target(
-            CollectionAuditTarget(9, asset), context=make_context(Server())
+            AuditTarget(asset, collection_id=9), context=make_context(Server())
         )
         assert result.reason == "Collection not found"
 
@@ -373,11 +373,12 @@ async def test_a_collection_deleted_during_its_audit_is_not_recorded(
             await session.delete(await session.get_one(MediaCollection, 1))
 
     context = make_context(
-        Server(asked=delete), art=Uploads(ContentFacts("up", fingerprint="0" * 64))
+        Server(asked=delete),
+        copies=HeldImages(("0" * 64, "up")),
     )
 
     [result] = await audit_target(
-        CollectionAuditTarget(1, ServerAsset.POSTER), context=context
+        AuditTarget(ServerAsset.POSTER, collection_id=1), context=context
     )
 
     assert result.status is AuditStatus.SERVER_MISSING
@@ -386,7 +387,7 @@ async def test_a_collection_deleted_during_its_audit_is_not_recorded(
 async def test_a_collection_theme_that_cannot_be_compared_says_why(
     database: Database, make_context: MakeContext, app_config: Settings
 ) -> None:
-    target = CollectionAuditTarget(1, ServerAsset.THEME)
+    target = AuditTarget(ServerAsset.THEME, collection_id=1)
     provider = PlexProvider(
         server=server_of(app_config), server_id=TEST_SERVER_ID, app_config=app_config
     )
@@ -418,7 +419,9 @@ async def test_an_uploaded_collection_theme_the_server_fails_to_send_is_unknown(
     monkeypatch.setattr(provider, "get_theme_songs", songs)
     async with database.write_session() as session:
         row = stored_collection(
-            id=1, server_item_id="box", title="Saga", last_synced_at=utc_now()
+            id=1,
+            server_item_id="box",
+            title="Saga",
         )
         seed_theme(
             row,
@@ -433,7 +436,7 @@ async def test_an_uploaded_collection_theme_the_server_fails_to_send_is_unknown(
         session.add(row)
 
     [result] = await audit_target(
-        CollectionAuditTarget(1, ServerAsset.THEME), context=make_context(provider)
+        AuditTarget(ServerAsset.THEME, collection_id=1), context=make_context(provider)
     )
 
     assert (result.status, result.reason) == (
@@ -442,7 +445,7 @@ async def test_an_uploaded_collection_theme_the_server_fails_to_send_is_unknown(
     )
 
 
-async def test_a_collection_theme_file_that_cannot_be_read_is_unknown(
+async def test_a_collection_theme_file_that_cannot_be_read_is_an_error(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     database: Database,
@@ -462,7 +465,6 @@ async def test_a_collection_theme_file_that_cannot_be_read_is_unknown(
             server_item_id="box",
             server_path="/config/collections/Saga [boxset]",
             title="Saga",
-            last_synced_at=utc_now(),
         )
         session.add(
             seed_theme(
@@ -479,17 +481,21 @@ async def test_a_collection_theme_file_that_cannot_be_read_is_unknown(
     monkeypatch.setattr(collection_assets, "inspect_theme_file", refuse)
 
     [result] = await audit_target(
-        CollectionAuditTarget(1, ServerAsset.THEME), context=make_context(provider)
+        AuditTarget(ServerAsset.THEME, collection_id=1), context=make_context(provider)
     )
 
     assert (result.status, result.reason) == (
-        AuditStatus.THEME_UNKNOWN,
+        AuditStatus.ERROR,
         "The folder is locked",
     )
 
 
 async def test_an_audit_compares_the_files_under_the_selected_folders(
-    tmp_path: Path, app_config: Settings, database: Database
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    app_config: Settings,
+    database: Database,
 ) -> None:
     movie, show, other = (tmp_path / name for name in ("m/Movie", "s/Show", "x/Other"))
     for folder in (movie, show, other):
@@ -513,6 +519,7 @@ async def test_an_audit_compares_the_files_under_the_selected_folders(
             )
         await session.flush()
         session.add(Season(id=5, media_item_id=2, season_num=1, episode_count=3))
+    monkeypatch.setattr(work, "CHUNK_SIZE", 1)
     read: list[int] = []
 
     async def note(count: int) -> None:
@@ -526,45 +533,42 @@ async def test_an_audit_compares_the_files_under_the_selected_folders(
         ),
         make_local_assets(app_config=app_config, database=database),
         database=database,
-        chunk=1,
         read=note,
     )
 
     assert planned == [
-        AuditTarget(1, ArtType.POSTER),
-        AuditTarget(2, ArtType.POSTER),
-        AuditTarget(2, ArtType.SEASON_POSTER, 5),
+        AuditTarget(ServerAsset.POSTER, 1),
+        AuditTarget(ServerAsset.POSTER, 2),
+        AuditTarget(ServerAsset.SEASON_POSTER, 2, 5),
     ]
     assert sum(read) == 3
 
 
-@pytest.mark.parametrize("stopped", [True, False])
 async def test_a_collection_the_audit_fails_on_leaves_the_run_going(
     monkeypatch: pytest.MonkeyPatch,
     database: Database,
     make_context: MakeContext,
-    stopped: bool,
 ) -> None:
     await _store_collection(database)
     probe = JobProbe(JobKind.AUDIT, database)
 
     async def fail(*_args: object, **_kwargs: object) -> None:
-        if stopped:
-            probe.request_stop()
         raise ConflictError("It is gone")
 
     monkeypatch.setattr(compare, "audit_collection_art", fail)
 
-    await compare.run_audit(
+    await probe.run(
+        compare.run_audit,
         AuditRequest(check_collections=True),
-        probe.context,
         audit_context=make_context(Server()),
         today=date(2026, 1, 1),
     )
 
-    payload = probe.terminal().payload
-    assert probe.terminal().event == ("audit.stopped" if stopped else "audit.completed")
-    assert payload.log_targets == ({} if stopped else {"Error": 1})
+    assert probe.terminal().status is LifecycleStatus.COMPLETED
+    assert probe.terminal().log_targets == {"Error": 1}
+    # The target shows among the results, not in the log alone.
+    [failed] = await run_findings(probe.slot, database)
+    assert (failed["title"], failed["reason"]) == ("Saga", "It is gone")
 
 
 async def test_the_service_starts_one_audit_at_a_time(
@@ -579,6 +583,6 @@ async def test_the_service_starts_one_audit_at_a_time(
     )
 
     assert (await runtime.audit.start(AuditRequest())).status is Status.STARTED
-    await runtime.background_jobs.audit.wait_idle()
+    await runtime.jobs[JobKind.AUDIT].wait_idle()
 
-    assert runtime.background_jobs.audit.final_snapshot is not None
+    assert runtime.jobs[JobKind.AUDIT].final is not None

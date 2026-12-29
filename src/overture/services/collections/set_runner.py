@@ -5,7 +5,7 @@ lazy from dataclasses import dataclass
 
 lazy from pydantic import ValidationError
 
-lazy from overture.collection_rules.fields import DIMENSIONS
+lazy from overture.collection_rules.fields import dimension_field
 lazy from overture.db.models.collection_group import CollectionGroup
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.stored import stored_id
@@ -13,15 +13,14 @@ lazy from overture.domain import JobOutcome, MediaType, SetDimension
 lazy from overture.jobs.progress_log import Report
 lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.schemas.collections import (
-    CollectionCreate,
     CollectionGenerator,
     CollectionGeneratorBase,
-    CollectionIdentity,
     CollectionLibraryCriteria,
     CollectionPolicyBase,
     CollectionRuleWrite,
     CollectionSetEntry,
     CollectionSetPreview,
+    CollectionWrite,
 )
 lazy from overture.services.collections.access import CollectionAccess
 lazy from overture.services.collections.criteria import TERM_FIELDS, criteria_terms
@@ -37,7 +36,6 @@ lazy from overture.services.collections.sets import (
 lazy from overture.services.collections.sources import SourceResolver
 lazy from overture.services.collections.validation import CollectionValidator
 lazy from overture.utils.failures import EXPECTED_ERRORS, failure_reason
-lazy from overture.utils.time import utc_now
 
 
 @dataclass(slots=True)
@@ -78,7 +76,7 @@ class CollectionSets:
                     )
                 ).minimum_items
             )
-            listed = await CollectionRepository(session).list_listed()
+            listed = await CollectionRepository(session).list_all()
         made = _made_by_set(listed, body.group)
         taken = {
             (library_id, row.title.casefold()): row.id
@@ -94,18 +92,18 @@ class CollectionSets:
                 value=value.value,
                 title=value.title,
                 member_count=value.count,
-                below_minimum=below,
+                below_minimum=value.count < minimum,
                 collection_id=made[value.value].id if value.value in made else None,
                 title_taken_by=None
                 if value.value in made
                 else taken.get((library_id, value.title.casefold())),
             )
             for library_id, media_type in types.items()
-            for value, below in await self._values(
+            for value in await self._values(
                 media_type,
                 body.generator,
                 library_id,
-                group=body.group,
+                elsewhere=_franchises_elsewhere(listed, body.group),
                 minimum=minimum,
                 made=made,
             )
@@ -129,16 +127,16 @@ class CollectionSets:
         """
         async with self._access.database.read_session() as session:
             policy = await self._access.policy(session, group)
-            listed = await CollectionRepository(session).list_listed()
+            listed = await CollectionRepository(session).list_all()
         made = _made_by_set(listed, group.name)
         types = await self._access.libraries.library_types(generator.library_ids)
         selected: dict[str, _SetCollection] = {}
         for library_id, media_type in types.items():
-            for value, _ in await self._values(
+            for value in await self._values(
                 media_type,
                 generator,
                 library_id,
-                group=group.name,
+                elsewhere=_franchises_elsewhere(listed, group.name),
                 minimum=policy.minimum_items,
                 made=made,
             ):
@@ -175,12 +173,7 @@ class CollectionSets:
                     f"its group's set could not save it: {reason}",
                     finished=False,
                 )
-        async with self._access.database.write_session() as session:
-            saved = await session.get(CollectionGroup, group.id)
-            if saved is not None:
-                saved.generated_at = utc_now()
-                session.add(saved)
-        await self._access.changed()
+        self._access.changed()
         return {
             stored_id(row)
             for value, row in made.items()
@@ -213,18 +206,18 @@ class CollectionSets:
         generator: CollectionGeneratorBase,
         library_id: str,
         *,
-        group: str | None,
+        elsewhere: Collection[int],
         minimum: int,
         made: Collection[str],
-    ) -> list[tuple[SetValue, bool]]:
-        """The set's values in one library, and whether each is below the minimum.
+    ) -> list[SetValue]:
+        """The set's values in one library.
 
-        Franchises that collections outside the group are, and new ones below
-        the minimum, are left out rather than looked up on TMDB; a value whose
-        collection the set *made* stays, for the minimum policy to decide.
+        Franchises *elsewhere*, and new ones below the minimum, are left out
+        rather than looked up on TMDB; a value whose collection the set *made*
+        stays, for the minimum policy to decide.
         """
         self._validator.generator(library_id, media_type, generator)
-        field = DIMENSIONS[generator.dimension].field
+        field = dimension_field(generator.dimension)
         criteria = [
             generator.criteria,
             *(
@@ -243,7 +236,7 @@ class CollectionSets:
                 else [],
             ),
         )
-        context, _ = await self._membership.context(
+        context = await self._membership.context(
             media_type,
             library_id,
             criteria,
@@ -253,7 +246,6 @@ class CollectionSets:
         counts = count_values(generator, media_type, items, context)
         names: dict[str, str] = {}
         if generator.dimension is SetDimension.FRANCHISE:
-            elsewhere = await self._franchises_elsewhere(group)
             aliased = alias_names(generator)
             for value, count in list(counts.items()):
                 name = None
@@ -269,23 +261,7 @@ class CollectionSets:
                     del counts[value]
                 else:
                     names[value] = name
-        return [
-            (value, value.count < minimum)
-            for value in set_values(generator, media_type, counts, names)
-        ]
-
-    async def _franchises_elsewhere(self, group: str | None) -> set[int]:
-        """TMDB franchises that collections outside the group are.
-
-        A collection merely naming a franchise among others, as a universe
-        does, leaves the franchise its own collection.
-        """
-        async with self._access.database.read_session() as session:
-            return {
-                row.tmdb_collection_id
-                for row in await CollectionRepository(session).list_listed()
-                if row.group_name != group and row.tmdb_collection_id is not None
-            }
+        return set_values(generator, media_type, counts, names)
 
     async def _save_value(
         self,
@@ -301,7 +277,7 @@ class CollectionSets:
         )
         if made is None:
             await self._editor.create(
-                CollectionCreate(
+                CollectionWrite(
                     title=collection.title, collection_group=group.name, rule=rule
                 ),
                 generated_value=value,
@@ -319,14 +295,29 @@ class CollectionSets:
             ):
                 return
             choices = current.model_dump(include=set(CollectionPolicyBase.model_fields))
-            relinked = await self._editor.save_locked(
+            await self._editor.save_locked(
                 row,
-                CollectionIdentity(
-                    title=collection.title, collection_group=row.group_name
+                CollectionWrite(
+                    title=collection.title,
+                    collection_group=row.group_name,
+                    rule=rule.model_copy(update=choices),
                 ),
-                rule=rule.model_copy(update=choices),
             )
-        await self._access.updated(collection_id, titles=relinked)
+
+
+def _franchises_elsewhere(
+    rows: Iterable[MediaCollection], group: str | None
+) -> set[int]:
+    """TMDB franchises that collections outside the group are.
+
+    A collection merely naming a franchise among others, as a universe does,
+    leaves the franchise its own collection.
+    """
+    return {
+        row.tmdb_collection_id
+        for row in rows
+        if row.group_name != group and row.tmdb_collection_id is not None
+    }
 
 
 def _made_by_set(

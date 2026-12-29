@@ -4,9 +4,7 @@ lazy from overture.db.ledger import Destination, place
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.domain import ITEM_ASSETS, DeliveryChannel, ServerAsset
 lazy from overture.media_servers.collections import (
-    FolderThemes,
     UploadThemes,
-    theme_support,
 )
 lazy from overture.media_servers.registry import ProviderRegistry
 
@@ -24,24 +22,19 @@ def collection_destinations(
     destinations: list[Destination] = []
     seen_folders: set[int] = set()
     for part in row.copies:
-        if not provider_registry.configured_server_id(part.server_id):
+        if (provider := provider_registry.find(part.server_id)) is None:
             continue
         copy = (part.server_id, part.server_item_id)
-        if kind is not ServerAsset.THEME:
+        themes = provider.collections.themes
+        if kind is not ServerAsset.THEME or isinstance(themes, UploadThemes):
             destinations.append(Destination(*copy, channel=DeliveryChannel.UPLOAD))
-            continue
-        provider = provider_registry.get(part.server_id)
-        match theme_support(provider.collections):
-            case UploadThemes():
-                destinations.append(Destination(*copy, channel=DeliveryChannel.UPLOAD))
-            case FolderThemes() if (
-                provider.server.collections_path is not None
-                and part.server_id not in seen_folders
-            ):
-                seen_folders.add(part.server_id)
-                destinations.append(Destination(*copy, channel=DeliveryChannel.FILE))
-            case _:
-                pass
+        elif (
+            themes is DeliveryChannel.FILE
+            and provider.server.collections_path is not None
+            and part.server_id not in seen_folders
+        ):
+            seen_folders.add(part.server_id)
+            destinations.append(Destination(*copy, channel=DeliveryChannel.FILE))
     return destinations
 
 

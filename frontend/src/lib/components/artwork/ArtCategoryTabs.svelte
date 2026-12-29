@@ -1,31 +1,26 @@
 <script module lang="ts">
   import Image from "@lucide/svelte/icons/image";
   import MountainSnow from "@lucide/svelte/icons/mountain-snow";
-  import type { ArtType, AssetStatus } from "../../../generated/rest/types.gen";
-  import type { MediaItemLike } from "../../rest/artDisplay";
-  import type { ArtSubTab } from "../../router/routes";
+  import type { ArtType, AssetStatus, MediaItemSummary } from "../../../generated/rest/types.gen";
   import { MEDIA_ICONS } from "../../utils/mediaIcons";
 
-  type ArtTab<K extends ArtSubTab = ArtSubTab> = {
-    key: K;
+  type ArtTab<K extends ArtType = ArtType> = {
+    artType: K;
     label: string;
     icon: typeof Image;
-    artType: ArtType;
     /** Null where the item has no such art, as a movie has no seasons. */
-    status: (item: MediaItemLike) => AssetStatus | null;
+    status: (item: MediaItemSummary) => AssetStatus | null;
   };
 
   /** What a movie or a collection has. */
-  export const ART_TABS: readonly ArtTab<Exclude<ArtSubTab, "seasons">>[] = [
+  export const ART_TABS: readonly ArtTab<Exclude<ArtType, "season_poster">>[] = [
     {
-      key: "poster",
       label: "Poster",
       icon: Image,
       artType: "poster",
       status: (item) => item.assets.poster.status,
     },
     {
-      key: "background",
       label: "Background",
       icon: MountainSnow,
       artType: "background",
@@ -36,7 +31,6 @@
   export const SHOW_ART_TABS: readonly ArtTab[] = [
     ...ART_TABS,
     {
-      key: "seasons",
       label: "Seasons",
       icon: MEDIA_ICONS.season,
       artType: "season_poster",
@@ -45,7 +39,7 @@
   ];
 </script>
 
-<script lang="ts" generics="K extends ArtSubTab">
+<script lang="ts" generics="K extends ArtType">
   import type { StatusTone } from "../../utils/sidebar/sidebarShared";
   import StatusTab from "../ui/StatusTab.svelte";
 
@@ -62,11 +56,11 @@
   }: {
     tabs: readonly ArtTab<K>[];
     /** Null outside the art mode, where the tabs only open it. */
-    active: ArtSubTab | null;
-    statuses: Partial<Record<ArtSubTab, StatusTone | null>>;
+    active: ArtType | null;
+    statuses: Partial<Record<ArtType, StatusTone | null>>;
     /** Why a tab's status is what it is, shown on hover. */
-    notes: Partial<Record<ArtSubTab, string | null>>;
-    clearable: Partial<Record<ArtSubTab, boolean>>;
+    notes: Partial<Record<ArtType, string | null>>;
+    clearable: Partial<Record<ArtType, boolean>>;
     clearDisabled?: boolean;
     clearSeason?: boolean;
     onselect: (tab: K) => void;
@@ -74,19 +68,19 @@
   } = $props();
 </script>
 
-{#each tabs as tab, index (tab.key)}
+{#each tabs as tab, index (tab.artType)}
   <StatusTab
     icon={tab.icon}
     label={tab.label}
-    active={active === tab.key}
-    focusable={active === null ? index === 0 : active === tab.key}
-    status={statuses[tab.key]}
-    note={notes[tab.key]}
-    onselect={() => onselect(tab.key)}
-    clearLabel={tab.key === "seasons" && clearSeason
+    active={active === tab.artType}
+    focusable={active === null ? index === 0 : active === tab.artType}
+    status={statuses[tab.artType]}
+    note={notes[tab.artType]}
+    onselect={() => onselect(tab.artType)}
+    clearLabel={tab.artType === "season_poster" && clearSeason
       ? "Clear season poster"
       : `Clear ${tab.label.toLowerCase()}`}
-    onclear={clearable[tab.key] === true && onclear ? () => onclear(tab.key) : null}
+    onclear={clearable[tab.artType] === true && onclear ? () => onclear(tab.artType) : null}
     {clearDisabled}
   />
 {/each}

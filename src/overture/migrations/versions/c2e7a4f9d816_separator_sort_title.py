@@ -31,7 +31,3 @@ def upgrade() -> None:
         "LIMIT 1), '') = ''",
         (_SEPARATED,),
     )
-
-
-def downgrade() -> None:
-    """The sort title stays: the version before gave the same one unsaid."""

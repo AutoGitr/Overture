@@ -5,8 +5,6 @@ queue in the background. Shared resources serve waited-on work first.
 """
 
 lazy import contextvars
-lazy from collections.abc import Generator
-lazy from contextlib import contextmanager
 
 _waited_on: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "waited_on", default=False
@@ -18,14 +16,9 @@ def someone_waits() -> bool:
     return _waited_on.get()
 
 
-@contextmanager
-def waited_on() -> Generator[None]:
-    """Mark the work done within the block as waited on."""
-    token = _waited_on.set(True)
-    try:
-        yield
-    finally:
-        _waited_on.reset(token)
+def waited_on() -> contextvars.Token[bool]:
+    """Mark the work done within a ``with`` block as waited on."""
+    return _waited_on.set(True)
 
 
 def background_context() -> contextvars.Context:
@@ -35,9 +28,6 @@ def background_context() -> contextvars.Context:
     ahead of background work.
     """
     context = contextvars.copy_context()
-    context.run(_nobody_waits)
+    # ruff: ignore[boolean-positional-value-in-call] -- the variable's value
+    context.run(_waited_on.set, False)
     return context
-
-
-def _nobody_waits() -> None:
-    _waited_on.set(False)

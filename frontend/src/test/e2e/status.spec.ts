@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { expect, logIn, test } from "./fixtures";
+import { expect, logIn, test, openSidebar } from "./fixtures";
 import { mediaItem, mediaSummary } from "../helpers/fixtures";
 
 /** The colour the theme gives a status tone, as the browser computes it. */
@@ -32,7 +32,7 @@ test("status colours stay true in the sidebar and the detail panel, after taps t
   };
   const summary = mediaSummary({ id: 1, title: "Alien", art_status: "partial", assets });
   await page.route("**/api/library/items?*", async (route) =>
-    route.fulfill({ json: { items: [summary], total: 1 } }),
+    route.fulfill({ json: { items: [summary] } }),
   );
   await page.route("**/api/library/items/1", async (route) =>
     route.fulfill({ json: mediaItem({ id: 1, title: "Alien", art_status: "partial", assets }) }),
@@ -40,7 +40,7 @@ test("status colours stay true in the sidebar and the detail panel, after taps t
   await page.route("**/api/library/items/1/art/*/sources*", async (route) =>
     route.fulfill({ json: { sources: {} } }),
   );
-  await page.route("**/api/art/removal-options", async (route) =>
+  await page.route("**/api/assets/removal-options", async (route) =>
     route.fulfill({
       json: {
         forget: { count: 1 },
@@ -86,7 +86,7 @@ test("status colours stay true in the sidebar and the detail panel, after taps t
   await expect(removal).toBeVisible();
   await removal.getByRole("button", { name: "Cancel" }).click();
   await expectTone(page, poster, "success");
-  if (isMobile) await page.getByLabel("Toggle sidebar").click();
+  await openSidebar(page);
 
   await expectTone(page, page.getByRole("button", { name: "Open art for Alien" }), "warning");
   await expectTone(page, page.getByRole("button", { name: "Open themes for Alien" }), "danger");

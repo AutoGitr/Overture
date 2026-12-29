@@ -12,7 +12,7 @@ import { queryClient } from "../../../../lib/rest/queryClient";
 import ItemPage from "../../../../lib/router/pages/ItemPage.svelte";
 import { navigate, route } from "../../../../lib/router/routes";
 import { settingsState } from "../../../../lib/stores/settingsState.svelte";
-import { appSettings, mediaItem } from "../../../helpers/fixtures";
+import { appSettings, mediaItem, tmdbPreview } from "../../../helpers/fixtures";
 import { renderWithQueryClient, retryEach } from "../../../helpers/render";
 
 describe("TMDB item routes", () => {
@@ -22,19 +22,12 @@ describe("TMDB item routes", () => {
     for (const media_type of ["movie", "show"] as const) {
       queryClient.setQueryData(
         getTmdbItemOptions({ path: { media_type, tmdb_id: 603 } }).queryKey,
-        {
+        tmdbPreview({
           media_type,
           tmdb_id: 603,
           title: media_type === "movie" ? "A movie" : "A different show",
           year: 1999,
-          tvdb_id: null,
-          imdb_id: null,
-          poster_url: null,
-          poster_preview_url: null,
-          background_url: null,
-          existing_item_id: null,
-          seasons: [],
-        },
+        }),
       );
       queryClient.setQueryData(
         getTmdbArtSourcesOptions({
@@ -67,18 +60,7 @@ describe("stored TMDB titles", () => {
 
   it("re-checks a stale cached title instead of opening it as new", async () => {
     const key = getTmdbItemOptions({ path: { media_type: "movie", tmdb_id: 604 } }).queryKey;
-    const title = {
-      media_type: "movie" as const,
-      tmdb_id: 604,
-      title: "The Matrix Reloaded",
-      year: 2003,
-      tvdb_id: null,
-      imdb_id: null,
-      poster_url: null,
-      poster_preview_url: null,
-      background_url: null,
-      seasons: [],
-    };
+    const title = tmdbPreview({ title: "The Matrix Reloaded", tmdb_id: 604, year: 2003 });
     // Cached while new; the title has been stored since.
     queryClient.setQueryData(key, { ...title, existing_item_id: null });
     await queryClient.invalidateQueries({ queryKey: key, refetchType: "none" });

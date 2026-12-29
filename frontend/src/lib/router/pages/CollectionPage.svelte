@@ -7,14 +7,13 @@
     getTmdbCollectionOptions,
   } from "../../../generated/rest/@tanstack/svelte-query.gen";
   import CollectionManager from "../../components/collections/CollectionManager.svelte";
+  import NewCollection from "../../components/collections/NewCollection.svelte";
   import DataStatus from "../../components/ui/DataStatus.svelte";
-  import DetailPanel from "../../components/detail/DetailPanel.svelte";
+  import DetailEmpty from "../../components/detail/DetailEmpty.svelte";
   import { findCachedCollection } from "../../rest/cache";
-  import { settingsState } from "../../stores/settingsState.svelte";
   import { uiState } from "../../stores/uiState.svelte";
-  import { cancelPendingAutoAdvance } from "../../features/autoAdvance";
+  import { preloadNext } from "../../features/autoAdvance";
   import { allLibraries } from "../../features/libraries.svelte";
-  import { preloadNextCollection } from "../../features/recordAdvance";
   import {
     route,
     routedCollectionId,
@@ -43,16 +42,14 @@
     ...getTmdbCollectionOptions({ path: { collection_id: seedId } }),
     enabled: seedId > 0,
   }));
-  let needsItems = $derived(
-    creating || (collection !== null && routedCollectionView() === "configure"),
-  );
+  let configuring = $derived(collection !== null && routedCollectionView() === "configure");
   const movieItems = createQuery(() => ({
     ...listItemsOptions({ query: { media_type: "movie" } }),
-    enabled: needsItems,
+    enabled: configuring,
   }));
   const showItems = createQuery(() => ({
     ...listItemsOptions({ query: { media_type: "show" } }),
-    enabled: needsItems,
+    enabled: configuring,
   }));
   let libraryItems = $derived([
     ...(movieItems.data?.items ?? []),
@@ -60,41 +57,42 @@
   ]);
   const groupsQuery = createQuery(() => ({
     ...listCollectionGroupsOptions(),
-    enabled:
-      creating ||
-      (collection !== null && (!collection.managed || routedCollectionView() === "configure")),
+    enabled: creating || configuring || collection?.managed === false,
   }));
   let groups = $derived((groupsQuery.data ?? []).map((group) => group.name));
   $effect(() => {
     uiState.mobileShowDetail = creating || collectionId !== null;
   });
   $effect(() => {
-    if (collection) preloadNextCollection(collection.id, settingsState.current);
-  });
-  $effect(() => {
-    void route.pathname;
-    return cancelPendingAutoAdvance;
+    if (collection) preloadNext();
   });
 </script>
 
 {#if collectionId}
   <DataStatus label="collection" query={collectionQuery} hasData={collection !== null} />
 {/if}
-{#if creating || collection}
-  {#if creating || routedCollectionView() === "configure"}
-    <DataStatus label="libraries" query={libraries} />
+{#if creating || configuring}
+  <DataStatus label="libraries" query={libraries} />
+  <DataStatus label="collection groups" query={groupsQuery} />
+{/if}
+{#if creating}
+  {#if seedId}<DataStatus label="TMDB collection" query={seed} />{/if}
+  {#key routedNewCollectionForm()}
+    <NewCollection seed={seed.data ?? null} libraries={libraries.data ?? []} {groups} />
+  {/key}
+{:else if collection}
+  {#if configuring}
     {#each [movieItems, showItems] as items (items)}
       <DataStatus label="library items" query={items} />
     {/each}
-    {#if seedId}<DataStatus label="TMDB collection" query={seed} />{/if}
-    <DataStatus label="collection groups" query={groupsQuery} />
   {/if}
-  {#key creating ? routedNewCollectionForm() : `${collectionId}:${collection?.managed}`}<CollectionManager
+  {#key `${collectionId}:${collection.managed}`}
+    <CollectionManager
       {collection}
       {detail}
-      seed={creating ? (seed.data ?? null) : null}
       libraries={libraries.data ?? []}
       {groups}
       {libraryItems}
-    />{/key}
-{:else}<DetailPanel />{/if}
+    />
+  {/key}
+{:else}<DetailEmpty />{/if}

@@ -12,6 +12,7 @@ lazy from pydantic.json_schema import models_json_schema
 
 lazy from overture.catalog_contract.contract import is_array, is_object
 lazy from overture.schemas.common import ErrorResponse, ValidationErrorResponse
+lazy from overture.ws.events import EVENT_REGISTRY
 
 type Responses = dict[int | str, dict[str, Any]]
 
@@ -47,8 +48,6 @@ SERVICE_RESPONSES = errors(
 )
 #: What a route that names something answers when the name is in use.
 NAME_TAKEN = errors({409: "Another has that name already"})
-#: What a route answers when a media server's API cannot do what it asks.
-SERVER_CANNOT = errors({409: "A media server cannot do what it asks"})
 #: What a route that saves an uploaded image answers once it is gone.
 UPLOAD_GONE = errors({409: "The uploaded image is no longer kept"})
 #: What a route that reads or changes a media server answers besides.
@@ -127,19 +126,24 @@ def declare_framework_answers(schema: dict[str, Any]) -> dict[str, Any]:
     FastAPI documents its own 422 body, not the one Overture sends, and no
     answer for a body it cannot decode or one too large, or a path that names
     nothing. An operation that names no security scheme is public, which it
-    says outright.
+    says outright. The WebSocket's events and the tags are described as schemas,
+    from which clients generate their types.
     """
     components = schema.setdefault("components", {}).setdefault("schemas", {})
     _require_tags(schema, components)
     for name in _FASTAPI_VALIDATION:
         components.pop(name, None)
-    _, definitions = models_json_schema(
-        [(ValidationErrorResponse, "serialization")],
+    carried = [model for model in EVENT_REGISTRY.values() if model is not None]
+    refs, definitions = models_json_schema(
+        [(model, "serialization") for model in (ValidationErrorResponse, *carried)],
         ref_template=f"{_SCHEMAS}{{model}}",
     )
-    components.update(definitions["$defs"])
+    for name, definition in definitions["$defs"].items():
+        components.setdefault(name, definition)
+    tags: set[str] = set()
     for path, operations in schema["paths"].items():
         for operation in operations.values():
+            tags.update(operation.get("tags", []))
             responses = operation["responses"]
             if "422" in responses:
                 responses["422"] = _UNPROCESSABLE
@@ -149,4 +153,18 @@ def declare_framework_answers(schema: dict[str, Any]) -> dict[str, Any]:
             if "{" in path:
                 responses.setdefault("404", _NOT_FOUND)
             operation.setdefault("security", [])
+    components["ApiTag"] = {
+        "description": "A tag an operation carries.",
+        "type": "string",
+        "enum": sorted(tags),
+    }
+    components["WebSocketEvents"] = {
+        "description": "What each event of the `/ws` stream carries as its `data`.",
+        "type": "object",
+        "properties": {
+            event: {"type": "null"} if model is None else refs[model, "serialization"]
+            for event, model in EVENT_REGISTRY.items()
+        },
+        "required": [*EVENT_REGISTRY],
+    }
     return schema

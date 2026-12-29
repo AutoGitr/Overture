@@ -1,6 +1,6 @@
 <script lang="ts">
   import { inPlace } from "../../utils/draft.svelte";
-  import { TEXT_LIMITS } from "../../../generated/settings";
+  import { MEDIA_TYPE_PLURALS, TEXT_LIMITS } from "../../../generated/settings";
   import { createMutation, createQuery } from "@tanstack/svelte-query";
   import { untrack } from "svelte";
   import {
@@ -182,11 +182,13 @@
       {#if capabilities.data}
         <CriteriaEditor
           group={inPlace(() => edited.criteria)}
-          fields={capabilities.data.fields}
-          sources={capabilities.data.sources}
-          {mediaType}
-          libraryId={null}
-          scope="{mediaType === 'movie' ? 'movies' : 'shows'} on {settingsState.media_server_name}"
+          target={{
+            fields: capabilities.data.fields,
+            sources: capabilities.data.sources,
+            mediaType,
+            libraryId: null,
+            scope: `${MEDIA_TYPE_PLURALS[mediaType]} on ${settingsState.media_server_name}`,
+          }}
           label="Custom filter conditions"
         />
       {:else if capabilities.isError}

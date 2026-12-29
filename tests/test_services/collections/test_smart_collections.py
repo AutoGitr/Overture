@@ -34,10 +34,6 @@ lazy from overture.schemas.criteria import (
     TmdbListSource,
     TmdbPersonSource,
 )
-lazy from overture.services.collections.sources import (
-    condition_label,
-    source_label,
-)
 lazy from overture.utils.errors import (
     ConflictError,
     InvalidRequestError,
@@ -52,7 +48,6 @@ lazy from tests.helpers.collection_helpers import (
     titles,
 )
 lazy from tests.helpers.collection_workflows import (
-    choose,
     create,
     created,
     edit,
@@ -71,7 +66,7 @@ async def test_smart_collections_label_sources_and_filter_by_plex_keys(
     manager: Manager,
 ) -> None:
     requested = SourceCondition(source=MdblistSource(identifiers=["user/requests"]))
-    label = source_label(requested)
+    label = requested.label
     manager.provider.choices = {"label": [("5", label)]}
     detail = await created(
         manager,
@@ -126,7 +121,7 @@ async def test_smart_collections_test_fields_plex_lacks_through_labels(
         first.original_language = "ja"
         session.add(first)
     japanese = FieldCondition(field=FilterField.ORIGINAL_LANGUAGE, value="ja")
-    label = condition_label(japanese)
+    label = japanese.label
     manager.provider.choices = {"label": [("7", label)]}
 
     detail = await created(
@@ -152,7 +147,7 @@ async def test_an_item_keeps_each_label_a_smart_collection_tests(
 ) -> None:
     listed = SourceCondition(source=MdblistSource(identifiers=["user/requests"]))
     named = FieldCondition(field=FilterField.TMDB_ID, value="11")
-    labels = {source_label(listed), condition_label(named)}
+    labels = {listed.label, named.label}
     manager.provider.choices = {"label": [(label, label) for label in labels]}
 
     await created(
@@ -169,7 +164,7 @@ async def test_unused_labels_go_whatever_kept_them_until_then(
 ) -> None:
     """A label goes at the first sync that can take it, in Plex's own spelling."""
     named = where(FilterField.TMDB_ID, FilterOperator.IS, "11")
-    label = condition_label(named.field_conditions()[0])
+    label = named.field_conditions()[0].label
     manager.provider.choices = {"label": [("7", label)]}
     identity = (await created(manager, library_rule(named, smart=True))).id
     # Plex capitalises a label, which a library sync then stores.
@@ -203,7 +198,7 @@ async def test_labels_leave_a_library_with_its_smart_collection(
     manager: Manager,
 ) -> None:
     named = where(FilterField.TMDB_ID, FilterOperator.IS, "11")
-    label = condition_label(named.field_conditions()[0])
+    label = named.field_conditions()[0].label
     manager.provider.choices = {"label": [("7", label)]}
     detail = await created(
         manager,
@@ -225,7 +220,7 @@ async def test_a_label_plex_keeps_leaves_the_collection_deleted(
     manager: Manager,
 ) -> None:
     named = where(FilterField.TMDB_ID, FilterOperator.IS, "11")
-    label = condition_label(named.field_conditions()[0])
+    label = named.field_conditions()[0].label
     manager.provider.choices = {"label": [("7", label)]}
     detail = await created(manager, library_rule(named, smart=True))
     manager.publisher.events.clear()
@@ -273,53 +268,6 @@ async def test_regular_and_smart_kinds_replace_the_server_collection(
     regular = await manager.service.reader.get(identity)
     assert regular.kind is CollectionKind.REGULAR
     assert len(regular.member_ids) == 3
-
-
-def test_source_labels_name_stable_identifiers() -> None:
-    def label(source: CollectionSource) -> str:
-        return source_label(SourceCondition(source=source))
-
-    assert (
-        label(TmdbPersonSource(person_id=5292, roles=[TmdbPersonRole.DIRECTOR]))
-        == "overture:tmdb_person:5292:director"
-    )
-    assert label(MdblistSource(identifiers=["user/list"])) == (
-        "overture:mdblist:user/list"
-    )
-    many = label(TmdbItemSource(tmdb_ids=[1, 2]))
-    assert many.startswith("overture:tmdb_item:")
-    assert many == label(TmdbItemSource(tmdb_ids=[1, 2]))
-
-
-async def test_seasonal_smart_collection_sync_creates_server_copy(
-    manager: Manager,
-) -> None:
-    # Inactive smart collection starts withheld with no server_item_id
-    detail = await created(
-        manager,
-        library_rule(
-            where(FilterField.GENRE, FilterOperator.IS, "Action"),
-            delete_when_inactive=True,
-            smart=True,
-            order_type=CollectionOrder.RELEASE_DESC,
-            active_start_mmdd="01-01",
-            active_end_mmdd="01-02",
-        ),
-        title="Seasonal Smart",
-    )
-    assert detail.withheld
-
-    # Make it active and sync, which creates the smart collection on Plex
-    await choose(
-        manager,
-        detail.id,
-        active_start_mmdd="01-01",
-        active_end_mmdd="12-31",
-    )
-    res = await manager.service.rules.sync(detail.id)
-    assert res.skipped is False
-    refreshed = await manager.service.reader.get(detail.id)
-    assert not refreshed.withheld
 
 
 async def test_a_smart_collection_tests_a_collection_by_the_index_plex_keys_it_by(
@@ -420,24 +368,33 @@ async def test_a_smart_preview_cannot_join_a_list_with_a_field_only_plex_has(
         await preview_rule(manager, library_rule(criteria, smart=True))
 
 
-def test_labels_name_a_source_of_one_thing_by_it() -> None:
-    labels = [
-        source_label(SourceCondition(source=source))
-        for source in (
-            TmdbCollectionSource(collection_id=10),
-            TmdbListSource(list_ids=[3]),
-            TmdbChartSource(chart=TmdbChart.POPULAR, limit=5),
-            RadarrTagSource(tags=["4k"]),
-            SonarrTagSource(tags=["anime"]),
-        )
-    ]
-    assert [label.rpartition(":")[2] for label in labels] == [
-        "10",
-        "3",
-        "5",
-        "4k",
-        "anime",
-    ]
+@pytest.mark.parametrize(
+    ("source", "label"),
+    [
+        (
+            TmdbPersonSource(person_id=5292, roles=[TmdbPersonRole.DIRECTOR]),
+            "tmdb_person:5292:director",
+        ),
+        (MdblistSource(identifiers=["user/list"]), "mdblist:user/list"),
+        (TmdbCollectionSource(collection_id=10), "tmdb_collection:10"),
+        (TmdbListSource(list_ids=[3]), "tmdb_list:3"),
+        (TmdbChartSource(chart=TmdbChart.POPULAR, limit=5), "tmdb_chart:popular:5"),
+        (RadarrTagSource(tags=["4k"]), "radarr_tag:4k"),
+        (SonarrTagSource(tags=["anime"]), "sonarr_tag:anime"),
+    ],
+)
+def test_a_label_names_a_source_of_one_thing_by_it(
+    source: CollectionSource, label: str
+) -> None:
+    assert SourceCondition(source=source).label == f"overture:{label}"
+
+
+def test_a_label_of_several_things_stays_the_same_for_them() -> None:
+    first, again = (
+        SourceCondition(source=TmdbItemSource(tmdb_ids=[1, 2])).label for _ in range(2)
+    )
+    assert first == again
+    assert first.startswith("overture:tmdb_item:")
 
 
 async def test_labels_bind_a_smart_collection_to_overture_on_plex_alone(

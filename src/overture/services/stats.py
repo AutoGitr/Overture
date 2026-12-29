@@ -7,7 +7,7 @@ lazy from typing import Any
 lazy from sqlmodel import and_, case, col, func, or_, select, text
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from overture.db.models.asset import Asset, AssetDelivery
+lazy from overture.db.models.asset import SELECTED, Asset, AssetDelivery
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
 lazy from overture.db.session import Database
@@ -17,7 +17,8 @@ lazy from overture.db.tables import (
     table_models,
     table_of,
 )
-lazy from overture.domain import AssetStatus, DeliveryChannel, MediaType, ServerAsset
+lazy from overture.domain import DeliveryChannel, MediaType, ServerAsset
+lazy from overture.repositories.copies import not_removed
 lazy from overture.repositories.seasons import TRACKED_SEASON
 lazy from overture.schemas.collections import CollectionRead
 lazy from overture.schemas.stats import (
@@ -39,7 +40,6 @@ lazy from overture.utils.threads import owned_thread
 lazy from overture.utils.time import utc_now
 
 #: A title the library lists: one its servers have not removed.
-_LISTED_TITLE = col(MediaItem.server_removed_at).is_(None)
 
 #: What one asset counts toward: its kind, and the owner's kind and media type.
 type _AssetKey = tuple[ServerAsset, str, MediaType | None]
@@ -57,12 +57,11 @@ class _AssetCounts:
 async def _asset_counts(
     session: AsyncSession, collection_ids: list[int]
 ) -> dict[_AssetKey, _AssetCounts]:
-    """Count every asset of a title, season or listed collection in one query.
+    """Count every asset of a title, season or collection in one query.
 
     An asset holds something once any of its deliveries has content seen at
-    it; it is matched once it selects something and its stored status is
-    complete, so one nothing is wanted for is not counted; its bytes are those
-    of the files it was found as.
+    it; it is complete once it selects something and every delivery holds its
+    content; its bytes are those of the files it was found as.
     """
     owner = case(
         (col(Asset.media_item_id).is_not(None), "item"),
@@ -70,12 +69,20 @@ async def _asset_counts(
         else_="collection",
     )
     seen = col(AssetDelivery.observed_hash).is_not(None)
-    matched = col(Asset.status) == AssetStatus.COMPLETE
-    selected = or_(
-        col(Asset.url).is_not(None),
-        col(Asset.upload_hash).is_not(None),
-        col(Asset.youtube_id).is_not(None),
+    lacking = (
+        select(AssetDelivery.id)
+        .where(
+            col(AssetDelivery.asset_id) == col(Asset.id),
+            or_(
+                ~seen,
+                col(AssetDelivery.observed_hash).is_distinct_from(
+                    col(Asset.content_hash)
+                ),
+            ),
+        )
+        .exists()
     )
+    complete = and_(SELECTED, or_(col(Asset.needed).is_(False), ~lacking))
     held = (
         select(AssetDelivery.id)
         .where(col(AssetDelivery.asset_id) == col(Asset.id), seen)
@@ -95,7 +102,7 @@ async def _asset_counts(
         owner,
         col(MediaItem.media_type),
         func.sum(case((held, 1), else_=0)),
-        func.sum(case((and_(matched, selected), 1), else_=0)),
+        func.sum(case((complete, 1), else_=0)),
         func.sum(size),
     ]
     stmt = (
@@ -111,7 +118,7 @@ async def _asset_counts(
                 col(Asset.collection_id).in_(collection_ids),
                 and_(
                     col(Asset.collection_id).is_(None),
-                    _LISTED_TITLE,
+                    not_removed(),
                     or_(col(Asset.season_id).is_(None), TRACKED_SEASON),
                 ),
             )
@@ -184,7 +191,7 @@ class StatsService:
                 select(
                     col(MediaItem.media_type), col(MediaItem.monitored), func.count()
                 )
-                .where(_LISTED_TITLE)
+                .where(not_removed())
                 .group_by(col(MediaItem.media_type), col(MediaItem.monitored))
             )
         }
@@ -195,7 +202,7 @@ class StatsService:
                     func.sum(case((col(Season.episode_count) > 0, 1), else_=0)),
                 )
                 .join(MediaItem, col(MediaItem.id) == col(Season.media_item_id))
-                .where(_LISTED_TITLE, TRACKED_SEASON)
+                .where(not_removed(), TRACKED_SEASON)
             )
         ).one()
         monitored = {

@@ -57,19 +57,3 @@ def upgrade() -> None:
         batch.create_index(
             "ix_job_log_lines_run_server", ["run_id", "server_id", "ordinal"]
         )
-
-
-def downgrade() -> None:
-    with op.batch_alter_table("job_log_lines") as batch:
-        batch.add_column(sa.Column("server", sa.String(), nullable=True))
-    # The earlier entries name no number.
-    op.execute(
-        "UPDATE job_log_lines SET server = json_extract(entry, '$.server'), "
-        "entry = json_remove(entry, '$.server_id')"
-    )
-    with op.batch_alter_table("job_log_lines") as batch:
-        batch.drop_index("ix_job_log_lines_run_server")
-        batch.drop_column("server_id")
-        batch.create_index(
-            "ix_job_log_lines_run_server", ["run_id", "server", "ordinal"]
-        )

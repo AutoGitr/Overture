@@ -15,30 +15,26 @@ lazy from functools import partial
 lazy from typing import override
 
 lazy from overture.db.ledger import (
-    FileFacts,
     art_source,
     local_file,
     read_asset,
     selection,
 )
-lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.models.season import Season
 lazy from overture.db.models.settings import get_app_settings
 lazy from overture.db.session import Database
 lazy from overture.db.stored import stored_id
 lazy from overture.domain import (
     MATCH_THRESHOLD_MAX,
-    PERFECT_MATCH_ONLY,
     ArtRunSource,
     ArtSource,
-    ArtType,
     CatalogMediaType,
     CollectionPosterStyle,
     RunSource,
     ServerAsset,
     ThemeRunSource,
 )
-lazy from overture.schemas.art import ArtCandidate, ArtMatchResponse
+lazy from overture.schemas.art import ArtCandidate
 lazy from overture.schemas.asset_runs import ArtRunRequest
 lazy from overture.services.art.candidates import (
     ArtCandidates,
@@ -49,57 +45,22 @@ lazy from overture.services.art.collection_art import (
     CollectionArtService,
     chosen_poster_style,
 )
-lazy from overture.services.art.matcher import ArtMatcher
-lazy from overture.services.art.perfect_match import (
+lazy from overture.services.art.match import (
+    ArtReference,
     accepted_matches,
     accepts,
     comparison_threshold,
 )
+lazy from overture.services.art.matcher import ArtMatcher
 lazy from overture.services.art.selection import adopt_art
-lazy from overture.services.asset_runs.plan import (
-    Target,
-    Unusable,
-    catalog_pick,
-    triage,
-)
+lazy from overture.services.asset_runs.plan import Unusable, triage
 lazy from overture.services.catalog.index import CatalogIndex
+lazy from overture.services.downloads.targets import Target, catalog_pick
 lazy from overture.services.downloads.youtube import YouTubeResolver
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.utils.art_urls import PublicArtUrl
 lazy from overture.utils.failures import Failure, attempt
-
-#: Why artwork candidates were not compared.
-REJECTED_CANDIDATES = "rejected on size or aspect ratio"
-
-
-def no_match_reason(match_result: ArtMatchResponse, threshold: int) -> str:
-    """Say why local art matching found nothing for one slot."""
-    if reason := match_result.reason:
-        return reason
-    rejected = match_result.prefiltered
-    if not match_result.total_compared:
-        if rejected == 1:
-            return f"1 candidate {REJECTED_CANDIDATES}"
-        return (
-            f"all {rejected} candidates {REJECTED_CANDIDATES}"
-            if rejected
-            else "no candidates returned by enabled artwork providers"
-        )
-    within = (
-        "no perfect match"
-        if threshold == PERFECT_MATCH_ONLY
-        else f"nothing within distance {threshold}"
-    )
-    return f"{within}, {rejected} {REJECTED_CANDIDATES}" if rejected else within
-
-
-#: What the comparison reference was, as said in a reason.
-_REFERENCE_NOTES: frozendict[str, str] = frozendict(
-    {
-        "media_server": "compared with the media server's image",
-        "saved_url": "compared with the saved URL's image",
-    }
-)
+lazy from overture.utils.present import present
 
 #: What a reason adds when a download replaces the file in a title's folder.
 REPLACES_LOCAL_FILE = "; replaces the local file"
@@ -227,17 +188,6 @@ class Sources(ABC):
 
 
 @dataclass(frozen=True, slots=True)
-class _InPlace:
-    """The art a target has in place."""
-
-    fingerprint: str | None
-    #: The hash of its content, if known.
-    file_hash: str | None
-    #: Saves a link as its selection (see :attr:`Decision.adopt`).
-    adopt: Callable[[PublicArtUrl], Awaitable[bool]]
-
-
-@dataclass(frozen=True, slots=True)
 class ArtSources(Sources):
     """The sources of an artwork run."""
 
@@ -263,11 +213,7 @@ class ArtSources(Sources):
         self, source: RunSource, target: Target, facts: BatchFacts, notes: Notes
     ) -> Decision | None:
         if source is ArtRunSource.LOCAL_ART_MATCHING:
-            if target.collection is not None:
-                return await self._match_collection(
-                    target.collection, target.art_type, notes
-                )
-            return await self._match_title(target, notes)
+            return await self._match(target, notes)
         if source is ArtRunSource.MEDIUX:
             return await self._mediux(target, facts, notes)
         pick = catalog_pick(target, (source,), facts.index)
@@ -279,11 +225,7 @@ class ArtSources(Sources):
             target,
             pick.value,
             pick.label,
-            poster_style=facts.index.collection_poster_style(
-                target.collection, target.art_type
-            )
-            if target.collection is not None
-            else None,
+            poster_style=pick.poster_style,
             notes=notes,
         )
 
@@ -338,53 +280,34 @@ class ArtSources(Sources):
                 return art
         return offered[0]
 
-    async def _adopt_file(
-        self, target: Target, verified: FileFacts, url: PublicArtUrl
+    async def _in_place(self, target: Target) -> ArtReference | None:
+        """The art a target has in place."""
+        if (row := target.collection) is not None:
+            return await self.collection_art.reference(row, target.art_type)
+        file = local_file(target.asset)
+        return None if file is None else ArtReference.of_file(file)
+
+    async def _adopt(
+        self,
+        target: Target,
+        poster_style: CollectionPosterStyle | None,
+        url: PublicArtUrl,
     ) -> bool:
-        """Save *url* as the selection of a title's *verified* local file."""
+        """Save *url* as the selection of the art *target* has in place."""
+        planned = selection(target.asset)
+        if (row := target.collection) is not None:
+            return await self.collection_art.adopt(
+                stored_id(row), target.art_type, url, poster_style, planned=planned
+            )
         return await adopt_art(
             stored_id(target.title),
             target.art_type,
             season_id=target.owner.id if isinstance(target.owner, Season) else None,
             url=url,
-            verified=verified,
-            planned=selection(target.asset),
+            verified=present(local_file(target.asset), "The compared local file"),
+            planned=planned,
             asset_storage=self.asset_storage,
             database=self.database,
-        )
-
-    async def _adopt_shown(
-        self,
-        row: MediaCollection,
-        art_type: ArtType,
-        poster_style: CollectionPosterStyle | None,
-        url: PublicArtUrl,
-    ) -> bool:
-        """Save *url* as the selection of the art the servers show for *row*."""
-        return await self.collection_art.adopt(
-            stored_id(row),
-            art_type,
-            url,
-            poster_style,
-            planned=selection(read_asset(row, art_type.server_asset)),
-        )
-
-    async def _in_place(
-        self, target: Target, poster_style: CollectionPosterStyle | None
-    ) -> _InPlace | None:
-        if (row := target.collection) is not None:
-            shown = await self.collection_art.in_place(row, target.art_type)
-            adopt = partial(self._adopt_shown, row, target.art_type, poster_style)
-            return None if shown is None else _InPlace(*shown, adopt)
-        local = local_file(target.asset)
-        return (
-            None
-            if local is None
-            else _InPlace(
-                local.fingerprint,
-                local.file_hash,
-                partial(self._adopt_file, target, local),
-            )
         )
 
     async def _compare(
@@ -405,19 +328,16 @@ class ArtSources(Sources):
         in_place = (
             None
             if self.params.precedence.replaces(source)
-            else await self._in_place(target, poster_style)
+            else await self._in_place(target)
         )
         if in_place is None:
             return Decision(url, label + _replaces(target), poster_style=poster_style)
-        compared = await self.matcher.compare(
-            url, fingerprint=in_place.fingerprint, content_hash=in_place.file_hash
-        )
-        what = "the local file" if target.collection is None else "the server's image"
+        compared = await self.matcher.compare(url, in_place)
         if compared.identical:
             return Decision(
                 url,
-                f"{source.label} artwork is identical to {what}",
-                adopt=in_place.adopt,
+                f"{source.label} artwork is identical to {in_place.name}",
+                adopt=partial(self._adopt, target, poster_style),
                 poster_style=poster_style,
             )
         if accepts(self.params.threshold, distance=compared.distance, identical=False):
@@ -427,82 +347,61 @@ class ArtSources(Sources):
                 poster_style=poster_style,
             )
         notes.declined.append(
-            f"{source.label} artwork is d={compared.distance} from {what} but "
-            "not the same file; a match threshold of "
+            f"{source.label} artwork is d={compared.distance} from {in_place.name} "
+            "but not the same file; a match threshold of "
             f"{compared.distance} or more takes it"
             if compared.distance <= MATCH_THRESHOLD_MAX
             else f"{source.label} artwork is a different picture, d={compared.distance}"
         )
         return None
 
-    async def _match_title(self, target: Target, notes: Notes) -> Decision | None:
-        """Compare the art sources' candidates with a title's art."""
+    async def _match(self, target: Target, notes: Notes) -> Decision | None:
+        """Find the art in place among what the art sources offer."""
         threshold = self.params.threshold
-        outcome = await self.matcher.match_item_art(
-            item_id=stored_id(target.title),
-            art_type=target.art_type,
-            threshold=comparison_threshold(threshold),
-            season_id=target.owner.id if isinstance(target.owner, Season) else None,
-            include_overturedb=False,
-            refresh=False,
+        row = target.collection
+        found = (
+            await self.collection_art.match(
+                stored_id(row), target.art_type, comparison_threshold(threshold)
+            )
+            if row is not None
+            else await self.matcher.match_item_art(
+                item_id=stored_id(target.title),
+                art_type=target.art_type,
+                threshold=comparison_threshold(threshold),
+                season_id=target.owner.id if isinstance(target.owner, Season) else None,
+                include_overturedb=False,
+                refresh=False,
+            )
         )
-        result = outcome.response
-        errors = list(result.errors)
-        if failed := result.failed:
-            errors.append(f"could not compare {failed} artwork candidates")
-        matches = accepted_matches(result.matches, threshold)
-        if not matches:
-            if errors:
-                notes.errors.append(f"Local art matching: {'; '.join(errors)}")
+        best = next(iter(accepted_matches(found.matches, threshold)), None)
+        if best is None or found.reference is None:
+            if found.errors:
+                notes.errors.append(f"Local art matching: {'; '.join(found.errors)}")
             else:
-                notes.empty.append(
-                    f"Local art matching: {no_match_reason(result, threshold)}"
-                )
+                notes.empty.append(f"Local art matching: {found.unmatched(threshold)}")
             return None
-        best = matches[0]
         source = best.source or "an enabled source"
-        incomplete = f"; incomplete comparison: {'; '.join(errors)}" if errors else ""
-        local = outcome.local_file
-        if best.perfect_match and local is not None:
-            return Decision(
-                best.url,
-                _sized(
-                    f"perfect match from {source} is identical to the local file", best
-                )
-                + incomplete,
-                adopt=partial(self._adopt_file, target, local),
+        in_place = found.reference.name
+        poster_style = chosen_poster_style(target.art_type, best) if row else None
+        # The servers already show a collection's art, so a match is its link; a
+        # title's file is its link's image only when their bytes are the same.
+        if row is not None or best.perfect_match:
+            reason = (
+                f"perfect match from {source} is identical to {in_place}"
+                if best.perfect_match
+                else f"d={best.hamming} from {source} matches {in_place}"
             )
-        reference = result.reference
-        detail = (
-            REPLACES_LOCAL_FILE.removeprefix("; ")
-            if reference == "local_file"
-            else _REFERENCE_NOTES.get(reference or "", "")
+            adopt = partial(self._adopt, target, poster_style)
+        else:
+            reason = f"d={best.hamming} from {source}"
+            adopt = None
+        compared = (
+            _replaces(target) or f"; compared with {in_place}" if adopt is None else ""
         )
-        reason = _sized(f"d={best.hamming} from {source}", best)
-        return Decision(
-            best.url, reason + (f"; {detail}" if detail else "") + incomplete
-        )
-
-    async def _match_collection(
-        self, row: MediaCollection, art_type: ArtType, notes: Notes
-    ) -> Decision | None:
-        """Compare collection art with the image in place, and adopt a match."""
-        threshold = self.params.threshold
-        result = await self.collection_art.match(
-            stored_id(row), art_type, comparison_threshold(threshold)
-        )
-        matches = accepted_matches(result.matches, threshold)
-        if not matches:
-            notes.empty.append(
-                f"Local art matching: {no_match_reason(result, threshold)}"
-            )
-            return None
-        best = matches[0]
-        poster_style = chosen_poster_style(art_type, best)
         return Decision(
             best.url,
-            "matches the server's image",
-            adopt=partial(self._adopt_shown, row, art_type, poster_style),
+            _sized(reason, best) + compared + found.incomplete(),
+            adopt=adopt,
             poster_style=poster_style,
         )
 

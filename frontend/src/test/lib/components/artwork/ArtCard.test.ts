@@ -15,6 +15,12 @@ describe("ArtCard", () => {
     ).toHaveTextContent("TPDb | Matte | 2000x3000");
   });
 
+  it("names no source for a candidate without one", () => {
+    render(ArtCard, { art: artCandidate({ source: null }), onSelect: vi.fn() });
+
+    expect(screen.getByRole("button", { name: "Use artwork 1000x1500" })).toBeInTheDocument();
+  });
+
   it("leaves the source to a grid titled by it", () => {
     render(ArtCard, { art: artCandidate(), showSource: false, onSelect: vi.fn() });
 

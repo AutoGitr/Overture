@@ -8,20 +8,22 @@ lazy import math
 lazy import re
 lazy import shutil
 lazy import sys
-lazy from collections.abc import AsyncGenerator, Sequence
+lazy from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 lazy from contextlib import asynccontextmanager
-lazy from dataclasses import dataclass
 lazy from pathlib import Path
-lazy from typing import Any
 
-lazy from overture.catalog_contract.contract import is_object
+lazy from pydantic import BaseModel, ValidationError
+
+lazy from overture.db.ledger import ContentFacts
 lazy from overture.schemas.themes import ThemeSearchResult
+lazy from overture.services.storage.content import Content
 lazy from overture.utils.audio import (
     MAX_REMOTE_AUDIO_BYTES,
     audio_hash,
     ffprobe_duration,
 )
-lazy from overture.utils.errors import OvertureError, UnavailableError, UpstreamError
+lazy from overture.utils.errors import UnavailableError, UpstreamError
+lazy from overture.utils.hashing import compute_bytes_hash
 lazy from overture.utils.process import ProcessResult, run_process
 lazy from overture.utils.progress import ProgressCallback, ProgressUpdate, StepProgress
 lazy from overture.utils.rate_limit import RateLimitPause
@@ -31,7 +33,7 @@ lazy from overture.utils.threads import owned_thread
 logger = logging.getLogger(__name__)
 
 # Maximum wall-clock time allowed for each subprocess stage
-_INFO_TIMEOUT = 30  # seconds - just a JSON metadata fetch
+_SEARCH_TIMEOUT = 30  # seconds - just a JSON metadata fetch
 _DOWNLOAD_TIMEOUT = 300  # seconds - audio download
 _TRANSCODE_TIMEOUT = 120  # seconds - ffmpeg transcode
 
@@ -66,6 +68,9 @@ _LOUDNORM_JSON_RE = re.compile(r'\{[^{}]*"input_i"[^{}]*\}')
 
 #: Marks yt-dlp's progress lines, so they stand out from its other output.
 _PROGRESS_PREFIX = "[progress]"
+
+#: Marks the line yt-dlp describes the video with before it downloads it.
+_VIDEO_PREFIX = "[video]"
 
 #: The copy of the configured cookies one yt-dlp run reads, in its working folder.
 _COOKIES_COPY = "cookies.txt"
@@ -119,58 +124,44 @@ def _failure_detail(result: ProcessResult) -> str:
     return detail
 
 
-class DurationError(OvertureError):
-    """Audio duration outside allowed range."""
+class _Video(BaseModel):
+    """What yt-dlp says about a video, leaving out what it does not know."""
+
+    id: str | None = None
+    title: str | None = None
+    channel: str | None = None
+    uploader: str | None = None
+    #: In seconds.
+    duration: float | None = None
 
 
-class DownloadError(UpstreamError):
-    """Yt-dlp download failed."""
+#: The extension of a theme, which is transcoded to MP3.
+THEME_EXTENSION = ".mp3"
 
 
-class TranscodeError(OvertureError):
-    """Ffmpeg transcode failed."""
-
-
-@dataclass(slots=True, frozen=True)
-class ThemeAudio:
-    """A downloaded theme, transcoded to MP3."""
-
-    audio_bytes: bytes
-    title: str | None
-    duration: int
-    #: The hash of the audio stream without its tags, which a server keeping
-    #: its own copy is compared by; ``None`` when ffmpeg could not read it.
-    fingerprint: str | None = None
+def _video_url(video_id: str) -> str:
+    return f"https://www.youtube.com/watch?v={video_id}"
 
 
 def _parse_search_output(stdout: bytes) -> list[ThemeSearchResult]:
-    """Parse yt-dlp flat-playlist JSON output lines."""
-    seen_ids: set[str] = set()
-    results: list[ThemeSearchResult] = []
-    for line in stdout.decode().strip().split("\n"):
-        if not line.strip():
-            continue
-        try:
-            data = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if not is_object(data):
-            continue
-        video_id = data.get("id")
-        if not video_id or video_id in seen_ids:
-            continue
-        seen_ids.add(video_id)
-        results.append(
-            ThemeSearchResult(
-                id=video_id,
-                title=data.get("title", ""),
-                channel=data.get("channel", data.get("uploader", "")),
-                duration=data.get("duration", 0),
-                thumbnail=data.get("thumbnail"),
-                url=f"https://www.youtube.com/watch?v={video_id}",
-            )
+    """Parse yt-dlp's JSON line for each video, naming a video once."""
+    videos: dict[str, _Video] = {}
+    try:
+        for line in stdout.splitlines():
+            video = _Video.model_validate_json(line)
+            if video.id:
+                videos.setdefault(video.id, video)
+    except ValidationError as exc:
+        raise UpstreamError("YouTube search gave an unreadable answer") from exc
+    return [
+        ThemeSearchResult(
+            id=video_id,
+            title=video.title or "",
+            channel=video.channel or video.uploader,
+            duration=round(video.duration) if video.duration else None,
         )
-    return results
+        for video_id, video in videos.items()
+    ]
 
 
 class YouTubeResolver:
@@ -187,21 +178,9 @@ class YouTubeResolver:
         self._config_dir = config_dir
         self._cookies_file = cookies_file
         self._pauses = RateLimitPause[str]()
-        # yt-dlp metadata requests at once, searches included: two, so a search
-        # need not wait behind a download, or one per theme download worker.
-        self._requests = asyncio.Semaphore(max(2, download_workers))
-
-    async def _await_pause(self, *, wait: bool) -> None:
-        """Hold a request while YouTube is rate-limiting this address.
-
-        Raises:
-            UnavailableError: When paused and the caller cannot *wait*.
-        """
-        if not wait and (delay := self._pauses.remaining(_YOUTUBE)) > 0:
-            raise UnavailableError(
-                f"YouTube is rate limiting requests; try again in {math.ceil(delay)}s"
-            )
-        await self._pauses.wait(_YOUTUBE)
+        # One more than the workers that download, so a search never waits for a
+        # download to end.
+        self._runs = asyncio.Semaphore(download_workers + 1)
 
     def _note_result(self, result: ProcessResult) -> None:
         """Start or lengthen the pause on a rate limit; reset it on success."""
@@ -212,9 +191,7 @@ class YouTubeResolver:
             logger.warning("YouTube rate limit; pausing requests for %ss", pause)
 
     @asynccontextmanager
-    async def _signed_in(
-        self, failure: type[OvertureError]
-    ) -> AsyncGenerator[list[str]]:
+    async def _signed_in(self) -> AsyncGenerator[list[str]]:
         """Yield the options that sign one yt-dlp run in to YouTube, if configured.
 
         yt-dlp writes the cookies it ends with back to the file it read, so
@@ -223,26 +200,54 @@ class YouTubeResolver:
         file there is nothing to copy, and no folder is made.
 
         Raises:
-            Exception: *failure*, when the configured cookies file cannot be read.
+            UpstreamError: When the configured cookies file cannot be read.
         """
         if self._cookies_file is None:
             yield []
             return
         with operation_directory(self._config_dir) as folder:
-            copy = folder / _COOKIES_COPY
+            copy = Path(folder) / _COOKIES_COPY
             try:
                 await owned_thread(shutil.copyfile, self._cookies_file, copy)
             except OSError as exc:
-                raise failure(
+                raise UpstreamError(
                     f"Could not read YOUTUBE_COOKIES_FILE: {exc.strerror}"
                 ) from exc
             yield ["--cookies", str(copy)]
+
+    async def _yt_dlp(
+        self,
+        task: str,
+        options: Sequence[str],
+        *,
+        deadline: float,
+        on_line: Callable[[str], Awaitable[None]] | None = None,
+    ) -> bytes:
+        """Run yt-dlp once YouTube takes requests, and return what it printed.
+
+        *task* names the run in an error.
+
+        Raises:
+            UpstreamError: When yt-dlp fails or takes longer than *deadline*.
+        """
+        await self._pauses.wait(_YOUTUBE)
+        async with self._runs, self._signed_in() as signed_in:
+            result = await _run(
+                task,
+                [*_YTDLP_COMMAND, *signed_in, *options],
+                deadline=deadline,
+                on_line=on_line,
+            )
+        self._note_result(result)
+        if result.returncode != 0:
+            raise UpstreamError(f"{task} failed: {_failure_detail(result)}")
+        return result.stdout
 
     async def search(
         self,
         query: str = "",
         limit: int = 10,
-        video_ids: Sequence[str] | None = None,
+        video_ids: Sequence[str] = (),
         *,
         wait: bool = True,
     ) -> list[ThemeSearchResult]:
@@ -254,41 +259,27 @@ class YouTubeResolver:
         Raises:
             UpstreamError: When the search fails or is paused without *wait*.
         """
-        targets: list[str] = []
-        cleaned_query = query.strip()
-        if cleaned_query:
-            targets.append(f"ytsearch{limit}:{cleaned_query}")
-        if video_ids:
-            for vid in video_ids:
-                cleaned_vid = vid.strip()
-                if cleaned_vid:
-                    targets.append(f"https://www.youtube.com/watch?v={cleaned_vid}")
-
+        targets = [f"ytsearch{limit}:{query.strip()}"] if query.strip() else []
+        targets += [_video_url(video_id) for video_id in video_ids]
         if not targets:
             return []
-
-        try:
-            await self._await_pause(wait=wait)
-            async with self._signed_in(UpstreamError) as signed_in:
-                cmd = [
-                    *_YTDLP_COMMAND,
-                    *signed_in,
+        if not wait and (delay := self._pauses.remaining(_YOUTUBE)) > 0:
+            raise UnavailableError(
+                f"YouTube is rate limiting requests; try again in {math.ceil(delay)}s"
+            )
+        return _parse_search_output(
+            await self._yt_dlp(
+                "YouTube search",
+                [
                     *targets,
                     "--dump-json",
                     "--flat-playlist",
                     "--no-download",
                     "--ignore-errors",
-                ]
-                async with self._requests:
-                    result = await run_process(cmd, deadline=_INFO_TIMEOUT)
-            self._note_result(result)
-            if result.returncode != 0:
-                raise UpstreamError(f"YouTube search failed: {_failure_detail(result)}")
-            stdout = result.stdout
-
-            return _parse_search_output(stdout)
-        except (OSError, UnicodeDecodeError) as e:
-            raise UpstreamError(f"YouTube search failed: {e!s}") from e
+                ],
+                deadline=_SEARCH_TIMEOUT,
+            )
+        )
 
     async def download_audio(
         self,
@@ -298,164 +289,137 @@ class YouTubeResolver:
         progress_callback: ProgressCallback | None = None,
         *,
         normalize_loudness: bool,
-    ) -> ThemeAudio:
+    ) -> tuple[Content, str | None]:
         """Download audio from YouTube, validate duration, transcode to MP3.
 
         With *normalize_loudness*, the theme is levelled to
         :data:`_LOUDNORM_TARGET` on the way.
 
         Raises:
-            DownloadError: When the audio cannot be fetched.
-            DurationError: When the audio is outside the allowed range.
-            TranscodeError: When the transcode fails.
+            UpstreamError: When the audio cannot be fetched or transcoded, or
+                is outside the allowed range.
         """
         progress = StepProgress(
             progress_callback or _discard_progress,
             (
-                "checking",
                 "downloading",
                 *(("measuring",) if normalize_loudness else ()),
                 "transcoding",
                 "finalizing",
             ),
         )
-        url = f"https://www.youtube.com/watch?v={youtube_id}"
-
-        await progress.enter("checking")
-        async with self._signed_in(DownloadError) as signed_in:
-            info = await self._video_info(url, signed_in)
-            duration = int(info.get("duration") or 0)
-            if duration < min_duration:
-                raise DurationError(
-                    f"Duration {duration}s is below minimum {min_duration}s"
-                )
-            if duration > max_duration:
-                raise DurationError(
-                    f"Duration {duration}s exceeds maximum {max_duration}s"
-                )
-
-            with operation_directory(self._config_dir) as tmp_dir:
-                title = info.get("title", "")
-                source = await self._download_source(url, tmp_dir, progress, signed_in)
-                mp3_path = await self._transcode(
-                    source,
-                    tmp_dir,
-                    duration,
-                    progress,
-                    youtube_id=youtube_id,
-                    title=title,
-                    normalize_loudness=normalize_loudness,
-                )
-                if (await owned_thread(mp3_path.stat)).st_size > MAX_REMOTE_AUDIO_BYTES:
-                    raise DownloadError("Theme output exceeds 50 MiB limit")
-                actual_duration = await ffprobe_duration(mp3_path)
-                if (
-                    actual_duration is None
-                    or not min_duration <= actual_duration <= max_duration
-                ):
-                    raise DurationError("Downloaded audio has invalid duration")
-                duration = round(actual_duration)
-                await progress.enter("finalizing")
-                return ThemeAudio(
-                    audio_bytes=await owned_thread(mp3_path.read_bytes),
-                    title=title or None,
-                    duration=duration,
-                    fingerprint=await audio_hash(mp3_path),
-                )
-
-    async def _video_info(self, url: str, signed_in: list[str]) -> dict[str, Any]:
-        """Return yt-dlp's metadata for one video, read with *signed_in*'s options.
-
-        Raises:
-            DownloadError: When the metadata cannot be fetched.
-        """
-        try:
-            await self._await_pause(wait=True)
-            async with self._requests:
-                result = await run_process(
-                    [*_YTDLP_COMMAND, *signed_in, "--dump-json", "--no-download", url],
-                    deadline=_INFO_TIMEOUT,
-                )
-        except TimeoutError as exc:
-            raise DownloadError("Timed out fetching video info") from exc
-        self._note_result(result)
-        if result.returncode != 0:
-            raise DownloadError(f"Failed to get video info: {_failure_detail(result)}")
-        return json.loads(result.stdout)
+        with operation_directory(self._config_dir) as folder:
+            tmp_dir = Path(folder)
+            source, video = await self._download_source(
+                youtube_id, tmp_dir, progress, min_duration, max_duration
+            )
+            mp3_path = await self._transcode(
+                source,
+                tmp_dir,
+                video,
+                progress,
+                youtube_id=youtube_id,
+                normalize_loudness=normalize_loudness,
+            )
+            if (await owned_thread(mp3_path.stat)).st_size > MAX_REMOTE_AUDIO_BYTES:
+                raise UpstreamError("Theme output exceeds 50 MiB limit")
+            duration = await ffprobe_duration(mp3_path)
+            if duration is None or not min_duration <= duration <= max_duration:
+                raise UpstreamError("Downloaded audio has invalid duration")
+            await progress.enter("finalizing")
+            data = await owned_thread(mp3_path.read_bytes)
+            facts = ContentFacts(
+                compute_bytes_hash(data),
+                # The audio without its tags, which a server keeping its own
+                # copy is compared by.
+                await audio_hash(mp3_path),
+                duration=round(duration),
+            )
+            return Content(data, facts, THEME_EXTENSION), video.title or None
 
     async def _download_source(
         self,
-        url: str,
+        youtube_id: str,
         tmp_dir: Path,
         progress: StepProgress,
-        signed_in: list[str],
-    ) -> Path:
-        """Download the audio stream, reporting the progress yt-dlp prints.
+        min_duration: int,
+        max_duration: int,
+    ) -> tuple[Path, _Video]:
+        """Download a video's audio stream, unless the video is too short or long.
 
-        *signed_in* are the options that sign the download in to YouTube.
+        One run asks YouTube once: yt-dlp describes the video, and goes on only
+        when its duration is within the limits.
 
         Raises:
-            DownloadError: When the download fails, times out, or writes no file.
+            UpstreamError: When the video is outside the limits, or the download
+                fails or writes no file.
         """
         await progress.enter("downloading")
+        video = _Video()
 
         async def on_line(line: str) -> None:
-            if (fraction := _ytdlp_fraction(line)) is not None:
+            nonlocal video
+            if line.startswith(_VIDEO_PREFIX):
+                video = _Video.model_validate_json(line.removeprefix(_VIDEO_PREFIX))
+            elif (fraction := _ytdlp_fraction(line)) is not None:
                 await progress.report(fraction)
 
-        try:
-            await self._await_pause(wait=True)
-            result = await run_process(
-                [
-                    *_YTDLP_COMMAND,
-                    *signed_in,
-                    "--max-filesize",
-                    str(MAX_REMOTE_AUDIO_BYTES),
-                    "-x",  # extract audio
-                    "--audio-format",
-                    "best",
-                    "--newline",  # one progress line per update
-                    "--progress-template",
-                    f"download:{_PROGRESS_PREFIX} %(progress._percent_str)s",
-                    # A folder given as a path is not read as an output template.
-                    "-P",
-                    str(tmp_dir),
-                    "-o",
-                    "audio.%(ext)s",
-                    url,
-                ],
-                deadline=_DOWNLOAD_TIMEOUT,
-                on_line=on_line,
-                capture=False,
+        await self._yt_dlp(
+            "Download",
+            [
+                "--print",
+                f"pre_process:{_VIDEO_PREFIX}%(.{{title,duration}})j",
+                # Printing alone would neither download nor report progress.
+                "--no-simulate",
+                "--progress",
+                "--match-filters",
+                f"duration >= {min_duration} & duration <= {max_duration}",
+                "--max-filesize",
+                str(MAX_REMOTE_AUDIO_BYTES),
+                "-x",  # extract audio
+                "--audio-format",
+                "best",
+                "--newline",  # one progress line per update
+                "--progress-template",
+                f"download:{_PROGRESS_PREFIX} %(progress._percent_str)s",
+                # A folder given as a path is not read as an output template.
+                "-P",
+                str(tmp_dir),
+                "-o",
+                "audio.%(ext)s",
+                _video_url(youtube_id),
+            ],
+            deadline=_DOWNLOAD_TIMEOUT,
+            on_line=on_line,
+        )
+        duration = int(video.duration or 0)
+        if duration < min_duration:
+            raise UpstreamError(
+                f"Duration {duration}s is below minimum {min_duration}s"
             )
-        except TimeoutError as exc:
-            raise DownloadError("Timed out downloading audio") from exc
-        self._note_result(result)
-        if result.returncode != 0:
-            raise DownloadError(f"Download failed: {_failure_detail(result)}")
+        if duration > max_duration:
+            raise UpstreamError(f"Duration {duration}s exceeds maximum {max_duration}s")
 
-        def _find_audio() -> Path | None:
-            for path in tmp_dir.iterdir():
-                if path.stem == "audio":
-                    return path
-            return None
+        def find_audio() -> Path | None:
+            return next(
+                (path for path in tmp_dir.iterdir() if path.stem == "audio"), None
+            )
 
-        audio_path = await owned_thread(_find_audio)
-        if audio_path is not None:
-            if (await owned_thread(audio_path.stat)).st_size > MAX_REMOTE_AUDIO_BYTES:
-                raise DownloadError("Theme source exceeds 50 MiB limit")
-            return audio_path
-        raise DownloadError("Downloaded file not found")
+        source = await owned_thread(find_audio)
+        if source is None:
+            raise UpstreamError("Downloaded file not found")
+        if (await owned_thread(source.stat)).st_size > MAX_REMOTE_AUDIO_BYTES:
+            raise UpstreamError("Theme source exceeds 50 MiB limit")
+        return source, video
 
     @staticmethod
     async def _transcode(
         source: Path,
         tmp_dir: Path,
-        duration: int,
+        video: _Video,
         progress: StepProgress,
         *,
         youtube_id: str,
-        title: str,
         normalize_loudness: bool,
     ) -> Path:
         """Transcode to VBR MP3, reporting the progress ffmpeg prints.
@@ -464,7 +428,7 @@ class YouTubeResolver:
         written, so the file does not depend on what the source carried.
 
         Raises:
-            TranscodeError: When the transcode fails, times out, or writes no file.
+            UpstreamError: When the transcode fails or times out.
         """
         levelling: list[str] = []
         if normalize_loudness:
@@ -480,7 +444,7 @@ class YouTubeResolver:
         mp3_path = tmp_dir / "theme.mp3"
 
         async def on_line(line: str) -> None:
-            if (fraction := _ffmpeg_fraction(line, duration)) is not None:
+            if (fraction := _ffmpeg_fraction(line, video.duration or 0)) is not None:
                 await progress.report(fraction)
 
         cmd = [
@@ -503,67 +467,90 @@ class YouTubeResolver:
             "-id3v2_version",
             "3",
         ]
-        if title:
-            cmd.extend(["-metadata", f"title={title}"])
+        if video.title:
+            cmd.extend(["-metadata", f"title={video.title}"])
         cmd.extend(["-metadata", f"comment=overture:youtube_id={youtube_id}"])
         cmd.append(str(mp3_path))
 
-        try:
-            result = await run_process(
-                cmd, deadline=_TRANSCODE_TIMEOUT, on_line=on_line, capture=False
-            )
-        except TimeoutError as exc:
-            raise TranscodeError("Timed out transcoding audio") from exc
-        if result.returncode != 0:
-            raise TranscodeError(f"Transcode failed: {result.error_tail[:200]}")
-        mp3_exists = await owned_thread(mp3_path.is_file)
-        if not mp3_exists:
-            raise TranscodeError("MP3 output file not found")
+        await _ffmpeg("Transcode", cmd, on_line=on_line)
         return mp3_path
+
+
+async def _run(
+    task: str,
+    command: Sequence[str],
+    *,
+    deadline: float,
+    on_line: Callable[[str], Awaitable[None]] | None = None,
+) -> ProcessResult:
+    """Run *command*, which an error names as *task*.
+
+    Raises:
+        UpstreamError: When it cannot start, or is not done within *deadline*
+            seconds.
+    """
+    try:
+        return await run_process(command, deadline=deadline, on_line=on_line)
+    except TimeoutError as exc:
+        raise UpstreamError(f"{task} timed out") from exc
+    except OSError as exc:
+        raise UpstreamError(f"{task} could not start: {exc.strerror}") from exc
+
+
+async def _ffmpeg(
+    task: str,
+    command: Sequence[str],
+    *,
+    on_line: Callable[[str], Awaitable[None]] | None = None,
+) -> str:
+    """Run ffmpeg, and return the end of what it wrote to standard error.
+
+    Raises:
+        UpstreamError: When ffmpeg fails or times out.
+    """
+    result = await _run(task, command, deadline=_TRANSCODE_TIMEOUT, on_line=on_line)
+    if result.returncode != 0:
+        raise UpstreamError(f"{task} failed: {result.error_tail[:200]}")
+    return result.error_tail
 
 
 async def _measure_loudness(source: Path) -> str:
     """Measure *source* against the loudnorm target; return the second pass's options.
 
     Raises:
-        TranscodeError: When ffmpeg fails, times out, or measures no loudness.
+        UpstreamError: When ffmpeg fails, times out, or measures no loudness.
     """
-    try:
-        result = await run_process(
-            [
-                "ffmpeg",
-                "-hide_banner",
-                "-nostdin",
-                "-nostats",
-                "-i",
-                str(source),
-                "-map",
-                "0:a:0",
-                "-af",
-                f"loudnorm={_LOUDNORM_TARGET}:print_format=json",
-                "-f",
-                "null",
-                "-",
-            ],
-            deadline=_TRANSCODE_TIMEOUT,
-        )
-    except TimeoutError as exc:
-        raise TranscodeError("Timed out measuring loudness") from exc
-    if result.returncode != 0:
-        raise TranscodeError(f"Loudness measurement failed: {result.error_tail[:200]}")
-    return _loudnorm_measurement(result.error_tail)
+    output = await _ffmpeg(
+        "Loudness measurement",
+        [
+            "ffmpeg",
+            "-hide_banner",
+            "-nostdin",
+            "-nostats",
+            "-i",
+            str(source),
+            "-map",
+            "0:a:0",
+            "-af",
+            f"loudnorm={_LOUDNORM_TARGET}:print_format=json",
+            "-f",
+            "null",
+            "-",
+        ],
+    )
+    return _loudnorm_measurement(output)
 
 
 def _loudnorm_measurement(output: str) -> str:
     """Return the measured-value options from loudnorm's printed JSON.
 
     Raises:
-        TranscodeError: When the output holds no finite measurement, as for
+        UpstreamError: When the output holds no finite measurement, as for
             silent audio.
     """
     blocks = _LOUDNORM_JSON_RE.findall(output)
     if not blocks:
-        raise TranscodeError("Loudness measurement printed no result")
+        raise UpstreamError("Loudness measurement printed no result")
     measured: dict[str, str] = json.loads(blocks[-1])
     options = {
         "measured_I": measured.get("input_i"),
@@ -575,9 +562,9 @@ def _loudnorm_measurement(output: str) -> str:
     try:
         values = {name: float(value or "nan") for name, value in options.items()}
     except ValueError as exc:
-        raise TranscodeError("Loudness measurement is not a number") from exc
+        raise UpstreamError("Loudness measurement is not a number") from exc
     if not all(math.isfinite(value) for value in values.values()):
-        raise TranscodeError("Audio is too quiet to measure its loudness")
+        raise UpstreamError("Audio is too quiet to measure its loudness")
     return ":".join(f"{name}={value}" for name, value in values.items())
 
 
@@ -595,7 +582,7 @@ def _ytdlp_fraction(line: str) -> float | None:
         return None
 
 
-def _ffmpeg_fraction(line: str, duration: int) -> float | None:
+def _ffmpeg_fraction(line: str, duration: float) -> float | None:
     """Return how far along one ffmpeg progress line is, if it is one."""
     key, _, value = line.partition("=")
     if key != "out_time_us" or not duration:

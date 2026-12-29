@@ -1,14 +1,13 @@
 """Season query helpers."""
 
-lazy from datetime import datetime
-lazy from itertools import batched
+lazy from collections.abc import Collection, Mapping
 
-lazy from sqlmodel import col, or_, select, update
+lazy from sqlmodel import col, or_, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
-lazy from overture.db.session import CHUNK_SIZE
+lazy from overture.db.session import id_in
 lazy from overture.db.stored import stored_id
 lazy from overture.domain import ArtType
 
@@ -49,55 +48,35 @@ class SeasonRepository:
             return None
         return await self.get_for_item(season_id, stored_id(item))
 
-    async def mark_matched(self, season_ids: set[int], when: datetime) -> None:
-        """Stamp ``last_matched_at`` on many seasons with one statement."""
-        if not season_ids:
-            return
-        await self.session.exec(
-            update(Season)
-            .where(col(Season.id).in_(season_ids))
-            .values(last_matched_at=when)
+    async def of_items(
+        self, item_ids: Collection[int], *, tracked: bool = False
+    ) -> list[Season]:
+        """Return the titles' seasons, or only those tracked, by title and number."""
+        if not item_ids:
+            return []
+        stmt = (
+            select(Season)
+            .where(id_in(Season.media_item_id, item_ids))
+            .order_by(col(Season.media_item_id), col(Season.season_num))
         )
-
-    async def list_for_item(self, media_item_id: int) -> list[Season]:
-        """Return seasons belonging to one media item."""
-        stmt = select(Season).where(col(Season.media_item_id) == media_item_id)
-        result = await self.session.exec(stmt)
-        return list(result.all())
-
-    async def list_for_items(self, media_item_ids: list[int]) -> list[Season]:
-        """Return the seasons belonging to the media items."""
-        stmt = select(Season).where(col(Season.media_item_id).in_(media_item_ids))
-        result = await self.session.exec(stmt)
-        return list(result.all())
+        if tracked:
+            stmt = stmt.where(TRACKED_SEASON)
+        return list((await self.session.exec(stmt)).all())
 
     async def map_by_number_for_item(self, media_item_id: int) -> dict[int, Season]:
         """Return seasons for one media item keyed by season number."""
-        seasons = await self.list_for_item(media_item_id)
+        seasons = await self.of_items([media_item_id])
         return {season.season_num: season for season in seasons}
 
-    async def list_tracked_for_item(self, media_item_id: int) -> list[Season]:
-        """Return the item's tracked seasons, by season number."""
-        stmt = (
-            select(Season)
-            .where(col(Season.media_item_id) == media_item_id, TRACKED_SEASON)
-            .order_by(col(Season.season_num))
-        )
-        result = await self.session.exec(stmt)
-        return list(result.all())
-
-    async def list_tracked_for_items(
-        self, media_item_ids: list[int], *, ordered: bool = False
-    ) -> list[Season]:
-        """Return the tracked seasons of the parent items."""
-        if not media_item_ids:
-            return []
-        seasons: list[Season] = []
-        for batch in batched(media_item_ids, CHUNK_SIZE, strict=False):
-            stmt = select(Season).where(
-                col(Season.media_item_id).in_(batch), TRACKED_SEASON
+    async def name_seasons(
+        self, media_item_id: int, titles: Mapping[int, str | None]
+    ) -> None:
+        """Give an item the seasons *titles* names by number, keeping its others."""
+        seasons = await self.map_by_number_for_item(media_item_id)
+        for number, title in titles.items():
+            season = seasons.get(number) or Season(
+                media_item_id=media_item_id, season_num=number
             )
-            seasons.extend((await self.session.exec(stmt)).all())
-        if ordered:
-            seasons.sort(key=lambda season: (season.media_item_id, season.season_num))
-        return seasons
+            season.title = title
+            self.session.add(season)
+        await self.session.flush()

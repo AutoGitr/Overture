@@ -9,7 +9,7 @@ lazy from typing import Annotated, Any
 
 lazy from fastapi import Query, Request
 
-lazy from overture.dependencies import ArtDep, ArtSetsDep, ArtUploadsDep, RemoverDep
+lazy from overture.dependencies import ArtDep, ArtSetsDep
 lazy from overture.domain import MATCH_THRESHOLD_DEFAULT, MATCH_THRESHOLD_MAX
 lazy from overture.routers.auth import authenticated_router
 lazy from overture.routers.parameters import (
@@ -19,7 +19,7 @@ lazy from overture.routers.parameters import (
     SetIdPath,
     SetKindPath,
 )
-lazy from overture.routers.responses import SERVER_CANNOT, UPLOAD_GONE, errors
+lazy from overture.routers.responses import UPLOAD_GONE, errors
 lazy from overture.schemas.art import (
     ArtMatchResponse,
     ArtSourcesResponse,
@@ -32,14 +32,7 @@ lazy from overture.schemas.art_sets import (
     ArtSetResponse,
     ArtSetsResponse,
 )
-lazy from overture.schemas.common import StatusResponse
 lazy from overture.schemas.library import ItemSelectionResponse
-lazy from overture.schemas.removal import (
-    ArtRemoval,
-    AssetRemoval,
-    RemovalOptions,
-    RemovalTarget,
-)
 lazy from overture.utils.image_fetch import MAX_IMAGE_BYTES
 
 router = authenticated_router(tags=["art"])
@@ -63,13 +56,13 @@ _IMAGE_BODY: dict[str, Any] = {
     max_body_size=MAX_IMAGE_BYTES,
     responses=errors({415: "It is not a JPEG or PNG"}),
 )
-async def upload_art(request: Request, uploads: ArtUploadsDep) -> ArtUploadResponse:
+async def upload_art(request: Request, art: ArtDep) -> ArtUploadResponse:
     """Keep an uploaded JPEG or PNG until an art slot selects it.
 
     Save it into a slot by sending the returned ``upload_hash`` in place of a
     link.
     """
-    return await uploads.store(await request.body())
+    return await art.upload(await request.body())
 
 
 @router.get("/library/items/{item_id}/art/{art_type}/sources")
@@ -134,25 +127,6 @@ async def save_art(
     )
 
 
-@router.delete("/library/items/{item_id}/art/{art_type}", responses=SERVER_CANNOT)
-async def remove_art(
-    item_id: ItemIdPath,
-    art_type: ArtTypePath,
-    removal: Annotated[ArtRemoval, Query()],
-    art: ArtDep,
-) -> StatusResponse:
-    """Forget a slot's art, delete its local file or the server's copy."""
-    return await art.remove(item_id, art_type, removal, removal.season_id)
-
-
-@router.delete("/library/items/{item_id}/art", responses=SERVER_CANNOT)
-async def remove_all_art(
-    item_id: ItemIdPath, removal: Annotated[AssetRemoval, Query()], art: ArtDep
-) -> StatusResponse:
-    """Remove every art slot of an item and its seasons."""
-    return await art.remove(item_id, "art", removal)
-
-
 @router.get("/library/items/{item_id}/art-sets")
 async def list_art_sets(item_id: ItemIdPath, sets: ArtSetsDep) -> ArtSetsResponse:
     """List the Mediux Sets with art for a title, the most downloaded first."""
@@ -177,11 +151,3 @@ async def apply_art_set(
 ) -> ArtSetAppliedResponse:
     """Choose a Set's art for the slots named, and enqueue its downloads."""
     return await sets.apply_to_item(item_id, kind, set_id, body.slots)
-
-
-@router.post("/art/removal-options")
-async def get_removal_options(
-    target: RemovalTarget, remover: RemoverDep
-) -> RemovalOptions:
-    """Say what each removal choice would change for items or collections."""
-    return await remover.options(target)

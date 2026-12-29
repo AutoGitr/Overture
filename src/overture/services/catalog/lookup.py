@@ -1,33 +1,13 @@
-"""Catalog candidate and record lookup from the local database."""
-
-lazy from collections.abc import Sequence
+"""One title's catalog entry and the artwork it offers."""
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from overture.catalog_contract.contract import (
-    parse_entry_file_stem,
-)
-lazy from overture.db.models.catalog import CatalogItem
-lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.catalog_contract.contract import Entry
 lazy from overture.db.models.media_item import MediaItem
-lazy from overture.db.models.season import Season
-lazy from overture.db.session import Database
-lazy from overture.db.stored import stored_id
-lazy from overture.domain import ArtType, CatalogMediaType, MediaType
+lazy from overture.domain import ArtType
 lazy from overture.repositories.catalog import CatalogRepository
-lazy from overture.repositories.seasons import SeasonRepository
 lazy from overture.schemas.art import ArtCandidate
-lazy from overture.schemas.catalog import (
-    CatalogRecord,
-    CatalogRecordCollection,
-    CatalogRecordItem,
-    CatalogRecordSeason,
-    CatalogSeasonSource,
-    CatalogSources,
-    CatalogSourcesItem,
-)
-lazy from overture.services.catalog.entries import catalog_item_key
-lazy from overture.services.catalog.index import catalog_art_url
+lazy from overture.services.catalog.entries import catalog_title_art
 lazy from overture.services.schedules.store import catalog_enabled
 lazy from overture.utils.art_urls import art_preview_url, art_source_label
 
@@ -45,18 +25,15 @@ def build_candidate(url: str | None, art_type: ArtType) -> ArtCandidate | None:
     )
 
 
-async def find_public_item(
-    session: AsyncSession,
-    item: MediaItem,
-) -> CatalogItem | None:
-    """Return the matching catalog row for a stored or unsaved item."""
+async def find_entry(session: AsyncSession, item: MediaItem) -> Entry | None:
+    """Return the entry a stored or unsaved item's IDs name, if any."""
     return (await CatalogRepository(session).match_items([item]))[0]
 
 
-async def find_own_entry(session: AsyncSession, item: MediaItem) -> CatalogItem | None:
-    """Return the catalog row whose art and theme are the item's own, if any.
+async def find_own_entry(session: AsyncSession, item: MediaItem) -> Entry | None:
+    """Return the entry whose art and theme are the item's own, if any.
 
-    See :meth:`CatalogRepository.is_own`.
+    See :meth:`CatalogRepository.own`.
     """
     return (await CatalogRepository(session).own_items([item]))[0]
 
@@ -73,152 +50,10 @@ async def get_art_candidates(
     """
     if not await catalog_enabled(session):
         return []
-    public_item = await find_own_entry(session, item)
-    if public_item is None:
+    entry = await find_own_entry(session, item)
+    if entry is None:
         return []
-    public_id = stored_id(public_item)
-    season_posters = (
-        await CatalogRepository(session).season_posters_by_item_ids({public_id})
-        if art_type.owned_by_season
-        else {}
-    )
     candidate = build_candidate(
-        catalog_art_url(
-            public_item,
-            season_posters.get(public_id, {}),
-            art_type,
-            season_num,
-        ),
-        art_type,
+        catalog_title_art(entry, art_type, season_num), art_type
     )
     return [candidate] if candidate else []
-
-
-async def sources_for(
-    session: AsyncSession,
-    item: MediaItem,
-    local_seasons: Sequence[Season],
-) -> CatalogSources:
-    """Return the catalog sources for a stored or unsaved item.
-
-    *local_seasons* give each season candidate its ``season_id``.
-    """
-    if not await catalog_enabled(session):
-        return CatalogSources(found=False)
-
-    public_item = await find_own_entry(session, item)
-    if public_item is None:
-        return CatalogSources(found=False)
-
-    seasons = await CatalogRepository(session).list_seasons(stored_id(public_item))
-    season_ids_by_num = {s.season_num: s.id for s in local_seasons}
-    poster = build_candidate(public_item.poster_url, ArtType.POSTER)
-    background = build_candidate(public_item.background_url, ArtType.BACKGROUND)
-
-    return CatalogSources(
-        found=True,
-        item=CatalogSourcesItem(
-            poster=[poster] if poster else [],
-            background=[background] if background else [],
-            youtube_id_overturedb=public_item.youtube_id_overturedb,
-            youtube_id_themerrdb=public_item.youtube_id_themerrdb,
-            entry_key=catalog_item_key(public_item),
-        ),
-        seasons=[
-            CatalogSeasonSource(
-                season_num=season.season_num,
-                season_id=season_ids_by_num.get(season.season_num),
-                poster_url=season.poster_url,
-                candidate=candidate,
-            )
-            for season in seasons
-            if season.poster_url
-            and (candidate := build_candidate(season.poster_url, ArtType.SEASON_POSTER))
-        ],
-    )
-
-
-async def _item_record(
-    session: AsyncSession, public_item: CatalogItem | None
-) -> CatalogRecord:
-    if public_item is None:
-        return CatalogRecord(found=False)
-    seasons = await CatalogRepository(session).list_seasons(stored_id(public_item))
-    return CatalogRecord(
-        found=True,
-        item=CatalogRecordItem.model_validate(public_item),
-        seasons=[CatalogRecordSeason.model_validate(s) for s in seasons],
-    )
-
-
-async def _collection_record(
-    session: AsyncSession, tmdb_id: int | None
-) -> CatalogRecord:
-    found = (
-        await CatalogRepository(session).collections_by_tmdb_id({tmdb_id})
-        if tmdb_id is not None
-        else {}
-    )
-    if not found:
-        return CatalogRecord(found=False)
-    return CatalogRecord(
-        found=True,
-        collection=CatalogRecordCollection.model_validate(next(iter(found.values()))),
-    )
-
-
-class CatalogRecords:
-    """What the catalog holds of the library's titles and of its own entries."""
-
-    def __init__(self, *, database: Database) -> None:
-        self._database = database
-
-    async def sources_for_item(self, item_id: int) -> CatalogSources:
-        """Return available catalog art sources for a local media item.
-
-        Nothing is found when the catalog is disabled or holds no entry.
-        """
-        async with self._database.read_session() as session:
-            item = await session.get(MediaItem, item_id)
-            if not item:
-                return CatalogSources(found=False)
-            return await sources_for(
-                session,
-                item,
-                await SeasonRepository(session).list_for_item(item_id),
-            )
-
-    async def for_item(self, item_id: int) -> CatalogRecord:
-        """Return the catalog DB rows for a local media item, if any."""
-        async with self._database.read_session() as session:
-            item = await session.get(MediaItem, item_id)
-            if not item:
-                return CatalogRecord(found=False)
-            return await _item_record(session, await find_public_item(session, item))
-
-    async def for_collection(self, collection_id: int) -> CatalogRecord:
-        """Return the catalog row for a library collection's TMDB collection, if any."""
-        async with self._database.read_session() as session:
-            row = await session.get(MediaCollection, collection_id)
-            return await _collection_record(
-                session, row.tmdb_collection_id if row is not None else None
-            )
-
-    async def for_entry(
-        self, media_type: CatalogMediaType, entry_key: str
-    ) -> CatalogRecord:
-        """Return the catalog rows an entry name identifies, if any."""
-        try:
-            field, value = parse_entry_file_stem(entry_key)
-        except ValueError:
-            return CatalogRecord(found=False)
-        async with self._database.read_session() as session:
-            if media_type is CatalogMediaType.COLLECTION:
-                tmdb_id = (
-                    value if field == "tmdb_id" and isinstance(value, int) else None
-                )
-                return await _collection_record(session, tmdb_id)
-            public_item = await CatalogRepository(session).find_item(
-                MediaType(media_type), field, value
-            )
-            return await _item_record(session, public_item)

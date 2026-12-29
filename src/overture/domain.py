@@ -11,7 +11,7 @@ generated frontend client turns into a named type.
 lazy from collections.abc import Mapping
 lazy from dataclasses import dataclass
 lazy from enum import StrEnum
-lazy from typing import Literal, NamedTuple
+lazy from typing import Literal, NamedTuple, Self
 
 lazy from overture.catalog_contract.contract import (
     ART_SOURCE_LABELS,
@@ -22,6 +22,20 @@ lazy from overture.catalog_contract.contract import (
 #: The largest integer a JSON client reads exactly, JavaScript's
 #: ``Number.MAX_SAFE_INTEGER``, and well within what SQLite stores.
 MAX_SAFE_INTEGER = 2**53 - 1
+
+
+class LabelledEnum(StrEnum):
+    """A closed set whose members are written as a value and its label."""
+
+    #: How the member is named to users.
+    label: str
+
+    def __new__(cls, value: str, label: str) -> Self:
+        """Make the member *value*, named *label*."""
+        member = str.__new__(cls, value)
+        member._value_ = value
+        member.label = label
+        return member
 
 
 class MediaType(StrEnum):
@@ -72,6 +86,16 @@ CREDIT_KINDS: tuple[TermKind, ...] = (
     TermKind.WRITER,
     TermKind.PRODUCER,
 )
+#: The kinds that name what a title's video, audio and subtitles are.
+STREAM_KINDS: tuple[TermKind, ...] = (
+    TermKind.RESOLUTION,
+    TermKind.AUDIO_LANGUAGE,
+    TermKind.SUBTITLE_LANGUAGE,
+    TermKind.VIDEO_CODEC,
+    TermKind.AUDIO_CODEC,
+    TermKind.SUBTITLE_CODEC,
+    TermKind.AUDIO_LAYOUT,
+)
 
 
 class CatalogMediaType(StrEnum):
@@ -98,7 +122,7 @@ class CollectionMode(StrEnum):
     HIDE = "hide"
 
 
-class CollectionOrder(StrEnum):
+class CollectionOrder(LabelledEnum):
     """How a collection orders its members: a field and direction, or ``custom``.
 
     ``custom`` keeps the manual order, or the order of the collection's first
@@ -106,65 +130,30 @@ class CollectionOrder(StrEnum):
     members of other collections and stores the result as a custom order.
     """
 
-    CUSTOM = "custom"
-    RELEASE_ASC = "release.asc"
-    RELEASE_DESC = "release.desc"
-    TITLE_ASC = "title.asc"
-    TITLE_DESC = "title.desc"
-    ADDED_DESC = "added.desc"
-    ADDED_ASC = "added.asc"
-    CRITIC_RATING_DESC = "critic_rating.desc"
-    CRITIC_RATING_ASC = "critic_rating.asc"
-    AUDIENCE_RATING_DESC = "audience_rating.desc"
-    AUDIENCE_RATING_ASC = "audience_rating.asc"
-    USER_RATING_DESC = "user_rating.desc"
-    USER_RATING_ASC = "user_rating.asc"
-    DURATION_DESC = "duration.desc"
-    DURATION_ASC = "duration.asc"
-    PLAYS_DESC = "plays.desc"
-    PLAYS_ASC = "plays.asc"
-    LAST_PLAYED_DESC = "last_played.desc"
-    LAST_PLAYED_ASC = "last_played.asc"
-    EPISODE_ADDED_DESC = "episode_added.desc"
-    EPISODE_ADDED_ASC = "episode_added.asc"
-    UNPLAYED_EPISODES_DESC = "unplayed_episodes.desc"
-    UNPLAYED_EPISODES_ASC = "unplayed_episodes.asc"
-    RANDOM = "random"
-
-    @property
-    def label(self) -> str:
-        """How the order is named to users."""
-        return _ORDER_LABELS[self]
-
-
-_ORDER_LABELS: frozendict[CollectionOrder, str] = frozendict(
-    {
-        CollectionOrder.CUSTOM: "Custom (manual or source order)",
-        CollectionOrder.RELEASE_ASC: "Release date (oldest first)",
-        CollectionOrder.RELEASE_DESC: "Release date (newest first)",
-        CollectionOrder.TITLE_ASC: "Title (A to Z)",
-        CollectionOrder.TITLE_DESC: "Title (Z to A)",
-        CollectionOrder.ADDED_DESC: "Date added (newest first)",
-        CollectionOrder.ADDED_ASC: "Date added (oldest first)",
-        CollectionOrder.CRITIC_RATING_DESC: "Critic rating (highest first)",
-        CollectionOrder.CRITIC_RATING_ASC: "Critic rating (lowest first)",
-        CollectionOrder.AUDIENCE_RATING_DESC: "Audience rating (highest first)",
-        CollectionOrder.AUDIENCE_RATING_ASC: "Audience rating (lowest first)",
-        CollectionOrder.USER_RATING_DESC: "User rating (highest first)",
-        CollectionOrder.USER_RATING_ASC: "User rating (lowest first)",
-        CollectionOrder.DURATION_DESC: "Duration (longest first)",
-        CollectionOrder.DURATION_ASC: "Duration (shortest first)",
-        CollectionOrder.PLAYS_DESC: "Plays (most first)",
-        CollectionOrder.PLAYS_ASC: "Plays (fewest first)",
-        CollectionOrder.LAST_PLAYED_DESC: "Last played (most recent first)",
-        CollectionOrder.LAST_PLAYED_ASC: "Last played (least recent first)",
-        CollectionOrder.EPISODE_ADDED_DESC: "Latest episode added (newest first)",
-        CollectionOrder.EPISODE_ADDED_ASC: "Latest episode added (oldest first)",
-        CollectionOrder.UNPLAYED_EPISODES_DESC: "Unplayed episodes (most first)",
-        CollectionOrder.UNPLAYED_EPISODES_ASC: "Unplayed episodes (fewest first)",
-        CollectionOrder.RANDOM: "Random",
-    }
-)
+    CUSTOM = "custom", "Custom (manual or source order)"
+    RELEASE_ASC = "release.asc", "Release date (oldest first)"
+    RELEASE_DESC = "release.desc", "Release date (newest first)"
+    TITLE_ASC = "title.asc", "Title (A to Z)"
+    TITLE_DESC = "title.desc", "Title (Z to A)"
+    ADDED_DESC = "added.desc", "Date added (newest first)"
+    ADDED_ASC = "added.asc", "Date added (oldest first)"
+    CRITIC_RATING_DESC = "critic_rating.desc", "Critic rating (highest first)"
+    CRITIC_RATING_ASC = "critic_rating.asc", "Critic rating (lowest first)"
+    AUDIENCE_RATING_DESC = "audience_rating.desc", "Audience rating (highest first)"
+    AUDIENCE_RATING_ASC = "audience_rating.asc", "Audience rating (lowest first)"
+    USER_RATING_DESC = "user_rating.desc", "User rating (highest first)"
+    USER_RATING_ASC = "user_rating.asc", "User rating (lowest first)"
+    DURATION_DESC = "duration.desc", "Duration (longest first)"
+    DURATION_ASC = "duration.asc", "Duration (shortest first)"
+    PLAYS_DESC = "plays.desc", "Plays (most first)"
+    PLAYS_ASC = "plays.asc", "Plays (fewest first)"
+    LAST_PLAYED_DESC = "last_played.desc", "Last played (most recent first)"
+    LAST_PLAYED_ASC = "last_played.asc", "Last played (least recent first)"
+    EPISODE_ADDED_DESC = "episode_added.desc", "Latest episode added (newest first)"
+    EPISODE_ADDED_ASC = "episode_added.asc", "Latest episode added (oldest first)"
+    UNPLAYED_EPISODES_DESC = "unplayed_episodes.desc", "Unplayed episodes (most first)"
+    UNPLAYED_EPISODES_ASC = "unplayed_episodes.asc", "Unplayed episodes (fewest first)"
+    RANDOM = "random", "Random"
 
 
 class AutoAdvance(StrEnum):
@@ -246,36 +235,17 @@ class SourceType(StrEnum):
     SONARR_TAG = "sonarr_tag"
 
 
-class TmdbChart(StrEnum):
+class TmdbChart(LabelledEnum):
     """A TMDB chart; some exist for movies or for shows only."""
 
-    POPULAR = "popular"
-    TOP_RATED = "top_rated"
-    TRENDING_DAY = "trending_day"
-    TRENDING_WEEK = "trending_week"
-    NOW_PLAYING = "now_playing"
-    UPCOMING = "upcoming"
-    AIRING_TODAY = "airing_today"
-    ON_THE_AIR = "on_the_air"
-
-    @property
-    def label(self) -> str:
-        """How the chart is named to users."""
-        return _CHART_LABELS[self]
-
-
-_CHART_LABELS: frozendict[TmdbChart, str] = frozendict(
-    {
-        TmdbChart.POPULAR: "Popular",
-        TmdbChart.TOP_RATED: "Top rated",
-        TmdbChart.TRENDING_DAY: "Trending today",
-        TmdbChart.TRENDING_WEEK: "Trending this week",
-        TmdbChart.NOW_PLAYING: "In cinemas",
-        TmdbChart.UPCOMING: "Coming soon",
-        TmdbChart.AIRING_TODAY: "Airing today",
-        TmdbChart.ON_THE_AIR: "Airing this week",
-    }
-)
+    POPULAR = "popular", "Popular"
+    TOP_RATED = "top_rated", "Top rated"
+    TRENDING_DAY = "trending_day", "Trending today"
+    TRENDING_WEEK = "trending_week", "Trending this week"
+    NOW_PLAYING = "now_playing", "In cinemas"
+    UPCOMING = "upcoming", "Coming soon"
+    AIRING_TODAY = "airing_today", "Airing today"
+    ON_THE_AIR = "on_the_air", "Airing this week"
 
 
 class TmdbSearchBy(StrEnum):
@@ -351,7 +321,7 @@ class FilterField(StrEnum):
     UNPLAYED_EPISODES = "unplayed_episodes"
     UNPLAYED = "unplayed"
     IN_PROGRESS = "in_progress"
-    #: Whether another listed collection holds the title; false is a catch-all.
+    #: Whether another collection holds the title; false is a catch-all.
     IN_COLLECTION = "in_collection"
     VERSIONS = "versions"
     FOLDER = "folder"
@@ -404,53 +374,28 @@ class FieldKind(StrEnum):
         return self in {FieldKind.TEXT, FieldKind.TAG}
 
 
-class FilterOperator(StrEnum):
+class FilterOperator(LabelledEnum):
     """Comparison operator for a filter condition."""
 
-    IS = "is"
-    IS_NOT = "is_not"
-    CONTAINS = "contains"
-    DOES_NOT_CONTAIN = "does_not_contain"
-    STARTS_WITH = "starts_with"
-    ENDS_WITH = "ends_with"
-    GT = "gt"
-    GTE = "gte"
-    LT = "lt"
-    LTE = "lte"
-    IN_LAST = "in_last"
-    NOT_IN_LAST = "not_in_last"
-    BEFORE = "before"
-    AFTER = "after"
-
-    @property
-    def label(self) -> str:
-        """How a condition's operator reads, after its field."""
-        return _OPERATOR_LABELS[self]
+    IS = "is", "is"
+    IS_NOT = "is_not", "is not"
+    CONTAINS = "contains", "contains"
+    DOES_NOT_CONTAIN = "does_not_contain", "does not contain"
+    STARTS_WITH = "starts_with", "starts with"
+    ENDS_WITH = "ends_with", "ends with"
+    GT = "gt", "is greater than"
+    GTE = "gte", "is at least"
+    LT = "lt", "is less than"
+    LTE = "lte", "is at most"
+    IN_LAST = "in_last", "in the last (days)"
+    NOT_IN_LAST = "not_in_last", "not in the last (days)"
+    BEFORE = "before", "is before"
+    AFTER = "after", "is after"
 
     @property
     def membership_label(self) -> str | None:
         """How the operator reads for a list or tag source; ``None`` if none."""
         return {"is": "in", "is_not": "not in"}.get(self.value)
-
-
-_OPERATOR_LABELS: frozendict[FilterOperator, str] = frozendict(
-    {
-        FilterOperator.IS: "is",
-        FilterOperator.IS_NOT: "is not",
-        FilterOperator.CONTAINS: "contains",
-        FilterOperator.DOES_NOT_CONTAIN: "does not contain",
-        FilterOperator.STARTS_WITH: "starts with",
-        FilterOperator.ENDS_WITH: "ends with",
-        FilterOperator.GT: "is greater than",
-        FilterOperator.GTE: "is at least",
-        FilterOperator.LT: "is less than",
-        FilterOperator.LTE: "is at most",
-        FilterOperator.IN_LAST: "in the last (days)",
-        FilterOperator.NOT_IN_LAST: "not in the last (days)",
-        FilterOperator.BEFORE: "is before",
-        FilterOperator.AFTER: "is after",
-    }
-)
 
 
 class SetDimension(StrEnum):
@@ -486,26 +431,15 @@ class SetDimension(StrEnum):
     CUSTOM = "custom"
 
 
-class ThemeIdSource(StrEnum):
+class ThemeIdSource(LabelledEnum):
     """Evidence used to record an item's selected YouTube ID."""
 
-    DOWNLOAD = "download"
-    EMBEDDED_ID = "embedded_id"
-    SOURCE_URL = "source_url"
-    METADATA_URL = "metadata_url"
+    DOWNLOAD = "download", "Downloaded"
+    EMBEDDED_ID = "embedded_id", "File ID tag"
+    SOURCE_URL = "source_url", "File source link"
+    METADATA_URL = "metadata_url", "Other file link"
     #: Chosen for an item without a local folder, so nothing was downloaded.
-    SELECTION = "selection"
-
-    @property
-    def label(self) -> str:
-        """How the source of a theme's ID is named to users."""
-        return {
-            "download": "Downloaded",
-            "embedded_id": "File ID tag",
-            "source_url": "File source link",
-            "metadata_url": "Other file link",
-            "selection": "Selected",
-        }[self.value]
+    SELECTION = "selection", "Selected"
 
 
 class AssetStatus(StrEnum):
@@ -610,7 +544,7 @@ class ArtType(StrEnum):
     @property
     def label(self) -> str:
         """How the slot is named in prose ("season poster")."""
-        return self.value.replace("_", " ")
+        return self.replace("_", ".")
 
 
 #: The box a thumbnail fits in: the widest and the tallest display rendition of
@@ -727,22 +661,17 @@ class AutoArtSource(StrEnum):
         return None if self is AutoArtSource.GENERATE else ArtSource(self.value)
 
 
-class MetadataIssue(StrEnum):
+class MetadataIssue(LabelledEnum):
     """A gap or conflict in a title's or collection's metadata."""
 
-    NO_TMDB_ID = "no_tmdb_id"
-    NO_TVDB_ID = "no_tvdb_id"
-    NO_IMDB_ID = "no_imdb_id"
-    NO_LOCAL_PATH = "no_local_path"
-    NO_YEAR = "no_year"
-    NO_SERVER_ID = "no_server_id"
+    NO_TMDB_ID = "no_tmdb_id", "No TMDB ID"
+    NO_TVDB_ID = "no_tvdb_id", "No TVDB ID"
+    NO_IMDB_ID = "no_imdb_id", "No IMDb ID"
+    NO_LOCAL_PATH = "no_local_path", "No local path"
+    NO_YEAR = "no_year", "No year"
+    NO_SERVER_ID = "no_server_id", "No media server ID"
     #: An ID the title and its OvertureDB entry both carry differs.
-    ID_MISMATCH = "id_mismatch"
-
-    @property
-    def label(self) -> str:
-        """How the issue is named to people."""
-        return _METADATA_ISSUE_LABELS[self]
+    ID_MISMATCH = "id_mismatch", "ID mismatch"
 
     @property
     def collections(self) -> bool:
@@ -760,45 +689,15 @@ class MetadataIssue(StrEnum):
         return self is MetadataIssue.ID_MISMATCH
 
 
-_METADATA_ISSUE_LABELS = frozendict(
-    {
-        MetadataIssue.NO_TMDB_ID: "No TMDB ID",
-        MetadataIssue.NO_TVDB_ID: "No TVDB ID",
-        MetadataIssue.NO_IMDB_ID: "No IMDb ID",
-        MetadataIssue.NO_LOCAL_PATH: "No local path",
-        MetadataIssue.NO_YEAR: "No year",
-        MetadataIssue.NO_SERVER_ID: "No media server ID",
-        MetadataIssue.ID_MISMATCH: "ID mismatch",
-    }
-)
-
-
-class NotifyService(StrEnum):
+class NotifyService(LabelledEnum):
     """A service ``NOTIFY_URL`` can name; ``apprise`` covers every other URL."""
 
-    APPRISE = "apprise"
-    DISCORD = "discord"
-    SLACK = "slack"
-    TELEGRAM = "telegram"
-    GOTIFY = "gotify"
-    NTFY = "ntfy"
-
-    @property
-    def label(self) -> str:
-        """How the service is named to users."""
-        return _NOTIFY_LABELS[self]
-
-
-_NOTIFY_LABELS = frozendict(
-    {
-        NotifyService.APPRISE: "Apprise or webhook",
-        NotifyService.DISCORD: "Discord",
-        NotifyService.SLACK: "Slack",
-        NotifyService.TELEGRAM: "Telegram",
-        NotifyService.GOTIFY: "Gotify",
-        NotifyService.NTFY: "ntfy",
-    }
-)
+    APPRISE = "apprise", "Apprise or webhook"
+    DISCORD = "discord", "Discord"
+    SLACK = "slack", "Slack"
+    TELEGRAM = "telegram", "Telegram"
+    GOTIFY = "gotify", "Gotify"
+    NTFY = "ntfy", "ntfy"
 
 
 class NotifyCompleted(StrEnum):
@@ -904,141 +803,18 @@ def library_server(value: str) -> int:
     return parts.server_id
 
 
-class JobType(StrEnum):
-    """Kind of work a download job performs."""
-
-    ART = "art"
-    THEME = "theme"
-    #: A collection's poster or background, uploaded to each server's copy.
-    COLLECTION_ART = "collection_art"
-    COLLECTION_THEME = "collection_theme"
-
-    @property
-    def for_collection(self) -> bool:
-        """Whether the job writes a collection's asset rather than an item's."""
-        return self in {JobType.COLLECTION_ART, JobType.COLLECTION_THEME}
-
-    @property
-    def is_art(self) -> bool:
-        """Whether the job writes artwork rather than a theme."""
-        return self in {JobType.ART, JobType.COLLECTION_ART}
-
-
-@dataclass(slots=True, frozen=True)
-class AssetScope:
-    """The assets of one item or collection that download jobs write.
-
-    A field left ``None`` matches every value, so a season poster scope
-    without a season covers every season of the item.
-    """
-
-    media_item_id: int | None = None
-    collection_id: int | None = None
-    job_type: JobType | None = None
-    art_type: ArtType | None = None
-    season_id: int | None = None
-
-    @property
-    def lock_key(self) -> int | str:
-        """The asset lock that writing these assets takes."""
-        if self.media_item_id is not None:
-            return self.media_item_id
-        return f"collection:{self.collection_id}"
-
-
-class JobStatus(StrEnum):
-    """Lifecycle state of a download job."""
-
-    PENDING = "pending"
-    RUNNING = "running"
-    DONE = "done"
-    FAILED = "failed"
-    CANCELLED = "cancelled"
-
-
-#: Statuses that keep a job in the queue and block an equivalent new job.
-ACTIVE_JOB_STATUSES: tuple[JobStatus, ...] = (JobStatus.PENDING, JobStatus.RUNNING)
-
-
-class JobKind(StrEnum):
+class JobKind(LabelledEnum):
     """One kind of job; its value names it in events and persisted results."""
 
-    SYNC = "sync"
-    ASSETS_ART = "assets_art"
-    ASSETS_THEMES = "assets_themes"
-    RENAMER = "renamer"
-    AUDIT = "audit"
-    AUDIT_FIX = "audit_fix"
-    CATALOG_SYNC = "catalog_sync"
-    BACKUP = "backup"
-    DOWNLOAD = "download"
-
-    @property
-    def event_prefix(self) -> str:
-        """The prefix of this kind's WebSocket lifecycle events."""
-        return _EVENT_PREFIXES[self]
-
-    @property
-    def label(self) -> str:
-        """How a run of this kind is named to users and in logs.
-
-        It names the Operations tab that starts it, as the interface does.
-        """
-        return _LABELS[self]
-
-    @property
-    def clearable(self) -> bool:
-        """Whether a client may clear this kind's last result from its view."""
-        return self in _CLEARABLE
-
-    @property
-    def notifiable(self) -> bool:
-        """Whether a run of this kind can be announced at ``NOTIFY_URL``.
-
-        A single download is reported in the queue, not sent out.
-        """
-        return self is not JobKind.DOWNLOAD
-
-
-_EVENT_PREFIXES = frozendict(
-    {
-        JobKind.SYNC: "sync",
-        JobKind.ASSETS_ART: "assets.art",
-        JobKind.ASSETS_THEMES: "assets.themes",
-        JobKind.RENAMER: "renamer",
-        JobKind.AUDIT: "audit",
-        JobKind.AUDIT_FIX: "audit.fix",
-        JobKind.CATALOG_SYNC: "catalog.sync",
-        JobKind.BACKUP: "backup",
-        JobKind.DOWNLOAD: "download",
-    }
-)
-_LABELS = frozendict(
-    {
-        JobKind.SYNC: "library sync",
-        JobKind.ASSETS_ART: "Assets art run",
-        JobKind.ASSETS_THEMES: "Assets theme run",
-        JobKind.RENAMER: "Renamer scan",
-        JobKind.AUDIT: "audit",
-        JobKind.AUDIT_FIX: "audit fix",
-        JobKind.CATALOG_SYNC: "OvertureDB sync",
-        JobKind.BACKUP: "backup",
-        JobKind.DOWNLOAD: "download",
-    }
-)
-_CLEARABLE = frozenset(
-    {
-        JobKind.SYNC,
-        JobKind.ASSETS_ART,
-        JobKind.ASSETS_THEMES,
-        JobKind.RENAMER,
-        JobKind.AUDIT,
-    }
-)
-
-
-#: The kinds of run a notification rule can announce, in the order rules list them.
-NOTIFIABLE_KINDS = tuple(kind for kind in JobKind if kind.notifiable)
+    # A label names the Operations tab that starts the run, as the interface does.
+    SYNC = "sync", "library sync"
+    ASSETS_ART = "assets_art", "Assets art run"
+    ASSETS_THEMES = "assets_themes", "Assets theme run"
+    RENAMER = "renamer", "Renamer scan"
+    AUDIT = "audit", "audit"
+    AUDIT_FIX = "audit_fix", "audit fix"
+    CATALOG_SYNC = "catalog_sync", "OvertureDB sync"
+    BACKUP = "backup", "backup"
 
 
 class LifecycleStatus(StrEnum):
@@ -1070,15 +846,6 @@ class DownloadStatus(StrEnum):
     COMPLETED = "completed"
     FAILED = "failed"
     CANCELLED = "cancelled"
-
-    @property
-    def running(self) -> bool:
-        """Whether the download is being fetched or written."""
-        return self in {DownloadStatus.STARTED, DownloadStatus.PROGRESS}
-
-
-#: What clearing a run's result found: the result it named, a newer one, or none.
-type SnapshotClearStatus = Literal["cleared", "stale", "empty"]
 
 
 class JobOutcome(StrEnum):
@@ -1138,10 +905,6 @@ class ScheduleKind(StrEnum):
     CATALOG = "catalog"
 
 
-#: User-named schedule kinds that manage multiple entries via ``NamedSchedules``.
-type NamedScheduleKind = Literal[ScheduleKind.ASSETS, ScheduleKind.SYNC]
-
-
 class Workflow(StrEnum):
     """Assets included in the user's selection workflow."""
 
@@ -1188,50 +951,32 @@ class ArtLanguageFilter(StrEnum):
     ALL = "all"
 
 
-class ArtRunSource(StrEnum):
+class ArtRunSource(LabelledEnum):
     """Artwork source an Assets run can try."""
 
-    OVERTUREDB = "overturedb"
-    LOCAL_ART_MATCHING = "local_art_matching"
+    OVERTUREDB = "overturedb", "OvertureDB"
+    LOCAL_ART_MATCHING = "local_art_matching", "Local art matching"
     #: The art of a title's most downloaded Set. Nobody curated it for the
     #: library, so a run asks it only when told to.
-    MEDIUX = "mediux"
+    MEDIUX = "mediux", "Mediux"
 
     @property
     def catalog(self) -> bool:
         """Whether this source is the curated catalog, which OvertureDB provides."""
         return self is ArtRunSource.OVERTUREDB
 
-    @property
-    def label(self) -> str:
-        """How the source is named to users."""
-        return {
-            "overturedb": "OvertureDB",
-            "local_art_matching": "Local art matching",
-            "mediux": "Mediux",
-        }[self.value]
 
-
-class ThemeRunSource(StrEnum):
+class ThemeRunSource(LabelledEnum):
     """Theme source an Assets run can try."""
 
-    OVERTUREDB = "overturedb"
-    THEMERRDB = "themerrdb"
-    YOUTUBE_SEARCH = "youtube_search"
+    OVERTUREDB = "overturedb", "OvertureDB"
+    THEMERRDB = "themerrdb", "ThemerrDB"
+    YOUTUBE_SEARCH = "youtube_search", "YouTube search"
 
     @property
     def catalog(self) -> bool:
         """Whether this source is a curated catalog (OvertureDB or ThemerrDB)."""
         return self is not ThemeRunSource.YOUTUBE_SEARCH
-
-    @property
-    def label(self) -> str:
-        """How the source is named in job logs."""
-        return {
-            "overturedb": "OvertureDB",
-            "themerrdb": "ThemerrDB",
-            "youtube_search": "YouTube search",
-        }[self.value]
 
 
 class IncrementalThemeOrder(StrEnum):
@@ -1270,11 +1015,6 @@ def guid_int(guids: Mapping[str, str], provider: str) -> int | None:
         return int(raw)
     except ValueError:
         return None
-
-
-def guid_text(guids: Mapping[str, str], provider: str) -> str | None:
-    """Return a textual provider GUID, or None when absent."""
-    return guids.get(provider) or None
 
 
 #: How people sign in: a password, an OpenID Connect provider, either, or not at all.
@@ -1317,10 +1057,3 @@ MATCH_THRESHOLD_MAX = 10
 PERFECT_MATCH_ONLY = -1
 #: Unattended Assets runs adopt only byte-identical local art unless told otherwise.
 ASSETS_MATCH_THRESHOLD_DEFAULT = PERFECT_MATCH_ONLY
-
-
-#: A bulk operation on the item records themselves.
-type ItemRecordOperation = Literal["delete", "monitor", "unmonitor"]
-
-#: What a bulk operation changes: item records, or each item's artwork or theme.
-type BulkItemOperationKind = Literal["artwork", "themes"] | ItemRecordOperation

@@ -25,10 +25,10 @@ class MediaServerHealthTracker:
 
     def __init__(self) -> None:
         self.current = MediaServerHealth()
-        self._listener: Callable[[MediaServerHealth], None] | None = None
+        self._listener: Callable[[], None] | None = None
 
-    def listen(self, listener: Callable[[MediaServerHealth], None]) -> None:
-        """Call *listener* with the new health whenever the state changes."""
+    def listen(self, listener: Callable[[], None]) -> None:
+        """Call *listener* whenever the state changes."""
         self._listener = listener
 
     def record(self, state: MediaServerState, message: str = "") -> None:
@@ -38,4 +38,4 @@ class MediaServerHealthTracker:
             return
         self.current = health
         if self._listener is not None:
-            self._listener(health)
+            self._listener()

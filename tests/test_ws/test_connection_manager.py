@@ -5,49 +5,46 @@ lazy import json
 lazy from typing import override
 
 lazy import pytest
+lazy from pydantic import ValidationError
 lazy from uvicorn import Config
 
 lazy from overture.schemas.realtime import RealtimeSnapshot
 lazy from overture.ws import connection_manager
 lazy from overture.ws.connection_manager import ConnectionManager
-lazy from tests.conftest import FakeWebSocket
-lazy from tests.helpers.realtime import snapshot_capture
+lazy from tests.helpers.realtime import FakeWebSocket, join, snapshot_capture
 lazy from tests.helpers.waits import HANG_GUARD
 
 
-async def test_connect_broadcast_and_disconnect(
-    fake_websocket_factory: type[FakeWebSocket],
-) -> None:
+async def test_connect_publish_and_disconnect() -> None:
     manager = ConnectionManager()
-    websocket = fake_websocket_factory()
+    websocket = FakeWebSocket()
 
-    await manager.connect(websocket)
+    await join(manager, websocket)
     assert websocket.accepted is True
 
-    await manager.broadcast("schedules.changed", {"kind": "sync"})
+    manager.publish("job.snapshot.cleared", {"kind": "sync"})
     await asyncio.sleep(0)
-    message = json.loads(websocket.sent_text[0])
+    _, sent = websocket.sent_text
+    message = json.loads(sent)
     assert message.pop("epoch")
     assert message == {
         "sequence": 1,
-        "event": "schedules.changed",
+        "event": "job.snapshot.cleared",
         "data": {"kind": "sync"},
     }
 
     manager.disconnect(websocket)
-    await manager.broadcast("schedules.changed", {"kind": "sync"})
+    manager.publish("job.snapshot.cleared", {"kind": "sync"})
     await manager.close()
-    assert len(websocket.sent_text) == 1
+    assert len(websocket.sent_text) == 2
 
 
 @pytest.mark.parametrize("loop_name", ["asyncio", "auto"])
-def test_connection_lifecycle_with_uvicorn_event_loop(
-    fake_websocket_factory: type[FakeWebSocket], loop_name: str
-) -> None:
+def test_connection_lifecycle_with_uvicorn_event_loop(loop_name: str) -> None:
     async def exercise() -> None:
         sent = asyncio.Event()
 
-        class Socket(fake_websocket_factory):
+        class Socket(FakeWebSocket):
             @override
             async def send_text(self, payload: str) -> None:
                 await super().send_text(payload)
@@ -56,17 +53,16 @@ def test_connection_lifecycle_with_uvicorn_event_loop(
         manager = ConnectionManager()
         websocket = Socket()
         try:
-            await manager.connect(websocket)
-            await manager.send_snapshot(websocket, snapshot_capture())
+            await join(manager, websocket)
             async with asyncio.timeout(1):
                 await sent.wait()
             sent.clear()
-            await manager.broadcast("schedules.changed", {"kind": "sync"})
+            manager.publish("job.snapshot.cleared", {"kind": "sync"})
             async with asyncio.timeout(1):
                 await sent.wait()
             assert [json.loads(frame)["event"] for frame in websocket.sent_text] == [
                 "realtime.snapshot",
-                "schedules.changed",
+                "job.snapshot.cleared",
             ]
         finally:
             await manager.close()
@@ -80,12 +76,10 @@ def test_connection_lifecycle_with_uvicorn_event_loop(
         runner.run(exercise())
 
 
-async def test_slow_snapshot_drops_dead_connection_without_blocking(
-    fake_websocket_factory: type[FakeWebSocket],
-) -> None:
+async def test_slow_snapshot_drops_dead_connection_without_blocking() -> None:
     closed = asyncio.Event()
 
-    class SlowWebSocket(fake_websocket_factory):
+    class SlowWebSocket(FakeWebSocket):
         @override
         async def send_text(self, payload: str) -> None:
             await asyncio.Event().wait()
@@ -98,93 +92,45 @@ async def test_slow_snapshot_drops_dead_connection_without_blocking(
             closed.set()
 
     manager = ConnectionManager(send_timeout=0.01)
-    websocket = SlowWebSocket()
-    await manager.connect(websocket)
-
-    await asyncio.wait_for(
-        manager.send_snapshot(websocket, snapshot_capture()),
-        timeout=HANG_GUARD,
-    )
+    await join(manager, SlowWebSocket())
 
     await asyncio.wait_for(closed.wait(), timeout=HANG_GUARD)
     await manager.close()
 
 
-async def test_a_broadcast_updates_what_new_clients_are_shown_first(
-    fake_websocket_factory: type[FakeWebSocket],
-) -> None:
-    manager = ConnectionManager()
-    websocket = fake_websocket_factory()
-    await manager.connect(websocket)
-    sent_before_update: list[list[str]] = []
-
-    await manager.broadcast(
-        "schedules.changed",
-        {"kind": "sync"},
-        before_publish=lambda: sent_before_update.append(list(websocket.sent_text)),
-    )
-    await asyncio.sleep(0)
-
-    assert sent_before_update == [[]]
-    assert json.loads(websocket.sent_text[0])["sequence"] == 1
-
-
-async def test_broadcast_fans_out_without_waiting_for_each_client(
-    fake_websocket_factory: type[FakeWebSocket],
-) -> None:
+async def test_publishing_fans_out_without_waiting_for_each_client() -> None:
     release_slow_client = asyncio.Event()
     fast_client_sent = asyncio.Event()
 
-    class SlowWebSocket(fake_websocket_factory):
+    class SlowWebSocket(FakeWebSocket):
         @override
         async def send_text(self, payload: str) -> None:
             await release_slow_client.wait()
             await super().send_text(payload)
 
-    class FastWebSocket(fake_websocket_factory):
+    class FastWebSocket(FakeWebSocket):
         @override
         async def send_text(self, payload: str) -> None:
             await super().send_text(payload)
-            fast_client_sent.set()
+            if len(self.sent_text) == 2:
+                fast_client_sent.set()
 
     manager = ConnectionManager()
     fast_websocket = FastWebSocket()
     slow_websocket = SlowWebSocket()
-    await manager.connect(fast_websocket)
-    await manager.connect(slow_websocket)
+    await join(manager, fast_websocket)
+    await join(manager, slow_websocket)
 
-    broadcast = asyncio.create_task(
-        manager.broadcast("schedules.changed", {"kind": "sync"})
-    )
+    manager.publish("job.snapshot.cleared", {"kind": "sync"})
     await asyncio.wait_for(fast_client_sent.wait(), timeout=HANG_GUARD)
 
-    assert len(fast_websocket.sent_text) == 1
-    assert broadcast.done() is True
-
+    assert len(fast_websocket.sent_text) == 2
+    assert slow_websocket.sent_text == []
     release_slow_client.set()
-    await broadcast
+    await manager.close()
 
 
-async def test_a_snapshot_carries_the_watermark_it_was_captured_at(
-    fake_websocket_factory: type[FakeWebSocket],
-) -> None:
-    manager = ConnectionManager()
-    websocket = fake_websocket_factory()
-    await manager.connect(websocket)
-    await manager.broadcast("schedules.changed", {"kind": "sync"})
-
-    await manager.send_snapshot(websocket, snapshot_capture())
-
-    await asyncio.sleep(0)
-    event, snapshot = (json.loads(message) for message in websocket.sent_text)
-    assert (snapshot["event"], snapshot["sequence"]) == ("realtime.snapshot", 1)
-    assert snapshot["data"]["sequence"] == 1
-    assert event["epoch"] == snapshot["epoch"] == snapshot["data"]["epoch"]
-
-
-async def test_snapshot_does_not_cover_events_published_while_gathering(
-    fake_websocket_factory: type[FakeWebSocket],
-) -> None:
+async def test_what_is_published_while_the_snapshot_builds_follows_it() -> None:
     gathering = asyncio.Event()
     release = asyncio.Event()
 
@@ -194,51 +140,52 @@ async def test_snapshot_does_not_cover_events_published_while_gathering(
         return await snapshot_capture()(epoch, sequence)
 
     manager = ConnectionManager()
-    websocket = fake_websocket_factory()
-    await manager.connect(websocket)
-
-    sending = asyncio.create_task(manager.send_snapshot(websocket, paused))
+    websocket = FakeWebSocket()
+    manager.publish("job.snapshot.cleared", {"kind": "sync"})
+    await join(manager, websocket, paused)
     await gathering.wait()
-    await manager.broadcast("schedules.changed", {"kind": "sync"})
+    manager.publish("job.snapshot.cleared", {"kind": "sync"})
     release.set()
-    await sending
-
-    event, snapshot = (json.loads(message) for message in websocket.sent_text)
-    assert event["sequence"] == 1
-    assert snapshot["sequence"] == 0
-    assert snapshot["data"]["sequence"] == 0
-
-
-async def test_a_revoked_session_loses_only_its_own_sockets(
-    fake_websocket_factory: type[FakeWebSocket],
-) -> None:
-    manager = ConnectionManager()
-    revoked, other_tab, someone_else = (fake_websocket_factory() for _ in range(3))
-    await manager.connect(revoked, session_hash="revoked")
-    await manager.connect(other_tab, session_hash="revoked")
-    await manager.connect(someone_else, session_hash="kept")
-
-    manager.revoke_session("revoked")
-    await manager.broadcast("schedules.changed", {"kind": "sync"})
     await asyncio.sleep(0)
 
-    assert [len(ws.sent_text) for ws in (revoked, other_tab, someone_else)] == [0, 0, 1]
+    snapshot, event = (json.loads(message) for message in websocket.sent_text)
+    assert (snapshot["event"], snapshot["sequence"]) == ("realtime.snapshot", 1)
+    assert snapshot["data"]["sequence"] == 1
+    assert (event["event"], event["sequence"]) == ("job.snapshot.cleared", 2)
+    assert event["epoch"] == snapshot["epoch"] == snapshot["data"]["epoch"]
     await manager.close()
 
 
-async def test_a_built_event_is_sent_only_when_the_builder_produces_one(
-    fake_websocket_factory: type[FakeWebSocket],
-) -> None:
+async def test_a_client_not_admitted_yet_is_sent_nothing() -> None:
     manager = ConnectionManager()
-    websocket = fake_websocket_factory()
-    await manager.connect(websocket)
-
-    await manager.broadcast_built(lambda: None)
-    await manager.broadcast_built(lambda: ("schedules.changed", {"kind": "assets"}))
+    websocket = FakeWebSocket()
+    await manager.connect(websocket, session_hash="revoked")
+    manager.publish("job.snapshot.cleared", {"kind": "sync"})
     await asyncio.sleep(0)
 
-    [message] = [json.loads(text) for text in websocket.sent_text]
-    assert (message["sequence"], message["data"]) == (1, {"kind": "assets"})
+    manager.revoke_session("revoked")
+    manager.admit(websocket, snapshot_capture())
+    # The route lets go of its client too, however the client was lost.
+    manager.disconnect(websocket)
+    await asyncio.sleep(0)
+
+    assert websocket.sent_text == []
+    assert websocket.closed == (4001, None)
+
+
+async def test_a_revoked_session_loses_only_its_own_sockets() -> None:
+    manager = ConnectionManager()
+    revoked, other_tab, someone_else = (FakeWebSocket() for _ in range(3))
+    await join(manager, revoked, session_hash="revoked")
+    await join(manager, other_tab, session_hash="revoked")
+    await join(manager, someone_else, session_hash="kept")
+
+    await asyncio.sleep(0)
+    manager.revoke_session("revoked")
+    manager.publish("job.snapshot.cleared", {"kind": "sync"})
+    await asyncio.sleep(0)
+
+    assert [len(ws.sent_text) for ws in (revoked, other_tab, someone_else)] == [1, 1, 2]
     await manager.close()
 
 
@@ -252,42 +199,45 @@ class SignallingWebSocket(FakeWebSocket):
     @override
     async def send_text(self, payload: str) -> None:
         await super().send_text(payload)
-        self.received.set()
+        if payload == '{"event": "ping"}':
+            self.received.set()
 
 
 async def test_keepalives_reach_every_open_socket() -> None:
     manager = ConnectionManager(ping_interval=0)
     websocket = SignallingWebSocket()
-    await manager.connect(websocket)
+    await join(manager, websocket)
 
     pinging = asyncio.create_task(manager.start_ping_loop())
     async with asyncio.timeout(1):
         await websocket.received.wait()
     pinging.cancel()
 
-    assert json.loads(websocket.sent_text[0]) == {"event": "ping"}
     await manager.close()
 
 
-async def test_a_stopping_service_refuses_new_sockets(
-    fake_websocket_factory: type[FakeWebSocket],
-) -> None:
+async def test_a_stopping_service_refuses_new_sockets() -> None:
     manager = ConnectionManager()
     await manager.close()
 
     with pytest.raises(RuntimeError, match="stopping"):
-        await manager.connect(fake_websocket_factory())
+        await manager.connect(FakeWebSocket())
 
 
-async def test_a_snapshot_that_fails_to_build_is_logged(
-    fake_websocket_factory: type[FakeWebSocket], caplog: pytest.LogCaptureFixture
+async def test_a_client_whose_snapshot_fails_is_dropped_to_reconnect(
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     async def broken(_epoch: str, _sequence: int) -> RealtimeSnapshot:
         raise OSError("database unavailable")
 
-    await ConnectionManager().send_snapshot(fake_websocket_factory(), broken)
+    websocket = FakeWebSocket()
+    manager = ConnectionManager()
+    await join(manager, websocket, broken)
+    await asyncio.sleep(0)
 
-    assert "Could not send a realtime snapshot" in caplog.text
+    assert "database unavailable" in caplog.text
+    assert websocket.closed == (1013, None)
+    await manager.close()
 
 
 class BreakingWebSocket(FakeWebSocket):
@@ -318,9 +268,8 @@ async def test_a_socket_that_breaks_while_sending_is_dropped(
     caplog: pytest.LogCaptureFixture, closing: Exception, logged: str
 ) -> None:
     manager = ConnectionManager()
-    await manager.connect(BreakingWebSocket(ValueError("broken"), closing))
+    await join(manager, BreakingWebSocket(ValueError("broken"), closing))
 
-    await manager.broadcast("schedules.changed", {"kind": "sync"})
     for _ in range(5):
         await asyncio.sleep(0)
 
@@ -333,7 +282,7 @@ async def test_a_socket_that_fails_to_close_does_not_stop_the_shutdown(
 ) -> None:
     manager = ConnectionManager()
     broken = BreakingWebSocket(RuntimeError("gone"), ValueError("broken"))
-    await manager.connect(broken)
+    await join(manager, broken)
     await asyncio.sleep(0)
 
     await manager.close()
@@ -341,30 +290,46 @@ async def test_a_socket_that_fails_to_close_does_not_stop_the_shutdown(
     assert "WebSocket shutdown failed" in caplog.text
 
 
-async def test_a_socket_closed_while_its_snapshot_was_built_gets_none(
-    fake_websocket_factory: type[FakeWebSocket],
-) -> None:
-    manager = ConnectionManager()
-    websocket = fake_websocket_factory()
-
-    await manager.send_snapshot(websocket, snapshot_capture())
-
-    assert websocket.sent_text == []
-
-
 async def test_a_snapshot_larger_than_a_clients_backlog_is_sent_whole(
-    fake_websocket_factory: type[FakeWebSocket], monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A long download queue must not keep every browser from connecting."""
     monkeypatch.setattr(connection_manager, "_MAX_BYTES", 200)
     manager = ConnectionManager()
-    websocket = fake_websocket_factory()
-    await manager.connect(websocket)
+    websocket = FakeWebSocket()
+    await join(manager, websocket)
 
-    await manager.send_snapshot(websocket, snapshot_capture())
-    await manager.broadcast("collections.changed")
+    manager.publish("collections.changed")
     await asyncio.sleep(0)
 
     events = [json.loads(message)["event"] for message in websocket.sent_text]
     assert events == ["realtime.snapshot", "collections.changed"]
+    await manager.close()
+
+
+async def test_what_reaches_a_client_is_checked_and_redacted() -> None:
+    manager = ConnectionManager()
+    websocket = FakeWebSocket()
+    await join(manager, websocket)
+
+    manager.publish(
+        "media-server.status",
+        {
+            "server_id": 1,
+            "title": "Plex",
+            "state": "unreachable",
+            "message": "GET /?X-Plex-Token=hunter2 failed",
+        },
+    )
+    with pytest.raises(ValidationError):
+        manager.publish("job.snapshot.cleared", {"kind": "x"})
+    await asyncio.sleep(0)
+
+    message = json.loads(websocket.sent_text[1])
+    assert message["data"] == {
+        "server_id": 1,
+        "title": "Plex",
+        "state": "unreachable",
+        "message": "GET /?X-Plex-Token=[REDACTED] failed",
+    }
     await manager.close()

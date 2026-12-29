@@ -2,9 +2,7 @@
 
 lazy import asyncio
 lazy import json
-lazy from collections.abc import AsyncIterator
 lazy from pathlib import Path
-lazy from typing import Self, cast
 
 lazy import httpx2
 lazy import pytest
@@ -14,22 +12,33 @@ lazy from overture.utils.errors import UpstreamError
 lazy from overture.utils.process import ProcessResult
 
 
+def _answer(
+    monkeypatch: pytest.MonkeyPatch, returncode: int, stdout: bytes
+) -> list[list[str]]:
+    """Answer each command run; returns the commands."""
+    commands: list[list[str]] = []
+
+    async def run(args: list[str], **_kwargs: object) -> ProcessResult:
+        commands.append(args)
+        return ProcessResult(returncode, stdout, "")
+
+    monkeypatch.setattr(audio, "run_process", run)
+    return commands
+
+
+def _serving(content: bytes) -> httpx2.AsyncClient:
+    return httpx2.AsyncClient(
+        transport=httpx2.MockTransport(
+            lambda _request: httpx2.Response(200, content=content)
+        )
+    )
+
+
 async def test_ffprobe_duration_reads_positive_json_duration(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    class _Process:
-        returncode = 0
-
-        async def communicate(self) -> tuple[bytes, bytes]:
-            return b'{"format":{"duration":"12.5"}}', b""
-
-    async def fake_subprocess(*_args: object, **_kwargs: object) -> ProcessResult:
-        proc = _Process()
-        stdout, stderr = await proc.communicate()
-        return ProcessResult(proc.returncode, stdout, stderr.decode())
-
-    monkeypatch.setattr(audio, "run_process", fake_subprocess)
+    _answer(monkeypatch, 0, b'{"format":{"duration":"12.5"}}')
 
     assert await audio.ffprobe_duration(tmp_path / "theme.mp3") == pytest.approx(12.5)
 
@@ -38,18 +47,7 @@ async def test_ffprobe_duration_returns_none_on_probe_failure(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    class _Process:
-        returncode = 1
-
-        async def communicate(self) -> tuple[bytes, bytes]:
-            return b"", b"bad file"
-
-    async def fake_subprocess(*_args: object, **_kwargs: object) -> ProcessResult:
-        proc = _Process()
-        stdout, stderr = await proc.communicate()
-        return ProcessResult(proc.returncode, stdout, stderr.decode())
-
-    monkeypatch.setattr(audio, "run_process", fake_subprocess)
+    _answer(monkeypatch, 1, b"")
 
     assert await audio.ffprobe_duration(tmp_path / "theme.mp3") is None
 
@@ -140,27 +138,16 @@ async def test_ffprobe_theme_metadata_parses_duration_and_tags(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    class _Process:
-        returncode = 0
-
-        async def communicate(self) -> tuple[bytes, bytes]:
-            payload = {
-                "format": {
-                    "duration": "45.5",
-                    "tags": {
-                        "title": "Breaking Bad Theme",
-                        "comment": "overture:youtube_id=bMt47exzvyg",
-                    },
-                }
-            }
-            return json.dumps(payload).encode(), b""
-
-    async def fake_subprocess(*_args: object, **_kwargs: object) -> ProcessResult:
-        proc = _Process()
-        stdout, stderr = await proc.communicate()
-        return ProcessResult(proc.returncode, stdout, stderr.decode())
-
-    monkeypatch.setattr(audio, "run_process", fake_subprocess)
+    payload = {
+        "format": {
+            "duration": "45.5",
+            "tags": {
+                "title": "Breaking Bad Theme",
+                "comment": "overture:youtube_id=bMt47exzvyg",
+            },
+        }
+    }
+    _answer(monkeypatch, 0, json.dumps(payload).encode())
 
     metadata = await audio.ffprobe_theme_metadata(tmp_path / "theme.mp3")
     assert metadata is not None
@@ -173,32 +160,12 @@ async def test_ffprobe_theme_metadata_parses_duration_and_tags(
 async def test_downloaded_audio_yields_a_temporary_file(
     tmp_path: Path,
 ) -> None:
-    class _Response:
-        status_code = 200
-
-        def __init__(self) -> None:
-            self.headers: dict[str, str] = {}
-
-        async def __aenter__(self) -> Self:
-            return self
-
-        async def __aexit__(self, *_args: object) -> None:
-            return None
-
-        def raise_for_status(self) -> None:
-            return
-
-        async def aiter_bytes(self, *, chunk_size: int) -> AsyncIterator[bytes]:
-            assert chunk_size == 64 * 1024
-            yield b"au"
-            yield b"dio"
-
-    class _Client:
-        def stream(self, *_args: object, **_kwargs: object) -> _Response:
-            return _Response()
-
-    client = cast("httpx2.AsyncClient", _Client())
-    async with audio.downloaded_audio(client, "url", {}, config_dir=tmp_path) as path:
+    async with (
+        _serving(b"audio") as client,
+        audio.downloaded_audio(
+            client, "https://example.test/a.mp3", {}, config_dir=tmp_path
+        ) as path,
+    ):
         assert await asyncio.to_thread(path.read_bytes) == b"audio"
     assert not path.exists()
 
@@ -218,13 +185,7 @@ async def test_audio_hash_reads_ffmpeg_packet_hash(
     stdout: bytes,
     expected: str | None,
 ) -> None:
-    calls: list[list[str]] = []
-
-    async def fake_subprocess(args: list[str], **_kwargs: object) -> ProcessResult:
-        calls.append(args)
-        return ProcessResult(returncode, stdout, "")
-
-    monkeypatch.setattr(audio, "run_process", fake_subprocess)
+    calls = _answer(monkeypatch, returncode, stdout)
 
     assert await audio.audio_hash(tmp_path / "theme.mp3") == expected
     assert calls[0][calls[0].index("-c") + 1] == "copy"
@@ -236,10 +197,7 @@ async def test_audio_over_the_size_limit_is_refused(
 ) -> None:
     monkeypatch.setattr(audio, "MAX_REMOTE_AUDIO_BYTES", 4)
 
-    def handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, content=b"audio")
-
-    async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as client:
+    async with _serving(b"audio") as client:
         with pytest.raises(UpstreamError, match="exceeds 50 MiB"):
             async with audio.downloaded_audio(
                 client, "https://example.test/a.mp3", {}, config_dir=tmp_path

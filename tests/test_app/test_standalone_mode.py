@@ -6,11 +6,10 @@ lazy import pytest
 lazy from fastapi.testclient import TestClient
 lazy from pydantic import ValidationError
 
-lazy from overture import runtime as runtime_module
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
 lazy from overture.main import create_app
-lazy from overture.runtime import build_runtime
+lazy from overture.runtime import RuntimeServices
 lazy from overture.services.auth.credentials import CSRF_COOKIE
 lazy from overture.services.auth.service import AuthService
 
@@ -50,13 +49,9 @@ async def test_standalone_starts_and_refuses_server_bound_routes(
         """The test database is created at head already."""
 
     config = _settings(app_config, MEDIA_SERVERS="none", **NO_PLEX)
-    runtime = build_runtime(app_settings=config, database=database, config_dir=tmp_path)
+    runtime = RuntimeServices(config, database=database, config_dir=tmp_path)
     monkeypatch.setattr(database, "initialize", migrated)
 
-    def accessible(*_args: object) -> bool:
-        return True
-
-    monkeypatch.setattr(runtime_module.os, "access", accessible)
     token = (
         await AuthService(app_config=config, database=database).new_session()
     ).token
@@ -66,11 +61,9 @@ async def test_standalone_starts_and_refuses_server_bound_routes(
         settings = client.get("/api/settings")
         assert settings.status_code == 200
         assert settings.json()["media_servers"] == []
-        assert settings.json()["collections_supported"] is False
-        for path in ("/api/sync/status", "/api/collections?media_type=movie"):
-            refused = client.get(path)
-            assert refused.status_code == 409
-            assert refused.json()["detail"] == "No media server is configured"
+        refused = client.get("/api/collections?media_type=movie")
+        assert refused.status_code == 409
+        assert refused.json()["detail"] == "No media server is configured"
         assert client.get("/api/catalog/status").status_code == 200
     # Without a server there is no health to report, so no notice shows.
     assert runtime.provider_registry.providers() == []

@@ -1,13 +1,13 @@
+import { storeCatalogStatus } from "../../helpers/catalog";
 import { fireEvent, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getCatalogCountsOptions } from "../../../generated/rest/@tanstack/svelte-query.gen";
 import { queryClient } from "../../../lib/rest/queryClient";
 import OvertureDbPopup from "../../../lib/popups/OvertureDbPopup.svelte";
-import { storeCatalogStatus } from "../../../lib/realtime/cache";
 import { serverClock } from "../../../lib/stores/serverClock";
 import { catalogSyncState } from "../../../lib/stores/jobStates.svelte";
 import { uiState } from "../../../lib/stores/uiState.svelte";
-import { mockFetchRoutes, mockOutage } from "../../helpers/fetch";
+import { mockFetchRoutes, mockOutage, sent } from "../../helpers/fetch";
 import { catalogRow, catalogStatus } from "../../helpers/fixtures";
 import { answerConfirmation } from "../../helpers/notifications";
 import { renderWithQueryClient, retryEach } from "../../helpers/render";
@@ -206,9 +206,7 @@ describe("OvertureDbPopup export", () => {
 
     // Only drafts unchanged since the export started go.
     await waitFor(() =>
-      expect(
-        JSON.parse(String(calls.find((call) => call.init.method === "DELETE")?.init.body)),
-      ).toEqual({
+      expect(sent(calls, "DELETE")).toEqual({
         entry_keys: ["tmdb-1"],
         exported_at: expect.stringMatching(/^2026-01-01T00:00/),
       }),

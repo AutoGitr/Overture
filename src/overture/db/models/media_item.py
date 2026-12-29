@@ -13,7 +13,6 @@ lazy from sqlmodel import (
 
 lazy from overture.db.columns import enum_type, typed_columns
 lazy from overture.db.models.asset import Asset
-lazy from overture.db.models.download_job import DownloadJob
 lazy from overture.db.models.media_collection import MediaCollectionMember
 lazy from overture.db.models.media_item_copy import MediaItemCopy
 lazy from overture.db.models.season import Season
@@ -50,7 +49,7 @@ class MediaItem(SQLModel, table=True):
     )
 
     id: int | None = Field(default=None, primary_key=True)
-    media_type: MediaType = Field(sa_type=enum_type(MediaType), index=True)
+    media_type: MediaType = Field(sa_type=enum_type(MediaType))
     title: str = Field(nullable=False, index=True)
     #: The server's sort title, which orders titles as the server does.
     sort_title: str | None = None
@@ -126,11 +125,6 @@ class MediaItem(SQLModel, table=True):
         back_populates="media_item",
         cascade_delete=True,
         sa_relationship_kwargs={"lazy": "selectin"},
-    )
-    download_jobs: list["DownloadJob"] = Relationship(
-        back_populates="media_item",
-        cascade_delete=True,
-        sa_relationship_kwargs={"lazy": "raise"},
     )
     memberships: list["MediaCollectionMember"] = Relationship(
         back_populates="media_item",

@@ -4,7 +4,7 @@ lazy import asyncio
 lazy import base64
 lazy import io
 lazy import threading
-lazy from collections.abc import AsyncIterator, Iterator
+lazy from collections.abc import AsyncIterator, Callable, Iterator
 lazy from http.server import BaseHTTPRequestHandler, HTTPServer
 lazy from io import BytesIO
 lazy from typing import Any, override
@@ -38,14 +38,16 @@ PNG_DATA = base64.b64decode(
 )
 
 
-@pytest.fixture(autouse=True)
-def resolve_test_hosts_as_public(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Avoid DNS dependence while preserving explicit private-host test overrides."""
+type Handler = Callable[[httpx2.Request], httpx2.Response]
 
-    async def public_url(_: str) -> bool:
-        return False
 
-    monkeypatch.setattr(image_mod, "is_private_url", public_url)
+def _client(handler: Handler) -> httpx2.AsyncClient:
+    return httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
+
+
+def _answering(status: int, **response: Any) -> httpx2.AsyncClient:
+    """Return a client whose every request has the same answer."""
+    return _client(lambda _request: httpx2.Response(status, **response))
 
 
 class _PngHandler(BaseHTTPRequestHandler):
@@ -62,8 +64,13 @@ class _PngHandler(BaseHTTPRequestHandler):
 
 
 @pytest.fixture
-def loopback_png() -> Iterator[int]:
-    """A PNG served on this machine, at the port this yields."""
+def loopback_png(monkeypatch: pytest.MonkeyPatch) -> Iterator[int]:
+    """A PNG on this machine, which the lookup calls public, at the port this yields."""
+
+    async def public_url(_: str) -> bool:
+        return False
+
+    monkeypatch.setattr(image_mod, "is_private_url", public_url)
     server = HTTPServer(("127.0.0.1", 0), _PngHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -75,7 +82,6 @@ def loopback_png() -> Iterator[int]:
 async def test_an_image_whose_connection_reaches_this_machine_is_refused(
     monkeypatch: pytest.MonkeyPatch, loopback_png: int
 ) -> None:
-    # The checked lookup calls the host public; the connection reaches loopback.
     monkeypatch.setattr(image_mod, "getproxies", dict, raising=False)
     url = f"http://127.0.0.1:{loopback_png}/one.png"
     async with httpx2.AsyncClient() as client:
@@ -87,9 +93,10 @@ async def test_an_image_whose_connection_reaches_this_machine_is_refused(
 
 
 def test_content_type_and_tmdb_preview_helpers() -> None:
-    assert normalise_content_type("Image/JPEG; charset=binary") == "image/jpeg"
+    assert normalise_content_type(" Image/JPEG ; charset=binary ") == "image/jpeg"
     assert is_supported_remote_image_type("image/png") is True
     assert is_supported_remote_image_type("image/webp") is False
+    assert is_supported_remote_image_type("text/html") is False
     assert (
         is_supported_remote_image_type("image/webp", allow_generic_image=True) is True
     )
@@ -108,51 +115,38 @@ async def test_a_host_that_does_not_answer_is_named(
     def handler(_request: httpx2.Request) -> httpx2.Response:
         raise failure
 
-    async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as client:
+    async with _client(handler) as client:
         with pytest.raises(kind, match=r"images\.test") as raised:
             await fetch_image("https://images.test/a.png", client)
     assert raised.value.__cause__ is failure
 
 
 async def test_fetch_image_rejects_unsupported_content_type() -> None:
-    def handler(_: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(
-            200,
-            headers={"content-type": "text/html"},
-            content=b"<html></html>",
-        )
-
-    async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as client:
+    async with _answering(
+        200, headers={"content-type": "text/html"}, content=b"<html></html>"
+    ) as client:
         with pytest.raises(RemoteImageError, match="text/html instead of a JPG or PNG"):
             await fetch_image("https://images.test/poster.jpg", client)
 
 
 async def test_fetch_image_enforces_content_length_limit() -> None:
-    def handler(_: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(
-            200,
-            headers={
-                "content-type": "image/jpeg",
-                "content-length": str(MAX_IMAGE_BYTES + 1),
-            },
-            content=b"",
-        )
-
-    async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as client:
+    async with _answering(
+        200,
+        headers={
+            "content-type": "image/jpeg",
+            "content-length": str(MAX_IMAGE_BYTES + 1),
+        },
+        content=b"",
+    ) as client:
         with pytest.raises(RemoteImageError, match="exceeds"):
             await fetch_image("https://images.test/huge.jpg", client)
 
 
 async def test_fetch_image_allows_valid_png() -> None:
 
-    def handler(_: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(
-            200,
-            headers={"content-type": "image/png"},
-            content=PNG_DATA,
-        )
-
-    async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as client:
+    async with _answering(
+        200, headers={"content-type": "image/png"}, content=PNG_DATA
+    ) as client:
         assert (
             await fetch_image("https://images.test/one.png", client)
         ).data == PNG_DATA
@@ -167,13 +161,10 @@ def _webp() -> bytes:
 async def test_fetch_image_names_any_decodable_format_only_when_asked() -> None:
     webp = _webp()
 
-    def handler(_: httpx2.Request) -> httpx2.Response:
-        # Mislabelled: the media type is read from the bytes, not the header.
-        return httpx2.Response(
-            200, headers={"content-type": "image/jpeg"}, content=webp
-        )
-
-    async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as client:
+    # Mislabelled: the media type is read from the bytes, not the header.
+    async with _answering(
+        200, headers={"content-type": "image/jpeg"}, content=webp
+    ) as client:
         image = await fetch_image(
             "https://images.test/one.webp", client, allow_generic_image=True
         )
@@ -189,13 +180,10 @@ async def test_fetch_image_names_any_decodable_format_only_when_asked() -> None:
 
 
 async def test_fetch_image_refuses_undecodable_bytes_even_when_generic() -> None:
-    def handler(_: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(
-            200, headers={"content-type": "image/svg+xml"}, content=b"<svg/>"
-        )
-
-    async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as client:
-        with pytest.raises(RemoteImageError, match="Unreadable image bytes"):
+    async with _answering(
+        200, headers={"content-type": "image/svg+xml"}, content=b"<svg/>"
+    ) as client:
+        with pytest.raises(RemoteImageError, match="Unreadable image"):
             await fetch_image(
                 "https://images.test/one.svg", client, allow_generic_image=True
             )
@@ -207,14 +195,9 @@ async def test_fetch_image_reports_the_bytes_it_receives() -> None:
     async def on_progress(received: int, total: int | None) -> None:
         reports.append((received, total))
 
-    def handler(_: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(
-            200,
-            headers={"content-type": "image/png"},
-            content=PNG_DATA,
-        )
-
-    async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as client:
+    async with _answering(
+        200, headers={"content-type": "image/png"}, content=PNG_DATA
+    ) as client:
         await fetch_image(
             "https://images.test/one.png",
             client,
@@ -245,7 +228,7 @@ async def test_fetch_image_strips_credentials_on_cross_origin_redirect() -> None
             request=request,
         )
 
-    async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as client:
+    async with _client(handler) as client:
         result = (
             await fetch_image(
                 "https://images.test/one.png",
@@ -260,12 +243,8 @@ async def test_fetch_image_strips_credentials_on_cross_origin_redirect() -> None
 
 @pytest.mark.parametrize("sniff", [False, True])
 async def test_image_request_rejects_untrusted_private_redirect(
-    monkeypatch: pytest.MonkeyPatch,
     sniff: bool,
 ) -> None:
-    async def private_url(url: str) -> bool:
-        return "private.test" in url
-
     def handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.host == "images.test":
             return httpx2.Response(
@@ -275,7 +254,6 @@ async def test_image_request_rejects_untrusted_private_redirect(
             )
         raise AssertionError("private redirect should be rejected before dispatch")
 
-    monkeypatch.setattr(image_mod, "is_private_url", private_url)
     async with httpx2.AsyncClient(
         transport=httpx2.MockTransport(handler),
         follow_redirects=True,
@@ -285,17 +263,11 @@ async def test_image_request_rejects_untrusted_private_redirect(
             await request("https://images.test/one.png", client, allow_private=True)
 
 
-async def test_sniff_image_size_rejects_a_private_initial_url(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def private_url(_: str) -> bool:
-        return True
-
+async def test_sniff_image_size_rejects_a_private_initial_url() -> None:
     def handler(_: httpx2.Request) -> httpx2.Response:
         raise AssertionError("private URL should be rejected before request dispatch")
 
-    monkeypatch.setattr(image_mod, "is_private_url", private_url)
-    async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as client:
+    async with _client(handler) as client:
         with pytest.raises(RemoteImageError, match="Private image URLs"):
             await sniff_image_size("http://127.0.0.1/poster.jpg", client)
 
@@ -308,12 +280,9 @@ async def test_an_image_is_measured_behind_a_megabyte_of_metadata() -> None:
     segment = b"\xff\xe1" + (65_535).to_bytes(2) + bytes(65_533)
     padded = jpeg[:2] + segment * 16 + jpeg[2:]
 
-    def handler(_: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(
-            200, headers={"content-type": "image/jpeg"}, content=padded
-        )
-
-    async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as client:
+    async with _answering(
+        200, headers={"content-type": "image/jpeg"}, content=padded
+    ) as client:
         size = await sniff_image_size("https://images.test/one.jpg", client)
     assert size == (1000, 1500)
 
@@ -338,7 +307,7 @@ async def test_sniff_strips_cross_origin_credentials_and_closes_response() -> No
         responses.append(response)
         return response
 
-    async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as client:
+    async with _client(handler) as client:
         assert await sniff_image_size(
             "https://images.test/one.png",
             client,
@@ -361,7 +330,7 @@ async def test_image_request_bounds_redirect_loops(
         return httpx2.Response(302, headers={"location": "/again.png"})
 
     monkeypatch.setattr(image_mod, "MAX_IMAGE_REDIRECTS", 2)
-    async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as client:
+    async with _client(handler) as client:
         request = sniff_image_size if sniff else fetch_image
         with pytest.raises(RemoteImageError, match="Too many image redirects"):
             await request("https://images.test/one.png", client)
@@ -371,42 +340,32 @@ async def test_image_request_bounds_redirect_loops(
 
 @pytest.mark.parametrize("length", ["-1", "invalid"])
 async def test_fetch_rejects_invalid_content_length(length: str) -> None:
-    def handler(_: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(
-            200,
-            headers={"content-type": "image/png", "content-length": length},
-            content=PNG_DATA,
-        )
-
-    async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as client:
+    async with _answering(
+        200,
+        headers={"content-type": "image/png", "content-length": length},
+        content=PNG_DATA,
+    ) as client:
         with pytest.raises(RemoteImageError, match="Invalid Content-Length"):
             await fetch_image("https://images.test/one.png", client)
 
 
 async def test_fetch_enforces_limit_on_received_bytes() -> None:
-    def handler(_: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(
-            200,
-            headers={"content-type": "image/png", "content-length": "1"},
-            content=PNG_DATA,
-        )
-
-    async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as client:
+    async with _answering(
+        200,
+        headers={"content-type": "image/png", "content-length": "1"},
+        content=PNG_DATA,
+    ) as client:
         with pytest.raises(RemoteImageError, match="exceeds"):
             await fetch_image("https://images.test/one.png", client, max_bytes=10)
 
 
 async def test_a_transfer_without_slots_does_not_wait_for_shared_transfers() -> None:
     """Art downloads are bounded by their lane, never by bulk comparisons."""
-
-    def handler(_: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(
-            200, headers={"content-type": "image/png"}, content=PNG_DATA
-        )
-
     slots = asyncio.Semaphore(1)
     await slots.acquire()
-    async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as client:
+    async with _answering(
+        200, headers={"content-type": "image/png"}, content=PNG_DATA
+    ) as client:
         fetched = await asyncio.wait_for(
             fetch_image("https://images.test/poster.png", client, transfer_slots=None),
             timeout=HANG_GUARD,
@@ -422,9 +381,9 @@ async def test_a_transfer_without_slots_does_not_wait_for_shared_transfers() -> 
     assert fetched.data == PNG_DATA
 
 
-def _host_handler(
+def _hosts(
     responses: dict[str, list[httpx2.Response]],
-) -> httpx2.MockTransport:
+) -> httpx2.AsyncClient:
     """Answer each host with its queued responses, then with a PNG."""
 
     def handler(request: httpx2.Request) -> httpx2.Response:
@@ -435,16 +394,16 @@ def _host_handler(
             200, headers={"content-type": "image/png"}, content=PNG_DATA
         )
 
-    return httpx2.MockTransport(handler)
+    return _client(handler)
 
 
 async def test_a_rate_limited_host_pauses_only_its_own_later_fetches(
     pause_clock: PauseClock,
 ) -> None:
-    transport = _host_handler(
+    client = _hosts(
         {"tpdb.test": [httpx2.Response(429, headers={"Retry-After": "120"})]}
     )
-    async with httpx2.AsyncClient(transport=transport) as client:
+    async with client:
         with pytest.raises(
             RateLimitedError,
             match=r"tpdb\.test is rate limiting requests; pausing them for 120s",
@@ -466,8 +425,8 @@ async def test_a_rate_limited_host_pauses_only_its_own_later_fetches(
 
 @pytest.mark.usefixtures("pause_clock")
 async def test_a_failed_status_names_the_host_without_pausing_it() -> None:
-    transport = _host_handler({"tpdb.test": [httpx2.Response(404)]})
-    async with httpx2.AsyncClient(transport=transport) as client:
+    client = _hosts({"tpdb.test": [httpx2.Response(404)]})
+    async with client:
         with pytest.raises(
             RemoteImageError, match=r"tpdb\.test returned HTTP 404"
         ) as exc:
@@ -484,10 +443,10 @@ async def test_measuring_says_what_the_host_answered() -> None:
     cut = httpx2.Response(
         200, headers={"content-type": "image/png"}, content=b"\x89PNG"
     )
-    transport = _host_handler(
+    client = _hosts(
         {"tpdb.test": [httpx2.Response(404), page, cut, httpx2.Response(429)]}
     )
-    async with httpx2.AsyncClient(transport=transport) as client:
+    async with client:
         for reason in (
             "returned HTTP 404",
             "returned text/html",
@@ -513,7 +472,7 @@ async def test_a_fetch_waiting_out_a_pause_holds_no_transfer_slot(
     monkeypatch.setattr(rate_limit, "sleep", sleep)
     image_mod.IMAGE_HOST_PAUSES.limited("tpdb.test")
     slots = asyncio.Semaphore(1)
-    async with httpx2.AsyncClient(transport=_host_handler({})) as client:
+    async with _hosts({}) as client:
         paused = asyncio.create_task(
             fetch_image("https://tpdb.test/p.png", client, transfer_slots=slots)
         )
@@ -535,7 +494,7 @@ async def test_an_untyped_response_is_judged_by_its_bytes(
         headers = {} if content_type is None else {"content-type": content_type}
         return httpx2.Response(200, headers=headers, content=png.getvalue())
 
-    async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as client:
+    async with _client(handler) as client:
         fetched = await fetch_image("https://example.test/poster", client)
 
     assert fetched.media_type == "image/png"
@@ -545,8 +504,8 @@ async def test_background_fetches_wait_out_rate_limits_then_ask_again(
     pause_clock: PauseClock,
 ) -> None:
     limited = [httpx2.Response(429, headers={"Retry-After": "30"}) for _ in range(3)]
-    transport = _host_handler({"tpdb.test": limited})
-    async with httpx2.AsyncClient(transport=transport) as client:
+    client = _hosts({"tpdb.test": limited})
+    async with client:
         with pytest.raises(RateLimitedError):
             await fetch_image("https://tpdb.test/p.png", client, rate_limit_retries=1)
         assert (
@@ -569,10 +528,7 @@ async def test_behind_a_proxy_the_connections_address_is_not_the_hosts(
 async def test_a_redirect_must_name_where_it_leads(location: str | None) -> None:
     headers = {} if location is None else {"location": location}
 
-    def handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(302, headers=headers)
-
-    async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as client:
+    async with _answering(302, headers=headers) as client:
         with pytest.raises(RemoteImageError):
             await fetch_image("https://images.test/one.png", client)
 
@@ -589,12 +545,9 @@ async def test_an_image_of_unstated_length_is_fetched() -> None:
     async def body() -> AsyncIterator[bytes]:
         yield PNG_DATA
 
-    def handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(
-            200, headers={"content-type": "image/png"}, content=body()
-        )
-
-    async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as client:
+    async with _answering(
+        200, headers={"content-type": "image/png"}, content=body()
+    ) as client:
         fetched = await fetch_image("https://images.test/one.png", client)
     assert fetched.data == PNG_DATA
 
@@ -611,9 +564,8 @@ async def test_sniffing_refuses_an_image_without_a_usable_size(
 ) -> None:
     monkeypatch.setattr(image_mod, "MAX_SNIFF_BYTES", 12)
 
-    def handler(_request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, headers={"content-type": "image/png"}, content=data)
-
-    async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as client:
+    async with _answering(
+        200, headers={"content-type": "image/png"}, content=data
+    ) as client:
         with pytest.raises(RemoteImageError, match=message):
             await sniff_image_size("https://images.test/one.png", client)

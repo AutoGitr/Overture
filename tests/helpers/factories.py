@@ -1,18 +1,15 @@
-"""Call signatures for the model factory fixtures in :mod:`conftest`.
-
-A fixture is injected by name, so a test that takes ``media_item_factory``
-tells the type checker nothing about what it received. These protocols are
-what the fixtures return, and annotating the parameter with one gives the
-test the real signature - including which keyword arguments a factory takes
-and which model it builds.
-"""
+"""Rows, files and catalog entries as tests need them."""
 
 lazy import struct
 lazy import zlib
-lazy from typing import Any, Protocol
+lazy from collections.abc import Mapping
+lazy from io import BytesIO
+lazy from typing import Any, cast
 
+lazy from PIL import Image
 lazy from sqlmodel import SQLModel, inspect
 
+lazy from overture.catalog_contract.contract import Entry, entry_fields
 lazy from overture.db.ledger import (
     LOCAL,
     ContentFacts,
@@ -31,25 +28,41 @@ lazy from overture.db.ledger import (
     selection,
 )
 lazy from overture.db.models.asset import Asset
-lazy from overture.db.models.catalog import CatalogItem
-lazy from overture.db.models.download_job import DownloadJob
+lazy from overture.db.models.catalog import StoredEntry
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
-lazy from overture.db.models.settings import AppSettings
 lazy from overture.domain import (
     ArtType,
+    CatalogMediaType,
     CollectionPosterStyle,
     ServerAsset,
     ThemeIdSource,
 )
+lazy from overture.services.storage.content import Content
 lazy from overture.utils.art_urls import PublicArtUrl
+lazy from overture.utils.hashing import compute_bytes_hash
 
 #: The leading bytes of a JPEG image, a PNG image and an MP3 with an ID3
 #: tag: enough for Overture to treat a file as the image or theme it is.
 JPEG = b"\xff\xd8\xff\xe0jpeg"
 PNG = b"\x89PNG\r\n\x1a\npng"
 MP3 = b"ID3\x04mp3"
+
+
+def theme_audio(
+    data: bytes = b"mp3", fingerprint: str | None = None, duration: int | None = None
+) -> Content:
+    """Return a theme as YouTube's download gives it."""
+    facts = ContentFacts(compute_bytes_hash(data), fingerprint, duration=duration)
+    return Content(data, facts, ".mp3")
+
+
+def jpeg(color: str = "blue", size: tuple[int, int] = (4, 6)) -> bytes:
+    """Return a JPEG of one colour, in the shape of a poster."""
+    buffer = BytesIO()
+    Image.new("RGB", size, color).save(buffer, "JPEG")
+    return buffer.getvalue()
 
 
 def png_header(width: int, height: int) -> bytes:
@@ -80,38 +93,47 @@ def build[Model: SQLModel](model: type[Model], **fields: Any) -> Model:
     return model(**fields)
 
 
-#: Assets declared by a factory caller, keyed by kind, as :func:`seed_asset` takes.
+#: Artwork slots by kind, each with the fields :func:`seed_asset` takes.
 type ArtSpec = dict[str, dict[str, Any]]
 
 
-class MediaItemFactory(Protocol):
-    """Build a :class:`MediaItem`, optionally with artwork slots filled in."""
-
-    def __call__(self, art: ArtSpec | None = None, **overrides: Any) -> MediaItem: ...
-
-
-class SeasonFactory(Protocol):
-    """Build a :class:`Season`, optionally with artwork slots filled in."""
-
-    def __call__(self, art: ArtSpec | None = None, **overrides: Any) -> Season: ...
-
-
-class AppSettingsFactory(Protocol):
-    """Build an :class:`AppSettings` row."""
-
-    def __call__(self, **overrides: Any) -> AppSettings: ...
+def make_season(art: ArtSpec | None = None, **overrides: Any) -> Season:
+    """The first season of title 1, its *art* slots filled in."""
+    values: dict[str, Any] = {
+        "id": 10,
+        "media_item_id": 1,
+        "season_num": 1,
+        "title": "Season 1",
+    } | overrides
+    season = Season(**values)
+    for kind, fields in (art or {}).items():
+        seed_asset(season, ArtType(kind), **fields)
+    return season
 
 
-class DownloadJobFactory(Protocol):
-    """Build a :class:`DownloadJob` row."""
+def entry_of(
+    media_type: str = "movie", seasons: Mapping[int, str] = frozendict(), **fields: Any
+) -> Entry:
+    """A catalog entry holding *fields*, with season posters by number."""
+    values: dict[str, Any] = dict.fromkeys(entry_fields(media_type))
+    values |= {"media_type": media_type, "title": "Title", **fields}
+    if media_type == "show":
+        values["seasons"] = [
+            {"season_num": number, "poster_url": url} for number, url in seasons.items()
+        ]
+    return cast("Entry", values)
 
-    def __call__(self, **overrides: Any) -> DownloadJob: ...
 
-
-class CatalogItemFactory(Protocol):
-    """Build a :class:`CatalogItem` row."""
-
-    def __call__(self, **overrides: Any) -> CatalogItem: ...
+def catalog_entry(media_type: str = "movie", **fields: Any) -> StoredEntry:
+    """A stored catalog entry, as :func:`entry_of` builds it."""
+    entry = entry_of(str(media_type), **fields)
+    return StoredEntry(
+        media_type=CatalogMediaType(media_type),
+        entry=entry,
+        tmdb_id=entry["tmdb_id"],
+        tvdb_id=entry.get("tvdb_id"),
+        imdb_id=entry.get("imdb_id"),
+    )
 
 
 def seed_asset(

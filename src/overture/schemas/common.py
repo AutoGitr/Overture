@@ -1,14 +1,11 @@
 """Shared public schema primitives."""
 
-lazy from datetime import datetime
 lazy from enum import StrEnum
 lazy from typing import Literal, Self
 
 lazy from pydantic import Field, model_validator
 
-lazy from overture.domain import JobKind, JobOutcome, LifecycleStatus
 lazy from overture.schemas.base import PositiveId, PublicText, StrictBaseModel
-lazy from overture.schemas.job_log import JobLogEntry
 lazy from overture.schemas.validators import UniqueList
 
 
@@ -41,12 +38,10 @@ class Status(StrEnum):
     ALREADY_RUNNING = "already_running"
     STOPPING = "stopping"
     NOT_RUNNING = "not_running"
-    IDLE = "idle"
     QUEUED = "queued"
     CLEARED = "cleared"
     DELETED = "deleted"
     DISABLED = "disabled"
-    NO_JOBS_SELECTED = "no_jobs_selected"
 
 
 class StatusResponse(StrictBaseModel):
@@ -65,7 +60,7 @@ class StatusResponse(StrictBaseModel):
         return cls(status=Status.STOPPING if stopping else Status.NOT_RUNNING)
 
 
-class MonitorUpdate(StrictBaseModel):
+class Monitored(StrictBaseModel):
     """Whether an item or collection is monitored."""
 
     monitored: bool
@@ -80,26 +75,6 @@ class SaveSelectionResponse(StrictBaseModel):
 
     job_id: str | None
     status: Literal["enqueued", "existing", "selected"]
-
-    @classmethod
-    def of(cls, job: tuple[str, bool] | None) -> Self:
-        """Describe a selection by its download job's ID and whether it is new."""
-        if job is None:
-            return cls(job_id=None, status="selected")
-        job_id, created = job
-        return cls(job_id=job_id, status="enqueued" if created else "existing")
-
-
-class MonitoredResponse(StrictBaseModel):
-    """Monitored flag response."""
-
-    monitored: bool
-
-
-class BulkMonitorResponse(StrictBaseModel):
-    """How many records a bulk monitor update changed."""
-
-    updated: int
 
 
 class ErrorResponse(StrictBaseModel):
@@ -120,58 +95,3 @@ class ValidationErrorResponse(StrictBaseModel):
     """The body of a request that failed validation."""
 
     detail: list[ValidationIssue]
-
-
-class PublicError(StrictBaseModel):
-    """Stable public error object."""
-
-    message: PublicText
-
-
-class JobMetadata(StrictBaseModel):
-    """Stable job envelope metadata shared by WebSocket job payloads."""
-
-    kind: JobKind
-    status: LifecycleStatus
-    error: PublicError | None = None
-
-
-class JobEnvelope(StrictBaseModel):
-    """What every event of a background run says about the run."""
-
-    job: JobMetadata
-    run_id: str = Field(
-        description="The persisted run whose log and findings the job pages."
-    )
-    started_at: datetime
-    finished_at: datetime | None = None
-    done: int = Field(default=0, description="Targets the run has finished with.")
-    total: int | None = Field(
-        default=None,
-        description="Targets the run will report on; unset while it plans.",
-    )
-    read: int = Field(
-        default=0,
-        description="Targets the run has read so far while it plans its work.",
-    )
-    log: JobLogEntry | None = Field(
-        default=None, description="The entry this event adds to the job's log."
-    )
-    schedule: str | None = Field(
-        default=None,
-        description="The saved schedule that started the run; none if started by hand.",
-    )
-    log_outcomes: dict[JobOutcome, int] = Field(
-        default_factory=dict[JobOutcome, int],
-        description="The run's log lines per outcome, with the one this event adds.",
-    )
-    log_targets: dict[JobOutcome, int] = Field(
-        default_factory=dict[JobOutcome, int],
-        description="The targets the run's log lines name per outcome, with the "
-        "ones this event adds; a line can sum up several.",
-    )
-    log_servers: dict[int, dict[JobOutcome, int]] = Field(
-        default_factory=dict[int, dict[JobOutcome, int]],
-        description="The run's log lines about each media server, by its "
-        "number and outcome, with the one this event adds.",
-    )

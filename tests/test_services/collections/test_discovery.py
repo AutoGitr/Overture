@@ -13,6 +13,7 @@ lazy from overture.domain import (
     FilterField,
     FilterOperator,
     MediaType,
+    ServerType,
     SetDimension,
     SourceType,
 )
@@ -45,7 +46,7 @@ async def test_capabilities_follow_the_server(
     manager: Manager, keyed_config: Settings
 ) -> None:
     plex = manager.service.discovery.capabilities(MediaType.MOVIE)
-    assert plex.smart
+    assert plex.server_types == [ServerType.PLEX]
     assert CollectionOrder.CUSTOM in plex.orders
     assert CollectionOrder.CUSTOM not in plex.smart_orders
     fields = {field.field: field for field in plex.fields}
@@ -76,8 +77,9 @@ async def test_capabilities_follow_the_server(
 
     jellyfin = beside(manager, keyed_config)
     capabilities = jellyfin.service.discovery.capabilities(MediaType.MOVIE)
-    assert not capabilities.smart
-    assert capabilities.smart_orders == []
+    assert capabilities.server_types == [ServerType.JELLYFIN]
+    # A smart collection stays regular there, in an order Jellyfin keeps.
+    assert capabilities.smart_orders == capabilities.orders
     labels = {field.field: field.label for field in capabilities.fields}
     assert labels[FilterField.LABEL] == "Tag"
     assert FilterField.UNPLAYED not in labels
@@ -110,7 +112,7 @@ async def test_field_values_count_library_metadata_or_ask_plex(
     # A tag field Plex alone evaluates is asked of Plex without counts.
     spec = collection_fields.FIELDS[FilterField.AUDIO_LANGUAGE]
     plex_only = collection_fields.FieldSpec(
-        spec.label, spec.kind, spec.media_types, frozenset(), spec.plex
+        spec.label, spec.kind, spec.plex, local=frozenset()
     )
     monkeypatch.setattr(
         collection_fields,

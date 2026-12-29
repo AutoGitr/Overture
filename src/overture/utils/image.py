@@ -1,5 +1,7 @@
 """Decoding and inspecting images Overture keeps: formats, sizes, thumbnails."""
 
+lazy from collections.abc import Generator
+lazy from contextlib import contextmanager
 lazy from dataclasses import dataclass
 lazy from io import BytesIO
 lazy from pathlib import Path
@@ -38,12 +40,34 @@ SAVED_IMAGE_EXTENSIONS = frozendict({"JPEG": ".jpg", "PNG": ".png"})
 SAVED_MEDIA_TYPES = frozendict({".jpg": "image/jpeg", ".png": "image/png"})
 
 
+@contextmanager
+def opened_image(source: Path | bytes) -> Generator[Image.Image]:
+    """Open the image *source* holds; what fails while it is used is refused too.
+
+    Raises:
+        UnsupportedImageFormatError: When Pillow cannot read it, or it has more
+            pixels than Overture decodes.
+    """
+    too_large = UnsupportedImageFormatError("Image dimensions exceed safety limit")
+    try:
+        with Image.open(
+            BytesIO(source) if isinstance(source, bytes) else source
+        ) as image:
+            if image.width * image.height > MAX_IMAGE_PIXELS:
+                raise too_large
+            yield image
+    except Image.DecompressionBombError as exc:
+        raise too_large from exc
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        raise UnsupportedImageFormatError("Unreadable image") from exc
+
+
 def get_local_image_size(path: Path) -> tuple[int, int]:
     """Return local image dimensions, or ``(0, 0)`` when unreadable."""
     try:
-        with Image.open(path) as image:
+        with opened_image(path) as image:
             return image.size
-    except Image.DecompressionBombError, UnidentifiedImageError, OSError, ValueError:
+    except UnsupportedImageFormatError:
         return 0, 0
 
 
@@ -57,58 +81,39 @@ def render_thumb(path: Path, bounds: tuple[int, int]) -> bytes:
         UnsupportedImageFormatError: When the file is not a readable image
             within the pixel limit.
     """
-    try:
-        with Image.open(path) as image:
-            if image.width * image.height <= MAX_IMAGE_PIXELS:
-                # A JPEG decodes straight to a reduced scale, far cheaper than in
-                # full. Its reduction never leaves less than the thumbnail needs,
-                # whichever way an EXIF orientation turns it.
-                image.draft("RGB", bounds)
-                rendition = ImageOps.exif_transpose(image)
-                rendition.thumbnail(bounds)
-                if rendition.mode not in {"RGB", "RGBA"}:
-                    if rendition.mode != "P":
-                        # The profile describes the grey or CMYK values converted
-                        # here, and browsers refuse an RGB image that carries it.
-                        # A palette's colours are RGB, so theirs still applies.
-                        rendition.info.pop("icc_profile", None)
-                    alpha = rendition.has_transparency_data
-                    rendition = rendition.convert("RGBA" if alpha else "RGB")
-                buffer = BytesIO()
-                rendition.save(buffer, "AVIF", quality=_THUMB_QUALITY, speed=8)
-                return buffer.getvalue()
-    except (
-        Image.DecompressionBombError,
-        UnidentifiedImageError,
-        OSError,
-        ValueError,
-    ) as exc:
-        raise UnsupportedImageFormatError("Unreadable image file") from exc
-    raise UnsupportedImageFormatError("Image dimensions exceed safety limit")
+    with opened_image(path) as image:
+        # A JPEG decodes straight to a reduced scale, far cheaper than in full.
+        # Its reduction never leaves less than the thumbnail needs, whichever way
+        # an EXIF orientation turns it.
+        image.draft("RGB", bounds)
+        rendition = ImageOps.exif_transpose(image)
+        rendition.thumbnail(bounds)
+        if rendition.mode not in {"RGB", "RGBA"}:
+            if rendition.mode != "P":
+                # The profile describes the grey or CMYK values converted here,
+                # and browsers refuse an RGB image that carries it. A palette's
+                # colours are RGB, so theirs still applies.
+                rendition.info.pop("icc_profile", None)
+            alpha = rendition.has_transparency_data
+            rendition = rendition.convert("RGBA" if alpha else "RGB")
+        buffer = BytesIO()
+        rendition.save(buffer, "AVIF", quality=_THUMB_QUALITY, speed=8)
+        return buffer.getvalue()
 
 
-def _inspect_image(source: Path | BytesIO, unreadable: str) -> tuple[str, int, int]:
+def _inspect_image(source: Path | bytes) -> tuple[str, int, int]:
     """Return the Pillow format name and dimensions of a readable image."""
-    try:
-        with Image.open(source) as image:
-            image_format = image.format
-            width, height = image.size
-    except Image.DecompressionBombError as exc:
-        raise UnsupportedImageFormatError(
-            "Image dimensions exceed safety limit"
-        ) from exc
-    except (UnidentifiedImageError, OSError, ValueError) as exc:
-        raise UnsupportedImageFormatError(unreadable) from exc
-    if width * height > MAX_IMAGE_PIXELS:
-        raise UnsupportedImageFormatError("Image dimensions exceed safety limit")
-    if image_format is None or image_format not in Image.MIME:
-        raise UnsupportedImageFormatError(f"Unsupported image format: {image_format}")
-    return image_format, width, height
+    with opened_image(source) as image:
+        if image.format is None or image.format not in Image.MIME:
+            raise UnsupportedImageFormatError(
+                f"Unsupported image format: {image.format}"
+            )
+        return image.format, *image.size
 
 
 def encoded_image_format(image_data: bytes) -> str:
     """Return the Pillow format name, such as ``WEBP``, of readable image bytes."""
-    return _inspect_image(BytesIO(image_data), "Unreadable image bytes")[0]
+    return _inspect_image(image_data)[0]
 
 
 def saved_image_extension(image_format: str) -> str:
@@ -141,12 +146,7 @@ def inspect_saved_image(source: Path | bytes) -> SavedImage:
         UnsupportedImageFormatError: When *source* is not a readable JPEG or PNG
             within the pixel limit.
     """
-    if isinstance(source, bytes):
-        image_format, width, height = _inspect_image(
-            BytesIO(source), "Unreadable image bytes"
-        )
-    else:
-        image_format, width, height = _inspect_image(source, "Unreadable image file")
+    image_format, width, height = _inspect_image(source)
     return SavedImage(saved_image_extension(image_format), width, height)
 
 

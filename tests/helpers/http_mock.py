@@ -1,11 +1,9 @@
-"""Reusable, recording HTTP mock transport and factory for tests."""
+"""A recording HTTP mock transport for tests."""
 
 lazy from collections.abc import Callable, Coroutine
-lazy from typing import Unpack, override
+lazy from typing import override
 
 lazy import httpx2
-
-lazy from overture.integrations.http import ClientFactory, ClientOptions
 
 type MockHandler = (
     Callable[[httpx2.Request], httpx2.Response]
@@ -61,25 +59,3 @@ class RecordingMockTransport(httpx2.MockTransport):
         if not self.requests:
             raise AssertionError("No requests were recorded by this transport.")
         return self.requests[-1]
-
-
-def mock_client_factory(
-    handler: MockHandler,
-) -> tuple[ClientFactory, RecordingMockTransport]:
-    """Build a client_factory suitable for MediaClient dependencies.
-
-    Includes a recording transport for request verification.
-    """
-    transport = RecordingMockTransport(handler)
-
-    def factory(**options: Unpack[ClientOptions]) -> httpx2.AsyncClient:
-        # The fake transport has no TLS and no pool.
-        options.pop("verify", None)
-        options.pop("limits", None)
-        return httpx2.AsyncClient(transport=transport, **options)
-
-    return factory, transport
-
-
-async def keep_configured_plex_url(_client: object) -> None:
-    """Stand in for ``PlexClient.resolve_secure_url`` so no test reaches plex.tv."""

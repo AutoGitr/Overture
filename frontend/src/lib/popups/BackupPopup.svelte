@@ -7,7 +7,6 @@
   import { createNotifier } from "../stores/notificationState.svelte";
   import { uiState } from "../stores/uiState.svelte";
   import { delayedFlag } from "../utils/delayedFlag.svelte";
-  import { errorMessage } from "../utils/errors";
   import CardColumn from "../components/ui/CardColumn.svelte";
   import PopupShell from "../components/ui/PopupShell.svelte";
   import BackupList from "../components/backup/BackupList.svelte";
@@ -20,15 +19,12 @@
   const showBackingUp = delayedFlag(() => backingUp);
 
   async function backupNow() {
-    feedback.clear();
-    try {
+    await feedback.attempt("Backup failed", async () => {
       const { filename, removed } = await backupNowRequest.mutateAsync({});
       const older = removed.length === 1 ? removed[0] : `${removed.length} older backups`;
       const pruned = removed.length > 0 ? ` Retention removed ${older}.` : "";
       feedback.success(`Saved ${filename}.${pruned}`, { title: "Backup complete" });
-    } catch (error) {
-      feedback.error(errorMessage(error, "Backup failed"));
-    }
+    });
   }
 </script>
 

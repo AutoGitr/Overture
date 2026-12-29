@@ -99,10 +99,8 @@ source_paths = ["src/overture/"]
 # Released migrations are history: they run once, as written.
 do_not_mutate = ["src/overture/migrations/*"]
 # The architecture and release tests read the source and the repository,
-# not what the code does, so a mutant changes nothing they check. The wire
-# fuzz test lists the parsers by reading the module, where the mutants are
-# functions too, and the schema fuzz test's cases have no test IDs mutmut can
-# select.
+# not what the code does, so a mutant changes nothing they check. The schema
+# fuzz test's cases have no test IDs mutmut can select.
 pytest_add_cli_args = [
     "-m",
     "not serial",
@@ -110,7 +108,6 @@ pytest_add_cli_args = [
     "no:randomly",
     "--ignore=tests/test_architecture",
     "--ignore=tests/test_release",
-    "--ignore=tests/test_media_servers/test_wire_fuzz.py",
     "--ignore=tests/test_contracts/test_schema_fuzz.py",
 ]
 
@@ -118,7 +115,7 @@ pytest_add_cli_args = [
 minversion = "9.2"
 testpaths = ["tests"]
 # pytest's own patterns, and the benchmarks, which run only when named:
-# `uv run python -m scripts.benchmarks`.
+# `uv run pytest tests/benchmarks`.
 norecursedirs = [
     "*.egg",
     ".*",
@@ -150,6 +147,8 @@ asyncio_default_fixture_loop_scope = "function"
 
 [tool.coverage.run]
 source = ["src/overture"]
+# OvertureDB, whose contract this copies, covers it.
+omit = ["src/overture/catalog_contract/*"]
 branch = true
 
 [tool.coverage.report]
@@ -169,7 +168,7 @@ exclude = [
     "**/node_modules",
 ]
 pythonVersion = "3.15"
-pythonPlatform = "All"
+pythonPlatform = "Linux"
 typeCheckingMode = "strict"
 venvPath = "."
 venv = ".venv"
@@ -199,7 +198,7 @@ reportMissingParameterType = "none"
 # cannot vary.
 [tool.ty.environment]
 python-version = "3.15"
-python-platform = "all"
+python-platform = "linux"
 extra-paths = ["typings"]
 
 [tool.ty.src]
@@ -222,17 +221,6 @@ truthiness-test-of-none-union = "ignore"
 unsound-assignment = "ignore"
 # It misses what another task or a ``finally`` can change.
 redundant-condition-strict = "ignore"
-
-# These call what one platform has, behind an ``os.name`` test that ty does not
-# read as a platform check.
-[[tool.ty.overrides]]
-include = [
-    "src/overture/config.py",
-    "src/overture/utils/file.py",
-    "src/overture/utils/process.py",
-    "src/overture/utils/windows_job.py",
-]
-rules = { possibly-missing-attribute = "ignore" }
 
 # Fakes stand in for part of a type and underscore an argument they ignore,
 # tests read JSON by key, and a fixture hands some their base class.
@@ -257,58 +245,7 @@ extend-exclude = ["frontend", ".agents", ".claude"]
 preview = true
 explicit-preview-rules = true
 select = [
-    "A",      # flake8-builtins: prevent shadowing Python built-ins
-    "ANN",    # flake8-annotations: every function says what it takes and returns
-    "ARG",    # flake8-unused-arguments: parameters a function never reads
-    "ASYNC",  # flake8-async: async/await hazard detection
-    "B",      # flake8-bugbear: common bugs, anti-patterns, and design flaws
-    "BLE",    # flake8-blind-except: an `except Exception` logs the traceback or raises again
-    "C4",     # flake8-comprehensions: optimal list/set/dict comprehension syntax
-    "C90",    # mccabe: cyclomatic complexity check
-    "D",      # pydocstyle: a docstring's one-line summary and layout, by the Google convention
-    "DTZ",    # flake8-datetimez: enforce timezone-aware datetimes
-    "E",      # pycodestyle errors: core syntax and style checks
-    "ERA",    # eradicate: identify and prevent commented-out dead code
-    "EXE",    # flake8-executable: validate executable bits and shebang lines
-    "F",      # Pyflakes: core undefined symbols, imports, and syntax checks
-    "FA",     # flake8-future-annotations: modern type annotation syntax
-    "FAST",   # FastAPI: FastAPI-specific route and dependency validation
-    "FBT",    # flake8-boolean-trap: a flag is passed by name, never as a bare True/False
-    "FIX",    # flake8-fixme: no TODO, FIXME, XXX or HACK left in the code
-    "FLY",    # flynt: encourage modern f-strings over string joins
-    "FURB",   # refurb: modernise Python idioms for current language standards
-    "G",      # flake8-logging-format: validate logging format arguments
-    "I",      # isort: deterministic and clean import ordering
-    "ICN",    # flake8-import-conventions: enforce standard import conventions
-    "INP",    # flake8-no-pep420: forbid implicit namespace packages (require __init__.py)
-    "INT",    # flake8-gettext: validate gettext translation calls
-    "ISC",    # flake8-implicit-str-concat: catch accidental string concatenation bugs
-    "LOG",    # flake8-logging: logging anti-patterns and performance
-    "N",      # pep8-naming: PEP 8 naming convention enforcement
-    "PERF",   # Perflint: performance anti-patterns and redundant iterations
-    "PGH",    # pygrep-hooks: require explicit rule codes on ignore comments
-    "PIE",    # flake8-pie: miscellaneous code quality improvements
-    "PL",     # Pylint: comprehensive linting (PLC, PLE, PLR, PLW) including non-ASCII checks
-    "PT",     # flake8-pytest-style: pytest conventions, assertions, and fixtures
-    "PTH",    # flake8-use-pathlib: modern pathlib usage instead of os.path
-    "PYI",    # flake8-pyi: type stub and annotation best practices
-    "Q",      # flake8-quotes: consistent string and docstring quoting
-    "RET",    # flake8-return: return statement clarity and anti-patterns
-    "RSE",    # flake8-raise: raise statement improvements
-    "RUF",    # Ruff-specific: modern Python checks, ambiguous Unicode, and unused noqa
-    "S",      # flake8-bandit: automated security issue detection
-    "SIM",    # flake8-simplify: code simplification and dead branch elimination
-    "SLF",    # flake8-self: discourage private member access across boundaries
-    "SLOT",   # flake8-slots: enforce __slots__ where appropriate
-    "T10",    # flake8-debugger: forbid stray debugger calls (breakpoint, pdb)
-    "T20",    # flake8-print: forbid stray print statements in backend runtime code
-    "TC",     # flake8-type-checking: enforce TYPE_CHECKING blocks for type-only imports
-    "TD",     # flake8-todos: forbid unstructured TODO comments
-    "TID",    # flake8-tidy-imports: clean and tidy import boundaries
-    "TRY",    # tryceratops: narrow try bodies and log a caught exception with its traceback
-    "UP",     # pyupgrade: automate Python 3.15 syntax upgrades
-    "W",      # pycodestyle warnings: standard style warnings
-    "YTT",    # flake8-2020: catch sys.version misuses
+    "ALL",
     # Preview rules, each chosen by name:
     "bad-dunder-method-name",
     "class-as-data-structure", # a class that only holds data, better a dataclass
@@ -386,6 +323,9 @@ select = [
 ]
 
 ignore = [
+    "CPY", # LICENSE holds the copyright notice
+    "COM", # the formatter places trailing commas
+    "EM", # an exception's message is written where it is raised, saying what happened there
     "undocumented-magic-method", # Python defines what each magic method does
     "undocumented-public-init", # the Google style documents construction on the class
     "raise-exception-with-message", # an exception's message is written where it is raised, saying what happened there
@@ -419,7 +359,7 @@ max-complexity = 12
 "packaging/linux/build.py" = ["implicit-namespace-package", "print", "subprocess-without-shell-equals-true", "start-process-with-partial-path"]
 # Autogenerated by `alembic revision --autogenerate` from Alembic's own template.
 # Revisions are SQLAlchemy Core by design: frozen snapshots, independent of the models.
-# Alembic calls upgrade() and downgrade(), which the revision's docstring describes.
+# Alembic calls upgrade(), which the revision's docstring describes.
 "src/overture/migrations/versions/*.py" = ["typing-only-standard-library-import", "banned-api", "lazy-import-mismatch", "implicit-namespace-package", "FBT", "undocumented-public-function", "too-many-statements"]
 # The command reports to the terminal and runs the fixed theme tools in its checks.
 "src/overture/cli.py" = ["subprocess-without-shell-equals-true", "print"]
@@ -439,69 +379,7 @@ require-lazy = "all"
 # SQLModel is the persistence layer; reach for SQLAlchemy only for what SQLModel
 # does not provide (engines, events, loader options, exceptions).
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
-"sqlalchemy.JSON".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.Index".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.CheckConstraint".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.UniqueConstraint".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.ForeignKey".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.ForeignKeyConstraint".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.PrimaryKeyConstraint".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.Table".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.Column".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.inspect".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.select".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.insert".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.delete".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.update".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.func".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.text".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.and_".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.or_".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.not_".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.asc".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.desc".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.distinct".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.cast".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.case".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.literal".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.exists".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.null".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.true".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.false".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.union".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.union_all".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.tuple_".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.create_engine".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.QueuePool".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.pool.QueuePool".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.StaticPool".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.pool.StaticPool".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.String".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.Text".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.Integer".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.SmallInteger".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.BigInteger".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.Float".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.Numeric".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.Boolean".msg = "Import it from sqlmodel, which re-exports it."
 "sqlalchemy.DateTime".msg = "Use datetime annotations (which select UTCDateTime) or sqlmodel.UTCDateTime."
-"sqlalchemy.Date".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.Time".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.Interval".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.Double".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.Uuid".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.LargeBinary".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.Enum".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.MetaData".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.between".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.bindparam".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.collate".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.column".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.extract".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.literal_column".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.nulls_first".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.nulls_last".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.type_coerce".msg = "Import it from sqlmodel, which re-exports it."
 "sqlalchemy.sql.elements.ColumnElement".msg = "Import ColumnElement from sqlalchemy directly."
 "sqlalchemy.orm.declarative_base".msg = "Define table models with SQLModel, table=True."
 "sqlalchemy.orm.DeclarativeBase".msg = "Define table models with SQLModel, table=True."

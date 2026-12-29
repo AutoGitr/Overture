@@ -6,7 +6,8 @@ import {
   type QueryKey,
 } from "@tanstack/svelte-query";
 import { listItemsOptions } from "../../generated/rest/@tanstack/svelte-query.gen";
-import { isRecord, isString } from "../utils/guards";
+import type * as sdk from "../../generated/rest/sdk.gen";
+import { hasKey, isRecord, isString } from "../utils/guards";
 import { isApiError } from "./transport";
 
 const STATUS_STALE_TIME = 5000;
@@ -30,7 +31,7 @@ const INVALIDATED_STALE_TIME = Infinity;
  * Generated query options carry no cache policy, so it is declared once here
  * and applied by operation id. Anything absent uses `ENTITY_STALE_TIME`.
  */
-const STALE_TIME_BY_OPERATION: Readonly<Record<string, number>> = {
+const STALE_TIME_BY_OPERATION = {
   getArtSources: EXPENSIVE_STALE_TIME,
   getCollectionArtSources: EXPENSIVE_STALE_TIME,
   listArtSets: EXPENSIVE_STALE_TIME,
@@ -44,17 +45,15 @@ const STALE_TIME_BY_OPERATION: Readonly<Record<string, number>> = {
   listCollectionPresets: EXPENSIVE_STALE_TIME,
   listPresetUses: EXPENSIVE_STALE_TIME,
   getCatalogStatus: STATUS_STALE_TIME,
-  getCatalogRecord: LIST_STALE_TIME,
   listBackups: LIST_STALE_TIME,
-  listAssetsSchedules: LIST_STALE_TIME,
   listCollections: REALTIME_STALE_TIME,
   listCatalogEntries: LIST_STALE_TIME,
   getCatalogEntry: LIST_STALE_TIME,
   listItems: REALTIME_STALE_TIME,
-  listSyncSchedules: LIST_STALE_TIME,
+  listSchedules: LIST_STALE_TIME,
   matchLibraryFilter: INVALIDATED_STALE_TIME,
   searchYoutube: EXPENSIVE_STALE_TIME,
-};
+} satisfies Partial<Record<keyof typeof sdk, number>>;
 
 /** Read the operation id out of a generated tagged query key. */
 export function queryOperationId(queryKey: unknown): string | null {
@@ -64,7 +63,9 @@ export function queryOperationId(queryKey: unknown): string | null {
 
 function staleTimeFor(query: Query): number {
   const id = queryOperationId(query.queryKey);
-  return (id ? STALE_TIME_BY_OPERATION[id] : undefined) ?? ENTITY_STALE_TIME;
+  return id && hasKey(STALE_TIME_BY_OPERATION, id)
+    ? STALE_TIME_BY_OPERATION[id]
+    : ENTITY_STALE_TIME;
 }
 
 export const queryClient = new QueryClient({
@@ -94,14 +95,12 @@ queryClient.setQueryDefaults(listItemsOptions().queryKey, { structuralSharing: f
 
 /**
  * Follow what the cache holds for *queryKey*: *onData* receives the current
- * value and every later one, from a fetch or a realtime write alike, and
- * *onError* every failed fetch. Stores that mirror server data read it here,
+ * value and every later one, from a fetch or a realtime write alike. Stores that mirror server data read it here,
  * so the cache stays the one place it is written.
  */
 export function followQuery<T>(
   queryKey: DataTag<QueryKey, T, unknown>,
   onData: (data: T) => void,
-  onError: (error: unknown) => void = () => {},
 ): () => void {
   const hash = hashKey(queryKey);
   const report = () => {
@@ -112,9 +111,7 @@ export function followQuery<T>(
   return queryClient.getQueryCache().subscribe((event) => {
     if (event.query.queryHash !== hash) return;
     // A query restored from the saved cache arrives with its data.
-    if (event.type === "added") report();
-    if (event.type !== "updated") return;
-    if (event.action.type === "success") report();
-    else if (event.action.type === "error") onError(event.action.error);
+    const written = event.type === "updated" && event.action.type === "success";
+    if (written || event.type === "added") report();
   });
 }

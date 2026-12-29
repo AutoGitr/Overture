@@ -1,15 +1,14 @@
 <script lang="ts">
-  import { hasKey } from "../../utils/guards";
   import { ASSET_LABELS } from "../../../generated/settings";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
-  import type { ServerAsset } from "../../../generated/rest/types.gen";
   import {
     type DownloadJob,
     type DownloadLane,
     downloadStageLabel,
     downloadState,
   } from "../../stores/downloadState.svelte";
-  import { ASSET_BADGES } from "../../utils/artTypes";
+  import { ASSET_TONES } from "../../utils/artTypes";
+  import type { Tone } from "../../utils/tone";
 
   let {
     lane,
@@ -35,22 +34,16 @@
   });
   let shown = $derived(rows.length > 0 || queue.waiting > 0);
 
-  function isAsset(value: string | null): value is ServerAsset {
-    return value !== null && hasKey(ASSET_LABELS, value);
-  }
-
   /** What a download fetches, so art and theme rows read apart at a glance. */
-  function kind(job: DownloadJob): { label: string; badge: string } {
-    if (job.collection_id !== null) return { label: "Collection", badge: "badge-muted" };
-    const asset = job.job_type === "theme" ? "theme" : job.art_type;
-    return isAsset(asset)
-      ? { label: ASSET_LABELS[asset], badge: ASSET_BADGES[asset] }
-      : { label: "Art", badge: "badge-muted" };
+  function kind(job: DownloadJob): { label: string; tone: Tone } {
+    return job.collection_id === null
+      ? { label: ASSET_LABELS[job.asset], tone: ASSET_TONES[job.asset] }
+      : { label: "Collection", tone: "muted" };
   }
 </script>
 
 {#if shown}
-  <section class={["downloads", lane]} aria-label={label}>
+  <section class="downloads" style:--lane-colour="var(--asset-{lane})" aria-label={label}>
     <header class="heading-row downloads-header">
       <span class="form-label">{label}</span>
       {#if queue.waiting > 0}
@@ -67,7 +60,7 @@
             >{job.title || "Queued download"}</span
           >
           <span class="download-kind truncate"
-            ><span class="badge {what.badge}">{what.label}</span>{#if job.source}
+            ><span class="badge" data-tone={what.tone}>{what.label}</span>{#if job.source}
               <span class="text-muted">{job.source}</span>{/if}</span
           >
           <span class="download-stage truncate" title={stage}>{stage}</span>
@@ -91,20 +84,12 @@
     container-type: inline-size;
   }
 
-  .art {
-    --download-accent: var(--asset-art);
-  }
-
-  .theme {
-    --download-accent: var(--asset-theme);
-  }
-
   .downloads-header {
     height: 24px;
   }
 
   .downloads-header .form-label {
-    color: var(--download-accent);
+    color: var(--lane-colour);
   }
 
   /* Every row shares one column grid, so titles, kinds and steps line up
@@ -133,12 +118,12 @@
     bottom: 0;
     width: var(--download-progress, 0%);
     height: 2px;
-    background: var(--download-accent);
+    background: var(--lane-colour);
     transition: width 0.3s ease;
   }
 
   .download-row :global(.download-spinner) {
-    color: var(--download-accent);
+    color: var(--lane-colour);
   }
 
   .download-row .badge {

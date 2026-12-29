@@ -53,13 +53,6 @@ _COLUMNS = (
     ("collection_groups", "order_type", True),
     ("app_settings", "collection_order_default", False),
 )
-#: The order a collection would sort by without the new ones, by the date the
-#: latest episode was added, or else as it inherits or by release.
-_DOWNGRADED = {
-    "episode_added.desc": "added.desc",
-    "episode_added.asc": "added.asc",
-}
-_DEFAULT = "release.asc"
 
 
 def _enum(values: tuple[str, ...]) -> sa.Enum:
@@ -83,18 +76,3 @@ def _retype(values: tuple[str, ...], before: tuple[str, ...]) -> None:
 def upgrade() -> None:
     """Admit the new orders in every order column."""
     _retype(_ORDERS, _BEFORE)
-
-
-def downgrade() -> None:
-    """Move collections off the new orders, then admit only the older ones."""
-    conn = op.get_bind()
-    for table, column, inherits in _COLUMNS:
-        for new in _ORDERS:
-            if new in _BEFORE:
-                continue
-            old = _DOWNGRADED.get(new)
-            conn.exec_driver_sql(
-                f"UPDATE {table} SET {column} = ? WHERE {column} = ?",  # ruff: ignore[suspicious-sql-string-construction] -- fixed table and column names
-                (old or (None if inherits else _DEFAULT), new),
-            )
-    _retype(_BEFORE, _ORDERS)

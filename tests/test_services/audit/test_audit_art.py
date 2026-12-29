@@ -1,8 +1,6 @@
 """Comparing local artwork files with the images a media server shows."""
 
 lazy import io
-lazy from collections.abc import AsyncIterator
-lazy from concurrent.futures import ThreadPoolExecutor
 lazy from datetime import date
 lazy from pathlib import Path
 lazy from typing import override
@@ -11,7 +9,6 @@ lazy import httpx2
 lazy import pytest
 lazy from PIL import Image
 
-lazy from overture.config import Settings
 lazy from overture.db.ledger import (
     ContentFacts,
     Destination,
@@ -21,8 +18,7 @@ lazy from overture.db.ledger import (
 )
 lazy from overture.db.models.collection_rule import CollectionRule
 lazy from overture.db.models.library import Library
-lazy from overture.db.models.media_collection import CollectionLibrary
-lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.media_collection import CollectionLibrary, MediaCollection
 lazy from overture.db.session import Database
 lazy from overture.domain import (
     ArtType,
@@ -33,7 +29,6 @@ lazy from overture.domain import (
     ServerAsset,
     ServerType,
 )
-lazy from overture.media_servers.adapters import ProviderImageRequest
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.schemas.audit import (
@@ -41,41 +36,25 @@ lazy from overture.schemas.audit import (
     AuditResult,
     AuditStatus,
 )
-lazy from overture.services.art.candidates import ArtCandidates
-lazy from overture.services.art.choice import ArtSelector
-lazy from overture.services.art.collection_art import CollectionArtService
-lazy from overture.services.art.matcher import ArtMatcher
 lazy from overture.services.audit.compare import audit_target
-lazy from overture.services.audit.context import AuditContext
 lazy from overture.services.audit.work import (
     AuditTarget,
-    CollectionAuditTarget,
     plan_collection_audit,
 )
-lazy from overture.services.downloads.theme import DownloadThemeHandler
 lazy from overture.services.image_workers import ImageWorkers
-lazy from overture.services.removal import AssetRemover
-lazy from overture.services.servers.copies import ServerCopies
-lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.services.storage.image_cache import ImageCache
-lazy from overture.services.storage.uploads import ArtUploads
-lazy from overture.utils.time import utc_now
-lazy from overture.ws.events import EventPublisher
+lazy from tests.helpers.audit_helpers import MakeContext, serving
 lazy from tests.helpers.collection_helpers import shown_on_server, stored_collection
 lazy from tests.helpers.factories import seed_asset
-lazy from tests.helpers.http_mock import mock_client_factory
+lazy from tests.helpers.http_mock import RecordingMockTransport
 lazy from tests.helpers.media_servers import served_item
-lazy from tests.helpers.publishers import NullEventPublisher
 lazy from tests.helpers.runtime_helpers import (
-    NoopProviderRegistry,
     RecordingPublisher,
-    StaticImageClients,
-    make_local_assets,
-    make_server_copies,
-    unused,
+    cached,
 )
 
-SERVER_URL = "http://plex.local:32400/library/metadata/s1/thumb/1"
+POSTER = AuditTarget(ServerAsset.POSTER, collection_id=1)
+SERVER_URL = "http://127.0.0.1:32400/library/metadata/s1/thumb/1"
 #: The URL of an item on a server that does not answer.
 UNREACHABLE = "unreachable"
 
@@ -96,10 +75,7 @@ class ArtProvider:
     def __init__(self, url: str | None) -> None:
         self.url = url
 
-    async def find_item_id(self, _item: MediaItem) -> str | None:
-        return None
-
-    async def get_active_art_url(
+    async def current_image_url(
         self, server_item_id: str, art_type: ArtType
     ) -> str | None:
         assert (server_item_id, art_type) == ("s1", ArtType.POSTER)
@@ -111,23 +87,15 @@ class ArtProvider:
         return {"X-Plex-Token": "token"}
 
 
-@pytest.fixture
-async def image_workers(app_config: Settings) -> AsyncIterator[ImageWorkers]:
-    service = ImageWorkers(app_config.IMAGE_WORKERS, executor=ThreadPoolExecutor(1))
-    yield service
-    await service.close()
-
-
 async def _audit(
     tmp_path: Path,
     *,
-    app_config: Settings,
     database: Database,
-    image_workers: ImageWorkers,
+    make_context: MakeContext,
     local: bytes | None = None,
     local_name: str = "poster.jpg",
     server_url: str | None = SERVER_URL,
-    served: httpx2.Response | None = None,
+    served: RecordingMockTransport | None = None,
     server_item_id: str | None = "s1",
 ) -> tuple[AuditResult, list[httpx2.Request]]:
     folder = tmp_path / "Alien (1979)"
@@ -145,49 +113,24 @@ async def _audit(
                 server_item_id=server_item_id,
             )
         )
-    factory, transport = mock_client_factory(
-        lambda _request: served or httpx2.Response(404)
-    )
-    context = AuditContext(
-        provider_registry=NoopProviderRegistry(ArtProvider(server_url)),
-        asset_storage=AssetStorage(app_config=app_config),
-        local_assets=make_local_assets(
-            app_config=app_config, database=database, image_workers=image_workers
-        ),
-        image_workers=image_workers,
-        database=database,
-        collection_art=unused(CollectionArtService),
-        server_copies=make_server_copies(
-            app_config=app_config,
-            image_clients=StaticImageClients(factory()),
-            config_dir=tmp_path / "config",
-            image_workers=image_workers,
-        ),
-        theme_handler=unused(DownloadThemeHandler),
-        publisher=NullEventPublisher(),
-    )
-    [result] = await audit_target(AuditTarget(1, ArtType.POSTER), context=context)
+    transport = served or serving(None)
+    context = make_context(ArtProvider(server_url), transport=transport)
+    [result] = await audit_target(AuditTarget(ServerAsset.POSTER, 1), context=context)
     return result, transport.requests
-
-
-def _image(data: bytes) -> httpx2.Response:
-    return httpx2.Response(200, content=data, headers={"Content-Type": "image/jpeg"})
 
 
 async def test_the_same_image_on_the_server_is_a_visual_match(
     tmp_path: Path,
     *,
-    app_config: Settings,
     database: Database,
-    image_workers: ImageWorkers,
+    make_context: MakeContext,
 ) -> None:
     result, requests = await _audit(
         tmp_path,
-        app_config=app_config,
         database=database,
-        image_workers=image_workers,
+        make_context=make_context,
         local=_poster(),
-        served=_image(_poster()),
+        served=serving(_poster()),
     )
 
     assert (result.status, result.reason, result.hamming) == (
@@ -204,18 +147,16 @@ async def test_the_same_image_on_the_server_is_a_visual_match(
 async def test_a_png_poster_matches_the_servers_jpeg_of_it(
     tmp_path: Path,
     *,
-    app_config: Settings,
     database: Database,
-    image_workers: ImageWorkers,
+    make_context: MakeContext,
 ) -> None:
     result, _ = await _audit(
         tmp_path,
-        app_config=app_config,
         database=database,
-        image_workers=image_workers,
+        make_context=make_context,
         local=_poster(image_format="PNG"),
         local_name="poster.png",
-        served=_image(_poster()),
+        served=serving(_poster()),
     )
 
     assert (result.status, result.hamming) == (AuditStatus.PHASH_MATCH, 0)
@@ -225,17 +166,15 @@ async def test_a_png_poster_matches_the_servers_jpeg_of_it(
 async def test_a_different_image_on_the_server_reports_its_distance(
     tmp_path: Path,
     *,
-    app_config: Settings,
     database: Database,
-    image_workers: ImageWorkers,
+    make_context: MakeContext,
 ) -> None:
     result, _ = await _audit(
         tmp_path,
-        app_config=app_config,
         database=database,
-        image_workers=image_workers,
+        make_context=make_context,
         local=_poster(),
-        served=_image(_poster(flipped=True)),
+        served=serving(_poster(flipped=True)),
     )
 
     assert result.status is AuditStatus.PHASH_MISMATCH
@@ -286,15 +225,13 @@ async def test_an_image_that_cannot_be_compared_says_why(
     status: AuditStatus,
     reason: str,
     *,
-    app_config: Settings,
     database: Database,
-    image_workers: ImageWorkers,
+    make_context: MakeContext,
 ) -> None:
     result, requests = await _audit(
         tmp_path,
-        app_config=app_config,
         database=database,
-        image_workers=image_workers,
+        make_context=make_context,
         local=_poster() if has_local else None,
         server_item_id=server_item_id,
         server_url=server_url,
@@ -307,17 +244,15 @@ async def test_an_image_that_cannot_be_compared_says_why(
 async def test_a_server_image_that_fails_to_download_is_an_error(
     tmp_path: Path,
     *,
-    app_config: Settings,
     database: Database,
-    image_workers: ImageWorkers,
+    make_context: MakeContext,
 ) -> None:
     result, _ = await _audit(
         tmp_path,
-        app_config=app_config,
         database=database,
-        image_workers=image_workers,
+        make_context=make_context,
         local=_poster(),
-        served=httpx2.Response(503),
+        served=RecordingMockTransport(lambda _request: httpx2.Response(503)),
     )
 
     assert result.status is AuditStatus.ERROR
@@ -326,32 +261,11 @@ async def test_a_server_image_that_fails_to_download_is_an_error(
 
 
 async def test_an_item_gone_from_the_library_is_an_error(
-    tmp_path: Path,
-    *,
-    app_config: Settings,
-    database: Database,
-    image_workers: ImageWorkers,
+    make_context: MakeContext,
 ) -> None:
-    context = AuditContext(
-        provider_registry=NoopProviderRegistry(ArtProvider(SERVER_URL)),
-        asset_storage=AssetStorage(app_config=app_config),
-        local_assets=make_local_assets(
-            app_config=app_config, database=database, image_workers=image_workers
-        ),
-        image_workers=image_workers,
-        database=database,
-        collection_art=unused(CollectionArtService),
-        server_copies=make_server_copies(
-            app_config=app_config,
-            image_clients=StaticImageClients(),
-            config_dir=tmp_path,
-            image_workers=image_workers,
-        ),
-        theme_handler=unused(DownloadThemeHandler),
-        publisher=NullEventPublisher(),
+    [result] = await audit_target(
+        AuditTarget(ServerAsset.POSTER, 404), context=make_context()
     )
-
-    [result] = await audit_target(AuditTarget(404, ArtType.POSTER), context=context)
 
     assert (result.status, result.reason) == (AuditStatus.ERROR, "Item not found")
 
@@ -361,130 +275,45 @@ class CollectionProvider(ArtProvider):
 
     server_type = ServerType.PLEX
 
-    async def get_collection_image_url(
-        self, server_collection_id: str, _art_type: ArtType
+    @override
+    async def current_image_url(
+        self, server_item_id: str, art_type: ArtType
     ) -> str | None:
-        assert server_collection_id == "box"
+        assert server_item_id == "box"
         return self.url
 
-    async def build_collection_image_request(
+    async def collection_image_url(
         self,
         _server_item_id: str,
         _art_type: ArtType,
         _size: ImageSize | None,
         *,
         current_url: str,
-    ) -> ProviderImageRequest:
-        return ProviderImageRequest(current_url, {"X-Plex-Token": "token"})
+    ) -> str:
+        return current_url
 
 
-def _collection_art(
-    _tmp_path: Path,
-    image_cache: ImageCache,
-    *,
-    app_config: Settings,
-    database: Database,
-    image_workers: ImageWorkers,
-    image_clients: StaticImageClients,
-) -> CollectionArtService:
-    """The collection art an audit compares, keeping its images in *image_cache*."""
-    return CollectionArtService(
-        app_config=app_config,
-        database=database,
-        asset_locks=AssetStorage(app_config=app_config).asset_locks,
-        matcher=unused(ArtMatcher),
-        image_workers=image_workers,
-        publisher=unused(EventPublisher),
-        provider_registry=NoopProviderRegistry(),
-        candidates=unused(ArtCandidates),
-        image_clients=image_clients,
-        image_cache=image_cache,
-        selector=unused(ArtSelector),
-        uploads=ArtUploads(image_cache=image_cache, image_workers=image_workers),
-        remover=unused(AssetRemover),
-        server_copies=unused(ServerCopies),
-    )
-
-
-async def _audit_collection(
-    tmp_path: Path,
-    served: bytes,
-    *,
-    uploaded: bytes | None,
-    app_config: Settings,
-    database: Database,
-    image_workers: ImageWorkers,
-    recorded_phash: bool = True,
-) -> AuditResult:
+async def _store_uploaded(
+    tmp_path: Path, database: Database, row: MediaCollection, phash: str | None
+) -> ImageCache:
+    """Store *row* with a poster its server shows; return the cache holding it."""
     image_cache = ImageCache(
         tmp_path / "cache", tmp_path / "uploads", workers=ImageWorkers(1)
     )
-    kept = await image_cache.store_original(uploaded) if uploaded is not None else None
+    kept = await cached(image_cache, _poster())
+    shown_on_server(row)
+    seed_asset(
+        row,
+        ServerAsset.POSTER,
+        upload_hash=kept.file_hash,
+        file_hash=kept.file_hash,
+        fingerprint=phash,
+        width=256,
+        height=256,
+    )
     async with database.write_session() as session:
-        row = stored_collection(
-            id=1,
-            server_item_id="box",
-            media_type=MediaType.MOVIE,
-            title="Saga",
-            last_synced_at=utc_now(),
-        )
-        # A sync placed the poster on the collection's one copy.
-        shown_on_server(row)
-        if uploaded is not None and kept is not None:
-            fingerprint = (
-                await image_workers.compute_from_bytes(uploaded)
-                if recorded_phash
-                else None
-            )
-            seed_asset(
-                row,
-                ServerAsset.POSTER,
-                upload_hash=kept.file_hash,
-                file_hash=kept.file_hash,
-                fingerprint=fingerprint,
-                width=256,
-                height=256,
-            )
         session.add(row)
-    factory, _transport = mock_client_factory(lambda _request: _image(served))
-    image_clients = StaticImageClients(factory())
-    context = AuditContext(
-        provider_registry=NoopProviderRegistry(CollectionProvider(SERVER_URL)),
-        asset_storage=AssetStorage(app_config=app_config),
-        local_assets=make_local_assets(
-            app_config=app_config, database=database, image_workers=image_workers
-        ),
-        image_workers=image_workers,
-        database=database,
-        collection_art=_collection_art(
-            tmp_path,
-            image_cache,
-            app_config=app_config,
-            database=database,
-            image_workers=image_workers,
-            image_clients=image_clients,
-        ),
-        server_copies=make_server_copies(
-            app_config=app_config,
-            image_clients=image_clients,
-            config_dir=tmp_path / "config",
-            image_workers=image_workers,
-        ),
-        theme_handler=unused(DownloadThemeHandler),
-        publisher=NullEventPublisher(),
-    )
-    planned = await plan_collection_audit(
-        AuditRequest(check_collections=True),
-        database=database,
-        today=date(2026, 1, 1),
-    )
-    assert planned == (
-        [CollectionAuditTarget(1, ServerAsset.POSTER)] if uploaded is not None else []
-    )
-    [result] = await audit_target(
-        CollectionAuditTarget(1, ServerAsset.POSTER), context=context
-    )
-    return result
+    return image_cache
 
 
 async def test_a_collection_out_of_season_that_no_server_holds_is_not_audited(
@@ -503,7 +332,6 @@ async def test_a_collection_out_of_season_that_no_server_holds_is_not_audited(
                 id=collection_id,
                 server_item_id=copy,
                 title=title,
-                last_synced_at=utc_now(),
                 rule=CollectionRule(
                     collection_id=collection_id,
                     active_start_mmdd=window[0],
@@ -520,11 +348,12 @@ async def test_a_collection_out_of_season_that_no_server_holds_is_not_audited(
     )
 
     assert planned == [
-        CollectionAuditTarget(2, ServerAsset.POSTER),
-        CollectionAuditTarget(3, ServerAsset.POSTER),
+        AuditTarget(ServerAsset.POSTER, collection_id=2),
+        AuditTarget(ServerAsset.POSTER, collection_id=3),
     ]
 
 
+@pytest.mark.parametrize("recorded_phash", [True, False])
 @pytest.mark.parametrize(
     ("served", "status"),
     [
@@ -537,18 +366,27 @@ async def test_a_collection_image_overture_uploaded_is_compared_with_the_servers
     served: bytes,
     status: AuditStatus,
     *,
-    app_config: Settings,
+    recorded_phash: bool,
     database: Database,
     image_workers: ImageWorkers,
+    make_context: MakeContext,
 ) -> None:
-    result = await _audit_collection(
+    phash = await image_workers.compute_from_bytes(_poster())
+    image_cache = await _store_uploaded(
         tmp_path,
-        served,
-        uploaded=_poster(),
-        app_config=app_config,
-        database=database,
-        image_workers=image_workers,
+        database,
+        stored_collection(id=1, server_item_id="box", title="Saga"),
+        phash if recorded_phash else None,
     )
+    publisher = RecordingPublisher()
+    context = make_context(
+        CollectionProvider(SERVER_URL),
+        transport=serving(served),
+        image_cache=image_cache,
+        publisher=publisher,
+    )
+
+    [result] = await audit_target(POSTER, context=context)
 
     assert (result.collection_id, result.item_id, result.title) == (1, None, "Saga")
     assert result.status is status
@@ -556,140 +394,49 @@ async def test_a_collection_image_overture_uploaded_is_compared_with_the_servers
     async with database.read_session() as session:
         row = await CollectionRepository(session).get(1)
     assert row is not None
-    [copy] = read_asset(row, ServerAsset.POSTER).deliveries
-    assert copy.observed_hash == (
-        read_asset(row, ServerAsset.POSTER).content_hash
-        if status is AuditStatus.PHASH_MATCH
-        else None
-    )
+    poster = read_asset(row, ServerAsset.POSTER)
+    matched = status is AuditStatus.PHASH_MATCH
+    assert poster.status is (AssetStatus.COMPLETE if matched else AssetStatus.PARTIAL)
+    [copy] = poster.deliveries
+    assert copy.observed_hash == (poster.content_hash if matched else None)
+
+    # A second audit finds the same, so it announces nothing.
+    await audit_target(POSTER, context=context)
+    assert publisher.events == [
+        ("collection.updated", {"collection_id": 1, "titles": False})
+    ]
 
 
 async def test_a_collection_without_an_upload_has_nothing_to_compare(
-    tmp_path: Path,
-    *,
-    app_config: Settings,
-    database: Database,
-    image_workers: ImageWorkers,
+    database: Database, make_context: MakeContext
 ) -> None:
-    result = await _audit_collection(
-        tmp_path,
-        _poster(),
-        uploaded=None,
-        app_config=app_config,
-        database=database,
-        image_workers=image_workers,
-    )
+    async with database.write_session() as session:
+        session.add(stored_collection(id=1, server_item_id="box", title="Saga"))
+
+    [result] = await audit_target(POSTER, context=make_context())
 
     assert result.status is AuditStatus.LOCAL_MISSING
 
 
-async def test_a_collection_image_without_a_fingerprint_is_fingerprinted_from_its_copy(
+async def test_an_image_uploaded_during_the_audit_keeps_its_own_status(
     tmp_path: Path,
     *,
-    app_config: Settings,
     database: Database,
     image_workers: ImageWorkers,
+    make_context: MakeContext,
 ) -> None:
-    result = await _audit_collection(
+    phash = await image_workers.compute_from_bytes(_poster())
+    image_cache = await _store_uploaded(
         tmp_path,
-        _poster(),
-        uploaded=_poster(),
-        app_config=app_config,
-        database=database,
-        image_workers=image_workers,
-        recorded_phash=False,
+        database,
+        stored_collection(id=1, server_item_id="box", title="Saga"),
+        phash,
     )
-
-    assert result.status is AuditStatus.PHASH_MATCH
-    async with database.read_session() as session:
-        row = await CollectionRepository(session).get_listed(1)
-    assert row is not None
-    assert read_asset(
-        row, ServerAsset.POSTER
-    ).fingerprint == await image_workers.compute_from_bytes(_poster())
-
-
-async def test_collection_audit_broadcasts_status_change_and_keeps_concurrent_upload(
-    tmp_path: Path,
-    *,
-    app_config: Settings,
-    database: Database,
-    image_workers: ImageWorkers,
-) -> None:
-    image_cache = ImageCache(
-        tmp_path / "cache", tmp_path / "uploads", workers=ImageWorkers(1)
-    )
-    uploaded = _poster()
-    kept = await image_cache.store_original(uploaded)
-    fingerprint = await image_workers.compute_from_bytes(uploaded)
-    async with database.write_session() as session:
-        row = stored_collection(
-            id=1,
-            server_item_id="box",
-            media_type=MediaType.MOVIE,
-            title="Saga",
-            last_synced_at=utc_now(),
-        )
-        shown_on_server(row)
-        seed_asset(
-            row,
-            ServerAsset.POSTER,
-            upload_hash=kept.file_hash,
-            file_hash=kept.file_hash,
-            fingerprint=fingerprint,
-            width=256,
-            height=256,
-        )
-        session.add(row)
-
-    publisher = RecordingPublisher()
-    factory, _ = mock_client_factory(lambda _req: _image(_poster(flipped=True)))
-    image_clients = StaticImageClients(factory())
-    context = AuditContext(
-        provider_registry=NoopProviderRegistry(CollectionProvider(SERVER_URL)),
-        asset_storage=AssetStorage(app_config=app_config),
-        local_assets=make_local_assets(
-            app_config=app_config, database=database, image_workers=image_workers
-        ),
-        image_workers=image_workers,
-        database=database,
-        collection_art=_collection_art(
-            tmp_path,
-            image_cache,
-            app_config=app_config,
-            database=database,
-            image_workers=image_workers,
-            image_clients=image_clients,
-        ),
-        server_copies=make_server_copies(
-            app_config=app_config,
-            image_clients=image_clients,
-            config_dir=tmp_path / "config",
-            image_workers=image_workers,
-        ),
-        publisher=publisher,
-        theme_handler=unused(DownloadThemeHandler),
-    )
-
-    [mismatch] = await audit_target(
-        CollectionAuditTarget(1, ServerAsset.POSTER), context=context
-    )
-    assert mismatch.status is AuditStatus.PHASH_MISMATCH
-    assert publisher.events == [
-        ("collection.updated", {"collection_id": 1, "titles": False})
-    ]
-    async with database.read_session() as session:
-        row = await CollectionRepository(session).get(1)
-        assert row is not None
-        assert read_asset(row, ServerAsset.POSTER).status is AssetStatus.PARTIAL
-
-    # Simulate an upload replacing the collection's art while audit reads the old copy.
-    publisher.events.clear()
 
     class RacingProvider(CollectionProvider):
         @override
-        async def get_collection_image_url(
-            self, server_collection_id: str, art_type: ArtType
+        async def current_image_url(
+            self, server_item_id: str, art_type: ArtType
         ) -> str | None:
             async with database.write_session() as session:
                 current = await CollectionRepository(session).get(1)
@@ -697,7 +444,7 @@ async def test_collection_audit_broadcasts_status_change_and_keeps_concurrent_up
                 record_content(
                     current,
                     ServerAsset.POSTER,
-                    ContentFacts("newer-upload", fingerprint),
+                    ContentFacts("newer-upload", phash),
                 )
                 confirm_delivery(
                     current,
@@ -708,20 +455,13 @@ async def test_collection_audit_broadcasts_status_change_and_keeps_concurrent_up
                 session.add(current)
             return None
 
-    racing_context = AuditContext(
-        provider_registry=NoopProviderRegistry(RacingProvider(SERVER_URL)),
-        asset_storage=context.asset_storage,
-        local_assets=context.local_assets,
-        image_workers=image_workers,
-        database=database,
-        collection_art=context.collection_art,
-        server_copies=context.server_copies,
-        publisher=publisher,
-        theme_handler=unused(DownloadThemeHandler),
+    publisher = RecordingPublisher()
+    context = make_context(
+        RacingProvider(SERVER_URL), image_cache=image_cache, publisher=publisher
     )
-    await audit_target(
-        CollectionAuditTarget(1, ServerAsset.POSTER), context=racing_context
-    )
+
+    await audit_target(POSTER, context=context)
+
     async with database.read_session() as session:
         row = await CollectionRepository(session).get(1)
         assert row is not None
@@ -732,85 +472,37 @@ async def test_collection_audit_broadcasts_status_change_and_keeps_concurrent_up
 async def test_a_cross_library_collection_copy_is_audited_once(
     tmp_path: Path,
     *,
-    app_config: Settings,
     database: Database,
     image_workers: ImageWorkers,
+    make_context: MakeContext,
 ) -> None:
-    image_cache = ImageCache(
-        tmp_path / "cache", tmp_path / "uploads", workers=ImageWorkers(1)
-    )
-    uploaded = _poster()
-    kept = await image_cache.store_original(uploaded)
-    fingerprint = await image_workers.compute_from_bytes(uploaded)
     async with database.write_session() as session:
         session.add(
             Library(
-                id="1:films",
-                media_type=MediaType.MOVIE,
-                server_id=1,
-                title="Films",
+                id="1:films", media_type=MediaType.MOVIE, server_id=1, title="Films"
             )
         )
-        await session.flush()
-        row = stored_collection(
-            id=1,
-            server_item_id="box",
-            library_id="1:movies",
+    row = stored_collection(
+        id=1, server_item_id="box", library_id="1:movies", title="Saga"
+    )
+    row.libraries.append(
+        CollectionLibrary(
+            server_id=1,
+            collection_id=0,
+            library_id="1:films",
             media_type=MediaType.MOVIE,
-            title="Saga",
-            last_synced_at=utc_now(),
+            server_item_id="box",
         )
-        row.libraries.append(
-            CollectionLibrary(
-                server_id=1,
-                collection_id=0,
-                library_id="1:films",
-                media_type=MediaType.MOVIE,
-                server_item_id="box",
-            )
-        )
-        shown_on_server(row)
-        seed_asset(
-            row,
-            ServerAsset.POSTER,
-            upload_hash=kept.file_hash,
-            file_hash=kept.file_hash,
-            fingerprint=fingerprint,
-            width=256,
-            height=256,
-        )
-        session.add(row)
-    factory, _ = mock_client_factory(lambda _req: _image(uploaded))
-    image_clients = StaticImageClients(factory())
-    context = AuditContext(
-        provider_registry=NoopProviderRegistry(CollectionProvider(SERVER_URL)),
-        asset_storage=AssetStorage(app_config=app_config),
-        local_assets=make_local_assets(
-            app_config=app_config, database=database, image_workers=image_workers
-        ),
-        image_workers=image_workers,
-        database=database,
-        collection_art=_collection_art(
-            tmp_path,
-            image_cache,
-            app_config=app_config,
-            database=database,
-            image_workers=image_workers,
-            image_clients=image_clients,
-        ),
-        server_copies=make_server_copies(
-            app_config=app_config,
-            image_clients=image_clients,
-            config_dir=tmp_path / "config",
-            image_workers=image_workers,
-        ),
-        theme_handler=unused(DownloadThemeHandler),
-        publisher=NullEventPublisher(),
+    )
+    image_cache = await _store_uploaded(
+        tmp_path, database, row, await image_workers.compute_from_bytes(_poster())
+    )
+    context = make_context(
+        CollectionProvider(SERVER_URL),
+        transport=serving(_poster()),
+        image_cache=image_cache,
     )
 
-    results = await audit_target(
-        CollectionAuditTarget(1, ServerAsset.POSTER), context=context
-    )
+    [result] = await audit_target(POSTER, context=context)
 
-    assert len(results) == 1
-    assert results[0].status is AuditStatus.PHASH_MATCH
+    assert result.status is AuditStatus.PHASH_MATCH

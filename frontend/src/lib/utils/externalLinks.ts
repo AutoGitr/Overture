@@ -1,34 +1,29 @@
-import type { ArtType, CatalogMediaType, MediaItemRead } from "../../generated/rest/types.gen";
-import type { AssetMode } from "./artTypes";
+import type { CatalogMediaType, MediaItemRead } from "../../generated/rest/types.gen";
+import { slotSeason, type Slot } from "./artTypes";
 
-/** What the detail view shows: a stored item, or a TMDB title not yet stored. */
-export type DetailSubject = Pick<
+/** What other sites are linked by: a title's or collection's name and IDs. */
+export type LinkedRecord = Pick<
   MediaItemRead,
   "title" | "year" | "tmdb_id" | "tvdb_id" | "imdb_id"
 > & { media_type: CatalogMediaType };
 
-export function buildTmdbUrl(
-  item: DetailSubject | null,
-  mode: AssetMode,
-  artType: ArtType,
-  season: { season_num: number } | null,
-) {
+/** The subject's page on TMDB, at the images of the art *slot* shows. */
+export function buildTmdbUrl(item: LinkedRecord | null, slot: Slot) {
   if (!item?.tmdb_id) return null;
   const base =
     item.media_type === "collection"
       ? `https://www.themoviedb.org/collection/${item.tmdb_id}`
       : `https://www.themoviedb.org/${item.media_type === "movie" ? "movie" : "tv"}/${item.tmdb_id}`;
-  if (mode !== "art") return base;
-  if (artType === "poster") return `${base}/images/posters`;
-  if (artType === "background") return `${base}/images/backdrops`;
-  if (item.media_type === "show" && season) {
-    return `${base}/season/${season.season_num}/images/posters`;
-  }
-  return base;
+  if (slot === "poster") return `${base}/images/posters`;
+  if (slot === "background") return `${base}/images/backdrops`;
+  const season = slotSeason(slot);
+  return item.media_type === "show" && season !== null
+    ? `${base}/season/${season}/images/posters`
+    : base;
 }
 
 /** TVDB's slugs cannot be derived from a title, so its ID redirect finds the page. */
-export function buildTvdbUrl(item: DetailSubject | null) {
+export function buildTvdbUrl(item: LinkedRecord | null) {
   if (!item?.tvdb_id || item.media_type === "collection") return null;
   return `https://thetvdb.com/dereferrer/${item.media_type === "movie" ? "movie" : "series"}/${item.tvdb_id}`;
 }
@@ -40,14 +35,14 @@ const SECTIONS: Record<CatalogMediaType, string> = {
   collection: "collections",
 };
 
-export function buildPosterDbUrl(item: DetailSubject | null) {
+export function buildPosterDbUrl(item: LinkedRecord | null) {
   if (!item?.title) return null;
   const term = encodeURIComponent(item.title).replaceAll("%20", "+");
   return `https://theposterdb.com/search?term=${term}&section=${SECTIONS[item.media_type]}`;
 }
 
 /** Mediux numbers its titles as TMDB does. */
-export function buildMediuxUrl(item: DetailSubject | null) {
+export function buildMediuxUrl(item: LinkedRecord | null) {
   return item?.tmdb_id ? `https://mediux.io/${SECTIONS[item.media_type]}/${item.tmdb_id}` : null;
 }
 

@@ -1,6 +1,5 @@
 <script lang="ts">
   import { countOf } from "../../utils/plural";
-  import FolderPen from "@lucide/svelte/icons/folder-pen";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import Trash2 from "@lucide/svelte/icons/trash-2";
@@ -12,7 +11,6 @@
     deleteAssetsMutation,
     renameAssetsMutation,
     startScanMutation,
-    stopScanMutation,
   } from "../../../generated/rest/@tanstack/svelte-query.gen";
   import ArtTypeFiltersCard from "./ArtTypeFiltersCard.svelte";
   import RenamerResultsPanel from "./RenamerResultsPanel.svelte";
@@ -22,15 +20,12 @@
   import JobFooter from "./JobFooter.svelte";
   import { renamerState } from "../../stores/renamerState.svelte";
   import { confirmAction } from "../../stores/notificationState.svelte";
-  import { assetRenameRequests } from "../../features/operations/renamerPopup";
   import { assetsInScope } from "../../utils/artTypes";
-  import { errorMessage } from "../../utils/errors";
   import { createFolderScope } from "../../features/operations/folderScope.svelte";
   import { OperationRun } from "../../features/operations/operationRun.svelte";
   import { persistedState } from "../../utils/persistedState.svelte";
   import { isOneOf } from "../../utils/guards";
   import { listOf } from "../../utils/storage";
-  import { present } from "../../utils/present";
   import { toggleSelectedValue } from "../../utils/popupSelection";
 
   let {
@@ -50,26 +45,26 @@
     assetsInScope(config.artTypes, { hasSelection: scope.hasSelection, hasShows: scope.hasShows }),
   );
   const run = new OperationRun("renamer", {
-    blocker: () =>
-      scope.ready
-        ? scope.hasSelection
-          ? artTypes.length === 0
-            ? "Choose an asset type"
-            : null
-          : "Choose a folder or the sidebar's titles"
-        : "Loading the folders...",
-    results: () => ["renamer"],
-    stopping: () => renamerState.stopping,
+    blocker() {
+      if (!scope.ready) return "Loading the folders...";
+      if (!scope.hasSelection) return "Choose a folder or the sidebar's titles";
+      return artTypes.length > 0 ? null : "Choose an asset type";
+    },
+    async start() {
+      config.save();
+      await startScanRequest.mutateAsync({ body: { art_types: artTypes, ...scope.request() } });
+      renamerState.markStartAccepted();
+    },
   });
   const { feedback } = run;
   const startScanRequest = createMutation(() => startScanMutation());
-  const stopScanRequest = createMutation(() => stopScanMutation());
   const renameRequest = createMutation(() => renameAssetsMutation());
   const deleteRequest = createMutation(() => deleteAssetsMutation());
   let selectedIssues = $derived(renamerState.selectedItems);
   /** A conflict's slot is taken, so it can only be deleted. */
   let renameable = $derived(selectedIssues.filter((issue) => !issue.conflict));
-  let busy = $derived(renameRequest.isPending || deleteRequest.isPending);
+  /** A change is under way, or what it did is still being read. */
+  let busy = $derived(renameRequest.isPending || deleteRequest.isPending || renamerState.loading);
 
   onMount(() => {
     onfooterchange?.(renamerFooter);
@@ -79,62 +74,25 @@
     config.artTypes = toggleSelectedValue(config.artTypes, type);
   }
 
-  async function startScan() {
-    return run.start(async () => {
-      config.save();
-      await startScanRequest.mutateAsync({ body: { art_types: artTypes, ...scope.request() } });
-      renamerState.markStartAccepted();
-    }, "Asset scan failed");
-  }
-
-  async function stopScan() {
-    return run.stop(async () => {
-      await stopScanRequest.mutateAsync({});
-      renamerState.markStopRequested();
-    }, "Could not stop the scan. Please retry.");
-  }
-
-  /** Which scan the results are of, as the server tells a newer one's apart. */
-  const snapshot = () => present(renamerState.finished_at, "The scan's finish time");
-
   async function renameSelected() {
-    feedback.clear();
-    try {
-      const { results } = await renameRequest.mutateAsync({
-        body: {
-          renames: assetRenameRequests(renameable),
-          snapshot_finished_at: snapshot(),
-        },
-      });
-      renamerState.applyRenameResults(results);
-    } catch (error) {
-      feedback.error(errorMessage(error, "Rename failed"));
-    }
+    await feedback.attempt("Rename failed", async () =>
+      renameRequest.mutateAsync({ body: renamerState.selection(renameable) }),
+    );
   }
 
   async function deleteSelected() {
-    const finishedAt = snapshot();
-    const files = countOf(selectedIssues.length, "file");
+    const chosen = renamerState.selection(selectedIssues);
     const confirmed = await confirmAction({
-      title: `Delete ${files}?`,
+      title: `Delete ${countOf(selectedIssues.length, "file")}?`,
       message:
         "They are deleted from the media folders for good, and servers holding their titles reload them. Only JPEG, PNG and MP3 files are deleted.",
       confirmLabel: "Delete",
       destructive: true,
     });
     if (!confirmed) return;
-    feedback.clear();
-    try {
-      const { results } = await deleteRequest.mutateAsync({
-        body: {
-          paths: selectedIssues.map((issue) => issue.current_path),
-          snapshot_finished_at: finishedAt,
-        },
-      });
-      renamerState.applyRenameResults(results);
-    } catch (error) {
-      feedback.error(errorMessage(error, "Delete failed"));
-    }
+    await feedback.attempt("Delete failed", async () =>
+      deleteRequest.mutateAsync({ body: chosen }),
+    );
   }
 </script>
 
@@ -155,20 +113,7 @@
 {/if}
 
 {#snippet renamerFooter()}
-  <JobFooter {run} onstop={stopScan}>
-    {#snippet start()}
-      <PendingButton
-        class="btn btn-primary"
-        onclick={startScan}
-        title={run.blocked}
-        disabled={!!run.blocked}
-        pending={run.starting}
-        pendingLabel="Starting..."
-      >
-        <FolderPen size={15} />
-        Scan
-      </PendingButton>
-    {/snippet}
+  <JobFooter {run}>
     {#snippet finished()}
       {#if renamerState.items.length > 0}
         <PendingButton

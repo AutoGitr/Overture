@@ -13,10 +13,7 @@ Create Date: 2026-12-15 20:00:00.000000
 
 from collections.abc import Sequence
 
-import sqlalchemy as sa
 from alembic import op
-
-from overture.migrations.sqltypes import auto_string
 
 revision: str = "b3d9f6a2c471"
 down_revision: str | Sequence[str] | None = "a8c5e2f7b196"
@@ -46,30 +43,3 @@ def upgrade() -> None:
         batch.drop_column("active_start_mmdd")
         batch.drop_column("active_end_mmdd")
         batch.drop_column("delete_when_inactive")
-
-
-def downgrade() -> None:
-    with op.batch_alter_table("media_collections") as batch:
-        batch.add_column(sa.Column("sort_title_format", auto_string(), nullable=True))
-        batch.add_column(sa.Column("summary_format", auto_string(), nullable=True))
-        batch.add_column(sa.Column("active_start_mmdd", auto_string(), nullable=True))
-        batch.add_column(sa.Column("active_end_mmdd", auto_string(), nullable=True))
-        batch.add_column(sa.Column("delete_when_inactive", sa.Boolean(), nullable=True))
-    op.execute("""
-        UPDATE media_collections SET
-            sort_title_format = rule.sort_title_format,
-            summary_format = rule.summary_format,
-            active_start_mmdd = rule.active_start_mmdd,
-            active_end_mmdd = rule.active_end_mmdd,
-            delete_when_inactive = rule.delete_when_inactive
-        FROM collection_rules AS rule
-        WHERE rule.collection_id = media_collections.id
-    """)
-    # Without a rule, the server's own text is the template, its braces quoted.
-    op.execute("""
-        UPDATE media_collections SET
-            sort_title_format =
-                REPLACE(REPLACE(sort_title, '{', '{{'), '}', '}}'),
-            summary_format = REPLACE(REPLACE(summary, '{', '{{'), '}', '}}')
-        WHERE id NOT IN (SELECT collection_id FROM collection_rules)
-    """)

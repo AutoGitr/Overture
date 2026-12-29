@@ -1,63 +1,66 @@
 """Plex media-server adapter."""
 
 lazy import asyncio
+lazy import logging
 lazy import urllib.parse
-lazy from collections.abc import AsyncIterator, Collection, Mapping, Sequence
+lazy from collections.abc import AsyncIterator, Collection
 lazy from datetime import datetime
 lazy from functools import partial
-lazy from itertools import batched
 lazy from typing import ClassVar, Literal, override
+
+lazy import httpx2
 
 lazy from overture.config import MediaServerConfig, Settings
 lazy from overture.domain import (
     ArtType,
-    CollectionOrder,
     ImageSize,
     MediaType,
     ServerAsset,
     ServerType,
     TermKind,
 )
+lazy from overture.integrations.http import create_client
 lazy from overture.media_servers.adapters import (
     MAX_SEASONS_PER_SHOW,
-    CollectionDetails,
-    MemberWrite,
-    ProviderImageRequest,
-    ServerCollection,
     ServerItem,
     ServerSeason,
     ServerSection,
+    ServerTheme,
     ServerWebLinks,
     StreamMetadata,
     audio_layout_label,
-    stream_codec_label,
     stream_language_label,
 )
 lazy from overture.media_servers.base import BaseMediaServerProvider
-lazy from overture.media_servers.collections import (
-    ServerCollections,
-    SmartCollections,
-    UploadThemes,
-)
 lazy from overture.media_servers.errors import MediaServerError
-lazy from overture.media_servers.health import MediaServerHealthTracker
-lazy from overture.media_servers.plex.client import (
-    PLEX_COLLECTION_FILTERING,
-    PLEX_COLLECTION_MODES,
-    PLEX_COLLECTION_SORTS,
-    PLEX_CUSTOM_SORT,
-    PlexClient,
-    plex_web_link,
+lazy from overture.media_servers.plex.collections import PlexCollections
+lazy from overture.media_servers.plex.connection import ARTWORK_LISTING, PlexConnection
+lazy from overture.media_servers.plex.filters import (
+    KEYS_ONLY,
+    in_progress_shows,
+    show_streams,
 )
 lazy from overture.media_servers.wire import (
+    PLEX_ARTWORK,
+    PLEX_ITEMS,
+    PLEX_SECTIONS,
     PlexDirector,
     PlexMedia,
     PlexMetadata,
-    PlexStream,
+    plex_items,
 )
+lazy from overture.schemas.art import ArtCandidate
+lazy from overture.utils.art_urls import (
+    art_preview_url,
+    art_source_label,
+    public_art_url,
+)
+lazy from overture.utils.image_fetch import RemoteImageError, sniff_image_size
 lazy from overture.utils.path import server_path
 lazy from overture.utils.security import remove_sensitive_url_params
 lazy from overture.utils.time import parse_calendar_date, parse_utc_datetime
+
+logger = logging.getLogger(__name__)
 
 #: The Plex field that holds each asset, as named by its ``<field>.locked`` flag.
 _PLEX_ASSET_FIELD: frozendict[ServerAsset, Literal["thumb", "art", "theme"]] = (
@@ -70,28 +73,14 @@ _PLEX_ASSET_FIELD: frozendict[ServerAsset, Literal["thumb", "art", "theme"]] = (
         }
     )
 )
-#: Collections whose members are read at once: 20 took Plex 1.0 s four at a time,
-#: and 3.5 s one by one.
-_COLLECTION_READS = 4
 #: Plex names its library types as Overture names media types.
 _PLEX_MEDIA_TYPES = frozendict(
     {media_type.value: media_type for media_type in MediaType}
 )
 
-
-#: Plex lists a collection's preferences as the numbers it stores.
-_PLEX_COLLECTION_MODES = frozendict(
-    {str(n): mode for mode, n in PLEX_COLLECTION_MODES.items()}
-)
-_PLEX_COLLECTION_ORDERS = frozendict(
-    {
-        **{str(n): order for order, n in PLEX_COLLECTION_SORTS.items()},
-        str(PLEX_CUSTOM_SORT): CollectionOrder.CUSTOM,
-    }
-)
-_PLEX_COLLECTION_FILTERING = frozendict(
-    {str(n): mode for mode, n in PLEX_COLLECTION_FILTERING.items()}
-)
+#: How long a host may stay silent while a candidate is measured: a listing
+#: waits for every one, and shows an image without its size too.
+_SIZE_TIMEOUT_SECONDS = 5.0
 
 
 def _art_field(art_type: ArtType) -> Literal["thumb", "art"]:
@@ -149,95 +138,52 @@ def _plex_tags(tags: list[PlexDirector] | None) -> tuple[str, ...]:
     return tuple(tag for entry in tags or [] if (tag := entry.get("tag")))
 
 
-def _record_video_stream(
-    meta: StreamMetadata, codec: str | None, stream: PlexStream, text: str
-) -> None:
-    if codec:
-        meta.video_codecs.add(codec)
-    trc = (stream.get("colorTrc") or "").casefold()
-    dv = "dovi" in text or "dolby vision" in text
-    hdr10p = "hdr10+" in text
-    if dv or hdr10p or trc in {"smpte2084", "arib-std-b67"} or "hdr" in text:
-        meta.hdr = True
-    if dv:
-        meta.dolby_vision = True
-    if hdr10p:
-        meta.hdr10_plus = True
+#: The kind of stream Plex means by each number.
+_STREAM_TYPES = frozendict({1: "video", 2: "audio", 3: "subtitle"})
 
 
-def _record_audio_stream(
-    meta: StreamMetadata,
-    codec: str | None,
-    stream: PlexStream,
-    text: str,
-) -> None:
-    if codec:
-        meta.audio_codecs.add(codec)
-    if lang := stream_language_label(
-        stream.get("language"), stream.get("languageCode")
-    ):
-        meta.audio_languages.add(lang)
-    # Plex's filter tests the layout it recorded, so none is guessed from the
-    # channel count.
-    if layout := audio_layout_label(stream.get("audioChannelLayout")):
-        meta.audio_layouts.add(layout)
-    if "atmos" in text:
-        meta.atmos = True
-
-
-#: The numbers Plex gives the kinds of stream in a file.
-_VIDEO_STREAM, _AUDIO_STREAM, _SUBTITLE_STREAM = 1, 2, 3
-
-
-def _record_plex_stream(meta: StreamMetadata, stream: PlexStream) -> None:
-    """Fold one Plex media stream into *meta*."""
-    stream_type = stream.get("streamType")
-    codec = stream_codec_label(stream.get("codec"))
-    text = " ".join(
-        part for part in (stream.get("profile"), stream.get("displayTitle")) if part
-    ).casefold()
-    if stream_type == _VIDEO_STREAM:
-        _record_video_stream(meta, codec, stream, text)
-    elif stream_type == _AUDIO_STREAM:
-        _record_audio_stream(meta, codec, stream, text)
-    elif stream_type == _SUBTITLE_STREAM:
-        if codec:
-            meta.subtitle_codecs.add(codec)
-        if lang := stream_language_label(
-            stream.get("language"), stream.get("languageCode")
-        ):
-            meta.subtitle_languages.add(lang)
-
-
-def _plex_stream_metadata(media: Sequence[PlexMedia]) -> StreamMetadata:
-    """Extract stream codecs, languages, layouts, HDR and size from *media*."""
-    meta = StreamMetadata()
-    for version in media:
-        meta.seen_media = True
-        parts = version.get("Part") or []
-        version_size = sum(
-            size
-            for part in parts
-            if isinstance((size := part.get("size")), int) and size > 0
+def _movie_streams(media: list[PlexMedia]) -> StreamMetadata | None:
+    """What a movie's versions are, where Plex says."""
+    if not media:
+        return None
+    streams = StreamMetadata(
+        file_size_bytes=max(
+            sum(part.get("size") or 0 for part in version.get("Part") or [])
+            for version in media
         )
-        if version_size:
-            meta.file_size_bytes = max(meta.file_size_bytes or 0, version_size)
-        if isinstance((bitrate := version.get("bitrate")), int) and bitrate > 0:
-            meta.bitrate_kbps = max(meta.bitrate_kbps or 0, bitrate)
-        if codec := stream_codec_label(version.get("videoCodec")):
-            meta.video_codecs.add(codec)
-        if codec := stream_codec_label(version.get("audioCodec")):
-            meta.audio_codecs.add(codec)
-        if "atmos" in (version.get("audioProfile") or "").casefold():
-            meta.atmos = True
-        vprof = (version.get("videoProfile") or "").casefold()
-        if "dovi" in vprof or "dolby vision" in vprof:
-            meta.dolby_vision = True
-            meta.hdr = True
-        streams = [stream for part in parts for stream in (part.get("Stream") or [])]
-        for stream in streams:
-            _record_plex_stream(meta, stream)
-    return meta
+        or None,
+        bitrate_kbps=max(version.get("bitrate") or 0 for version in media) or None,
+    )
+    for version in media:
+        streams.add(TermKind.RESOLUTION, version.get("videoResolution"))
+        streams.record(
+            "video",
+            codec=version.get("videoCodec"),
+            labels=[version.get("videoProfile")],
+        )
+        streams.record(
+            "audio",
+            codec=version.get("audioCodec"),
+            labels=[version.get("audioProfile")],
+        )
+        for part in version.get("Part") or []:
+            for stream in part.get("Stream") or []:
+                streams.record(
+                    _STREAM_TYPES.get(stream.get("streamType") or 0, ""),
+                    codec=stream.get("codec"),
+                    language=stream_language_label(
+                        stream.get("language"), stream.get("languageCode")
+                    ),
+                    # Plex's filter tests the layout it recorded, so none is
+                    # guessed from the channel count.
+                    layout=audio_layout_label(stream.get("audioChannelLayout")),
+                    labels=(
+                        stream.get("profile"),
+                        stream.get("displayTitle"),
+                        stream.get("colorTrc"),
+                    ),
+                )
+    return streams
 
 
 def _plex_season(season: PlexMetadata, season_num: int, plex_base: str) -> ServerSeason:
@@ -254,28 +200,31 @@ def _plex_season(season: PlexMetadata, season_num: int, plex_base: str) -> Serve
     )
 
 
-class PlexProvider(BaseMediaServerProvider[PlexClient]):
+class PlexProvider(BaseMediaServerProvider[PlexConnection]):
     """Adapt Plex responses to the shared media-server contract."""
 
     server_type: ClassVar[ServerType] = ServerType.PLEX
-    keeps_collections: ClassVar[bool] = True
 
     def __init__(
         self,
-        *,
-        client: PlexClient | None = None,
         server: MediaServerConfig,
+        *,
         server_id: int,
         app_config: Settings,
-        health: MediaServerHealthTracker | None = None,
+        transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
         super().__init__(
-            client=client
-            or PlexClient(server=server, app_config=app_config, health=health),
-            server_id=server_id,
-            app_config=app_config,
+            PlexConnection(server, transport=transport), server_id=server_id
         )
         self.collections = PlexCollections(self)
+        self._app_config = app_config
+        #: Credential-free client shared by public image probes.
+        self._public_images = create_client(transport=transport)
+
+    @override
+    async def close(self) -> None:
+        await super().close()
+        await self._public_images.aclose()
 
     @override
     async def _list_sections(self) -> list[ServerSection]:
@@ -286,9 +235,45 @@ class PlexProvider(BaseMediaServerProvider[PlexClient]):
                 title=section.get("title") or str(section["key"]),
                 media_type=media_type,
             )
-            for section in await self.client.get_sections()
+            for section in await self.api.pages(
+                "/library/sections/all", PLEX_SECTIONS, identity="key", key="Directory"
+            )
             if (media_type := _PLEX_MEDIA_TYPES.get(section["type"]))
         ]
+
+    async def _section_pages(
+        self, section_key: str
+    ) -> AsyncIterator[list[PlexMetadata]]:
+        """Yield validated media pages without retaining the whole section.
+
+        Plex builds each response on one thread, so four pages in flight
+        listed 3,758 movies in 0.9 s against 1.5 s one page at a time.
+        """
+        async for page in self.api.page_batches(
+            f"/library/sections/{section_key}/all",
+            PLEX_ITEMS,
+            identity="ratingKey",
+            params={"includeGuids": 1},
+            snapshot=True,
+            prefetch=4,
+        ):
+            yield page
+
+    async def _full_metadata(
+        self, rating_keys: list[str], *, children: bool
+    ) -> list[PlexMetadata]:
+        """Return the full metadata of up to a page of items in one request.
+
+        Section listings shorten tag lists (genres, countries, cast) and leave
+        out producers, labels and show folders; the metadata carries them all
+        with the item's GUIDs, and with *children* a show's season rows too.
+        """
+        return plex_items(
+            await self.api.get(
+                f"/library/metadata/{','.join(rating_keys)}",
+                params={"includeChildren": 1} if children else None,
+            )
+        )
 
     @staticmethod
     def _fill_show_details(show: ServerItem, row: PlexMetadata, plex_base: str) -> None:
@@ -322,20 +307,13 @@ class PlexProvider(BaseMediaServerProvider[PlexClient]):
         A poll drops unchanged items first, so it reads the metadata of the
         items it reports and no others.
         """
-        plex_base = await self.client.base_url()
+        plex_base = await self.api.base_url()
         for section in await self.select_sections(library_ids):
             show = section.media_type is MediaType.SHOW
             in_progress = (
-                await self.client.get_in_progress_shows(section.key)
-                if show
-                else set[str]()
+                await in_progress_shows(self.api, section.key) if show else set[str]()
             )
-            resolutions = (
-                await self.client.get_show_resolutions(section.key) if show else {}
-            )
-            stream_metadata = (
-                await self.client.get_show_stream_metadata(section.key) if show else {}
-            )
+            streams = await show_streams(self.api, section.key) if show else {}
 
             item = partial(
                 _to_server_item,
@@ -345,7 +323,7 @@ class PlexProvider(BaseMediaServerProvider[PlexClient]):
                 in_progress=in_progress,
             )
 
-            async for page in self.client.iter_section_items(section.key):
+            async for page in self._section_pages(section.key):
                 keys = [
                     listed.id
                     for listed in map(item, page)
@@ -355,7 +333,7 @@ class PlexProvider(BaseMediaServerProvider[PlexClient]):
                     continue
                 rows = {
                     str(row["ratingKey"]): row
-                    for row in await self.client.get_full_metadata(keys, children=show)
+                    for row in await self._full_metadata(keys, children=show)
                 }
                 batch: list[ServerItem] = []
                 for key in keys:
@@ -365,15 +343,9 @@ class PlexProvider(BaseMediaServerProvider[PlexClient]):
                     full = item(row)
                     if show:
                         self._fill_show_details(full, row, plex_base)
-                        full.resolutions = tuple(sorted(resolutions.get(key, ())))
-                        meta = stream_metadata.get(key)
-                        if meta is None and (
-                            row.get("leafCount")
-                            or any(s.episode_count for s in full.seasons)
-                        ):
-                            meta = StreamMetadata(seen_media=True)
-                        if meta is not None:
-                            meta.apply_to(full, movie=False)
+                        full.streams = streams.get(key) or (
+                            StreamMetadata() if row.get("leafCount") else None
+                        )
                     batch.append(full)
                 yield batch
 
@@ -384,87 +356,178 @@ class PlexProvider(BaseMediaServerProvider[PlexClient]):
         """Unlock the fields holding *unlock*, then refresh the item.
 
         Plex locks a field once it is edited or deleted, and a refresh leaves a
-        locked field as it is, so only the fields being fixed are unlocked.
+        locked field as it is, so only the fields being fixed are unlocked. It
+        picks up an item's local artwork and theme only once its poster listing
+        has been read, as its metadata editor does; without that read, the
+        refresh leaves a missing or uploaded asset in place. Reading the theme
+        or background listing instead does not help.
         """
-        await self.client.refresh_item(
-            item_id, unlock={_PLEX_ASSET_FIELD[asset] for asset in unlock}
+        await self.api.request(
+            "GET", f"/library/metadata/{item_id}/posters", answered={404}
+        )
+        await self.api.unlock(item_id, {_PLEX_ASSET_FIELD[asset] for asset in unlock})
+        await self.api.request(
+            "PUT", f"/library/metadata/{item_id}/refresh", idempotent=True
         )
 
     @override
     async def web_links(self) -> ServerWebLinks:
-        """Return Plex web links, through plex.tv when the server is known there."""
-        machine_id = await self.client.get_machine_identifier()
+        """Return Plex web links, through plex.tv, where the server is known."""
+        link = (
+            f"https://app.plex.tv/desktop/#!/server/{await self.api.machine_id()}"
+            "/details?key=%2Flibrary%2F{}%2F{{id}}"
+        )
         return ServerWebLinks(
-            item=plex_web_link("metadata", machine_id, server=self.server),
-            collection=plex_web_link("collections", machine_id, server=self.server),
+            item=link.format("metadata"), collection=link.format("collections")
         )
 
     @override
-    async def build_provider_art_request(
+    async def item_image_url(
         self, server_item_id: str, art_type: ArtType, size: ImageSize | None
-    ) -> ProviderImageRequest:
+    ) -> str:
         path = f"/library/metadata/{server_item_id}/{_art_field(art_type)}"
-        return await self._path_request(path, art_type, size)
+        return await self._image_url(path, art_type, size)
 
-    async def _path_request(
+    async def _image_url(
         self, path: str, art_type: ArtType, size: ImageSize | None
-    ) -> ProviderImageRequest:
-        """Return a Plex image request, through the transcoder when sized."""
-        plex_base = await self.client.base_url()
-        headers = self.client.auth_headers
+    ) -> str:
+        """Return the URL of the image at *path*, through the transcoder when sized."""
+        plex_base = await self.api.base_url()
         if size is None:
-            return ProviderImageRequest(url=f"{plex_base}{path}", headers=headers)
+            return f"{plex_base}{path}"
         # The transcoder fills a box, so it gets the slot's shape (16:9 or 2:3).
-        return ProviderImageRequest(
-            url=f"{plex_base}/photo/:/transcode",
-            headers=headers,
-            params={
+        query = urllib.parse.urlencode(
+            {
                 "url": path,
-                "width": str(art_type.display_width),
-                "height": str(art_type.display_height),
-                "minSize": "1",
-                "upscale": "0",
-            },
+                "width": art_type.display_width,
+                "height": art_type.display_height,
+                "minSize": 1,
+                "upscale": 0,
+            }
         )
+        return f"{plex_base}/photo/:/transcode?{query}"
 
     @override
-    async def build_collection_image_request(
+    async def collection_image_url(
         self,
         server_item_id: str,
         art_type: ArtType,
         size: ImageSize | None,
         *,
         current_url: str,
-    ) -> ProviderImageRequest:
-        """Request the image Plex lists; a generated poster is only a composite.
+    ) -> str:
+        """Return the image Plex lists; a generated poster is only a composite.
 
         ``/library/metadata/{id}/thumb`` answers 404 for a collection whose
         poster Plex composes from its members.
         """
         parsed = urllib.parse.urlsplit(current_url)
-        path = urllib.parse.urlunsplit(("", "", parsed.path, parsed.query, ""))
-        return await self._path_request(path, art_type, size)
+        prefix = urllib.parse.urlsplit(await self.api.base_url()).path
+        path = urllib.parse.urlunsplit(
+            ("", "", parsed.path.removeprefix(prefix), parsed.query, "")
+        )
+        return await self._image_url(path, art_type, size)
 
     @override
-    async def get_active_art_url(self, server_id: str, art_type: ArtType) -> str | None:
-        """Return the currently selected Plex artwork URL."""
-        return await self.client.get_art_url(server_id, _art_field(art_type))
-
-    @override
-    async def get_collection_image_url(
-        self, server_collection_id: str, art_type: ArtType
+    async def current_image_url(
+        self, server_item_id: str, art_type: ArtType
     ) -> str | None:
-        """Return the collection's listed image, which changes with each upload."""
-        return await self.get_active_art_url(server_collection_id, art_type)
+        field = _art_field(art_type)
+        metadata = await self.api.metadata(server_item_id, include_fields=field)
+        url = metadata.get(field) if metadata else None
+        return await self.api.asset_url(url) if url else None
+
+    @override
+    async def find_season_id(self, server_item_id: str, season_num: int) -> str | None:
+        for season in await self.api.items(
+            f"/library/metadata/{server_item_id}/children", {**KEYS_ONLY}
+        ):
+            if season.get("index") == season_num:
+                return str(season["ratingKey"])
+        return None
+
+    @override
+    async def _list_art(
+        self, server_item_id: str, art_type: ArtType
+    ) -> list[ArtCandidate]:
+        raw_items = await self.api.pages(
+            f"/library/metadata/{server_item_id}/{ARTWORK_LISTING[art_type]}",
+            PLEX_ARTWORK,
+            identity=None,
+            params={"includeFields": "key,thumb,width,height"},
+        )
+
+        results: list[ArtCandidate] = []
+        seen: set[str] = set()
+        dns_cache: dict[str, asyncio.Task[bool]] = {}
+        for raw in raw_items:
+            key = raw.get("key", "") or raw.get("thumb", "")
+            if not key:
+                continue
+            url = await public_art_url(
+                key, dns_cache=dns_cache, app_config=self._app_config
+            )
+            if url is None or url in seen:
+                continue
+            seen.add(url)
+            results.append(
+                ArtCandidate(
+                    url=url,
+                    preview_url=art_preview_url(url, art_type) or url,
+                    width=raw.get("width") or 0,
+                    height=raw.get("height") or 0,
+                    source=art_source_label(url),
+                )
+            )
+
+        missing_sizes = [result for result in results if not result.area]
+        if not missing_sizes:
+            return results
+        sniff_slots = asyncio.Semaphore(16)
+        sniffer = self._public_images
+
+        async def _get_size(candidate: ArtCandidate) -> None:
+            async with sniff_slots:
+                try:
+                    candidate.width, candidate.height = await sniff_image_size(
+                        candidate.url, sniffer, request_timeout=_SIZE_TIMEOUT_SECONDS
+                    )
+                except RemoteImageError as exc:
+                    # Without its size the image is still one to choose.
+                    logger.debug("Could not measure an artwork candidate: %s", exc)
+
+        await asyncio.gather(*(_get_size(result) for result in missing_sizes))
+        return results
+
+    @override
+    async def _list_themes(self, server_item_id: str) -> list[ServerTheme]:
+        """Return the item's theme, if any, with the URL that serves its file.
+
+        The URL leaves out the version segment of the ``theme`` field: Plex
+        serves the same file either way, and requests with the segment
+        coincided with "Time value greater than duration" in its log.
+        """
+        theme_id = await self.api.theme_id(server_item_id)
+        if not theme_id:
+            return []
+        url = await self.api.asset_url(f"/library/metadata/{server_item_id}/theme")
+        return [ServerTheme(id=theme_id, url=url)]
 
     @override
     async def delete_art(self, server_id: str, art_type: ArtType) -> None:
-        await self.client.delete_art(server_id, _art_field(art_type))
+        """Delete the poster or background of an item, season or collection.
+
+        Plex locks the field it deletes; unlocked, its next refresh fills it
+        with Plex's own art, as Jellyfin's and Emby's refreshes do theirs.
+        """
+        field = _art_field(art_type)
+        await self.api.request("DELETE", f"/library/metadata/{server_id}/{field}")
+        await self.api.unlock(server_id, (field,))
 
     @override
     async def delete_theme(self, server_item_id: str, theme_id: str | None) -> None:
-        """Delete the Plex theme attached to an item."""
-        await self.client.delete_theme(server_item_id)
+        """Delete the item's theme; Plex locks the field until it is unlocked."""
+        await self.api.request("DELETE", f"/library/metadata/{server_item_id}/theme")
 
     @override
     async def get_credits(
@@ -472,279 +535,6 @@ class PlexProvider(BaseMediaServerProvider[PlexClient]):
     ) -> dict[str, dict[TermKind, tuple[str, ...]]]:
         """Return nothing: Plex lists a title's credits with the title."""
         return {}
-
-
-class PlexCollections(ServerCollections):
-    """Plex's collections, in its movie and show libraries."""
-
-    def __init__(self, provider: PlexProvider) -> None:
-        super().__init__(
-            themes=PlexCollectionThemes(provider.client),
-            smart=PlexSmartCollections(provider),
-        )
-        self._provider = provider
-        self._client = provider.client
-
-    @override
-    async def list_all(self) -> list[ServerCollection]:
-        """Return the collections of every movie and show library."""
-        listed = [
-            (item, section)
-            for section in await self._provider.get_sections()
-            for item in await self._client.get_collections(section.key)
-        ]
-        return [
-            collection
-            for batch in batched(listed, _COLLECTION_READS, strict=False)
-            for collection in await asyncio.gather(
-                *(
-                    _server_collection(self._client, item, section)
-                    for item, section in batch
-                )
-            )
-        ]
-
-    @override
-    async def create(
-        self, library_id: str, title: str, media_type: MediaType, member_ids: list[str]
-    ) -> ServerCollection:
-        item = await self._client.create_collection(
-            self._provider.section_key(library_id), title, media_type, member_ids
-        )
-        return await _server_collection(
-            self._client, item, _section(self._provider, library_id, media_type)
-        )
-
-    @override
-    async def find(
-        self, library_id: str, title: str, media_type: MediaType
-    ) -> ServerCollection | None:
-        wanted = title.casefold()
-        item = next(
-            (
-                item
-                for item in await self._client.get_collections(
-                    self._provider.section_key(library_id)
-                )
-                if (item.get("title") or "").casefold() == wanted
-            ),
-            None,
-        )
-        if item is None:
-            return None
-        return await _server_collection(
-            self._client, item, _section(self._provider, library_id, media_type)
-        )
-
-    @override
-    async def delete(self, server_collection_id: str) -> None:
-        await self._client.delete_collection(server_collection_id)
-
-    @override
-    async def exists(self, server_collection_id: str) -> bool:
-        return await self._client.has_metadata(server_collection_id)
-
-    @override
-    async def update_details(
-        self,
-        server_collection_id: str,
-        library_id: str,
-        details: CollectionDetails,
-    ) -> None:
-        await self._client.update_collection_details(
-            server_collection_id, self._provider.section_key(library_id), details
-        )
-
-    @override
-    async def member_ids(self, server_collection_id: str) -> list[str]:
-        return await self._client.get_collection_member_ids(server_collection_id)
-
-    @override
-    async def set_members(
-        self,
-        server_collection_id: str,
-        server_item_ids: list[str],
-        *,
-        order: CollectionOrder,
-        append: bool = False,
-    ) -> MemberWrite:
-        return await self._client.set_collection_members(
-            server_collection_id, server_item_ids, order, append=append
-        )
-
-    @override
-    async def upload_art(
-        self,
-        server_collection_id: str,
-        art_type: ArtType,
-        image_bytes: bytes,
-        mime_type: str,
-    ) -> None:
-        await self._client.upload_collection_art(
-            server_collection_id, art_type, image_bytes, mime_type
-        )
-
-
-class PlexSmartCollections(SmartCollections):
-    """Plex's filters: smart collections, their values, labels and Home rows."""
-
-    def __init__(self, provider: PlexProvider) -> None:
-        self._provider = provider
-        self._client = provider.client
-
-    @override
-    async def create(
-        self,
-        library_id: str,
-        title: str,
-        media_type: MediaType,
-        filter_query: str,
-    ) -> ServerCollection:
-        item = await self._client.create_smart_collection(
-            self._provider.section_key(library_id), title, media_type, filter_query
-        )
-        return await _server_collection(
-            self._client, item, _section(self._provider, library_id, media_type)
-        )
-
-    @override
-    async def update_filter(
-        self,
-        server_collection_id: str,
-        library_id: str,
-        media_type: MediaType,
-        filter_query: str,
-    ) -> None:
-        await self._client.update_smart_collection_filter(
-            server_collection_id,
-            self._provider.section_key(library_id),
-            media_type,
-            filter_query,
-        )
-
-    @override
-    async def filter_of(self, server_collection_id: str) -> str:
-        item = await self._client.get_metadata(server_collection_id)
-        content = str((item or {}).get("content") or "")
-        if not content:
-            raise MediaServerError("Plex returned no filter for the smart collection")
-        query = urllib.parse.urlsplit(content).query
-        # The section's item type is part of the URI Overture builds, not the filter.
-        return urllib.parse.urlencode(
-            [
-                pair
-                for pair in urllib.parse.parse_qsl(query, keep_blank_values=True)
-                if pair[0] != "type"
-            ],
-            quote_via=urllib.parse.quote,
-        )
-
-    @override
-    async def filter_choices(
-        self, library_id: str, media_type: MediaType, field: str
-    ) -> list[tuple[str, str]]:
-        return await self._client.get_filter_choices(
-            self._provider.section_key(library_id), media_type, field
-        )
-
-    @override
-    async def item_filter_choices(
-        self, server_item_id: str, field: str
-    ) -> list[tuple[str, str]]:
-        return await self._client.get_item_filter_choices(server_item_id, field)
-
-    @override
-    async def find_matching(
-        self, library_id: str, media_type: MediaType, filter_query: str, size: int
-    ) -> tuple[int, list[str]]:
-        return await self._client.find_matching(
-            self._provider.section_key(library_id), media_type, filter_query, size
-        )
-
-    @override
-    async def order_hubs(
-        self, library_id: str, server_collection_ids: Sequence[str]
-    ) -> None:
-        await self._client.order_collection_hubs(
-            self._provider.section_key(library_id), server_collection_ids
-        )
-
-    @override
-    async def sync_labels(
-        self,
-        library_id: str,
-        media_type: MediaType,
-        label: str,
-        *,
-        add: Mapping[str, Sequence[str]],
-        remove_ids: list[str],
-    ) -> None:
-        await self._client.sync_item_labels(
-            self._provider.section_key(library_id),
-            media_type,
-            label,
-            add=add,
-            remove_ids=remove_ids,
-        )
-
-
-class PlexCollectionThemes(UploadThemes):
-    """Plex keeps a collection's theme as an uploaded MP3."""
-
-    def __init__(self, client: PlexClient) -> None:
-        self._client = client
-
-    @override
-    async def upload(self, server_item_id: str, mp3_bytes: bytes) -> str:
-        """Upload an MP3 as a Plex collection theme."""
-        return await self._client.upload_collection_theme(server_item_id, mp3_bytes)
-
-    @override
-    async def delete(self, server_item_id: str) -> None:
-        """Delete a Plex collection theme."""
-        await self._client.delete_collection_theme(server_item_id)
-
-
-async def _server_collection(
-    client: PlexClient, item: PlexMetadata, section: ServerSection
-) -> ServerCollection:
-    rating_key = str(item["ratingKey"])
-    thumb, art, theme = item.get("thumb"), item.get("art"), item.get("theme")
-    raw_smart = item.get("smart")
-    is_smart = str(raw_smart) in {"1", "true", "True"}
-    return ServerCollection(
-        id=rating_key,
-        title=item.get("title") or "",
-        member_ids=tuple(await client.get_collection_member_ids(rating_key)),
-        media_type=section.media_type,
-        library_id=section.library_id,
-        summary=item.get("summary") or None,
-        sort_title=item.get("titleSort") or None,
-        smart=is_smart,
-        collection_mode=_PLEX_COLLECTION_MODES.get(
-            str(item.get("collectionMode", "-1"))
-        ),
-        order_type=_PLEX_COLLECTION_ORDERS.get(str(item.get("collectionSort", "0"))),
-        collection_filtering=_PLEX_COLLECTION_FILTERING.get(
-            str(item.get("collectionFilterBasedOnUser", "0"))
-        ),
-        thumb_url=await client.asset_url(thumb) if thumb else None,
-        art_url=await client.asset_url(art) if art else None,
-        theme_id=str(theme) if theme else None,
-        added_at=parse_utc_datetime(item.get("addedAt")),
-    )
-
-
-def _section(
-    provider: PlexProvider, library_id: str, media_type: MediaType
-) -> ServerSection:
-    """The library a collection was just made in, as far as it is needed."""
-    return ServerSection(
-        key=provider.section_key(library_id),
-        title="",
-        media_type=media_type,
-        library_id=library_id,
-    )
 
 
 def _to_server_item(
@@ -766,7 +556,7 @@ def _to_server_item(
     # Plex leaves out zero counts and offsets.
     plays = metadata.get("viewCount") or 0
     leaves = metadata.get("leafCount") or 0
-    server_item = ServerItem(
+    return ServerItem(
         id=rating_key,
         title=metadata.get("title", ""),
         sort_title=metadata.get("titleSort") or None,
@@ -793,17 +583,8 @@ def _to_server_item(
         labels=_plex_tags(metadata.get("Label")),
         content_rating=metadata.get("contentRating") or None,
         edition=(metadata.get("editionTitle") or None) if movie else None,
-        # A movie comes in each of its versions' resolutions; a show's
-        # episodes are read for the whole section.
-        resolutions=tuple(
-            dict.fromkeys(
-                resolution
-                for version in media
-                if (resolution := version.get("videoResolution"))
-            )
-        )
-        if movie
-        else (),
+        # A show's episodes are read for the whole section.
+        streams=_movie_streams(media) if movie else None,
         critic_rating=_rating(metadata.get("rating")),
         audience_rating=_rating(metadata.get("audienceRating")),
         user_rating=_rating(metadata.get("userRating")),
@@ -824,6 +605,3 @@ def _to_server_item(
         server_added_at=parse_utc_datetime(metadata.get("addedAt")),
         server_updated_at=parse_utc_datetime(metadata.get("updatedAt")),
     )
-    if movie:
-        _plex_stream_metadata(media).apply_to(server_item, movie=True)
-    return server_item

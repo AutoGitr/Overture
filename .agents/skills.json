@@ -39,12 +39,6 @@
       "commit": "e53a142a2420e8cd812cfe9ed0484ab01bc856aa",
       "sha256": "fbe54c4c65d1e97c2fedc5c46381efc90d301a9d05b92690e2f577bfb907ab0c"
     },
-    "playwright-best-practices": {
-      "github": "currents-dev/playwright-best-practices-skill",
-      "path": "playwright-best-practices",
-      "commit": "283d5cbc5d11aac1abda058b16ad22c317d54dc0",
-      "sha256": "2b333994f6aeca15b2a3f46b327d817b4a497d9f10d6100abc0e4d07b32c0b0a"
-    },
     "playwright-cli": {
       "npm": "playwright-core",
       "path": "lib/tools/skills/playwright-cli"

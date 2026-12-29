@@ -20,7 +20,7 @@ const summaries = Array.from({ length: TITLES }, (_, index) =>
     server_added_at: new Date(Date.UTC(2020, 0, 1) + index * 3_600_000).toISOString(),
   }),
 );
-const response: MediaItemListResponse = { items: summaries, total: TITLES };
+const response: MediaItemListResponse = { items: summaries };
 const body = JSON.stringify(response);
 const listKey = listItemsOptions({ query: { media_type: "movie" } }).queryKey;
 

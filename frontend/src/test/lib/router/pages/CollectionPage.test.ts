@@ -1,6 +1,9 @@
 import { fireEvent, screen, waitFor } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it } from "vitest";
-import { listCollectionsOptions } from "../../../../generated/rest/@tanstack/svelte-query.gen";
+import {
+  getCollectionOptions,
+  listCollectionsOptions,
+} from "../../../../generated/rest/@tanstack/svelte-query.gen";
 import { queryClient } from "../../../../lib/rest/queryClient";
 import CollectionPage from "../../../../lib/router/pages/CollectionPage.svelte";
 import { navigate } from "../../../../lib/router/routes";
@@ -29,7 +32,7 @@ describe("CollectionPage", () => {
       "/api/collections/defaults": {},
       "/api/collection-groups": [],
       "/api/library/libraries": [],
-      "/api/library/items": { items: [], total: 0 },
+      "/api/library/items": { items: [] },
       "/api/collections/12": action,
     });
     await openCollection("12-action");
@@ -45,7 +48,7 @@ describe("CollectionPage", () => {
       "/api/collections/defaults": {},
       "/api/collection-groups": [],
       "/api/library/libraries": [],
-      "/api/library/items": { items: [], total: 0 },
+      "/api/library/items": { items: [] },
       "/api/collections/12": collection({
         id: 12,
         title: "1990s",
@@ -77,7 +80,7 @@ describe("CollectionPage", () => {
       "/api/collections/defaults": {},
       "/api/collection-groups": [],
       "/api/library/libraries": [],
-      "/api/library/items": { items: [], total: 0 },
+      "/api/library/items": { items: [] },
       "/api/collections/12/art/poster/sources": { sources: {} },
       "/api/collections/12": async () => detail,
     });
@@ -102,7 +105,7 @@ describe("CollectionPage", () => {
       "/api/collections/defaults": {},
       "/api/collection-groups": [],
       "/api/library/libraries": [],
-      "/api/library/items": { items: [], total: 0 },
+      "/api/library/items": { items: [] },
       "/api/collections/12": () =>
         Response.json({ detail: "Collection not found" }, { status: 404 }),
     });
@@ -136,7 +139,7 @@ describe("CollectionPage", () => {
       "/api/collections/defaults": {},
       "/api/collection-groups": [],
       "/api/library/libraries": [],
-      "/api/library/items": { items: [], total: 0 },
+      "/api/library/items": { items: [] },
       "/api/collections/12": () =>
         available
           ? Response.json(action)
@@ -162,7 +165,6 @@ describe("CollectionPage", () => {
       "/api/collections/defaults": {},
       "/api/collection-groups": [],
       "/api/library/libraries": [],
-      "/api/library/items": { items: [], total: 0 },
       "/api/tmdb/collections/10": { tmdb_id: 10, title: "Alien Collection", items: [] },
     });
     await navigate("/collections/new", { search: { tmdb_id: 10 } });
@@ -170,8 +172,26 @@ describe("CollectionPage", () => {
     await screen.findByRole("button", { name: "Retry TMDB collection" });
 
     outage.restore();
-    await retryEach("libraries", "library items", "TMDB collection", "collection groups");
+    await retryEach("libraries", "TMDB collection", "collection groups");
 
     await waitFor(() => expect(screen.getByDisplayValue("Alien Collection")).toBeInTheDocument());
+  });
+
+  it("offers to read again each thing a saved collection's form is missing", async () => {
+    const outage = mockOutage({
+      "/api/collection-groups": [],
+      "/api/library/libraries": [],
+      "/api/library/items": { items: [] },
+    });
+    queryClient.setQueryData(
+      getCollectionOptions({ path: { collection_id: 12 } }).queryKey,
+      action,
+    );
+    await openCollection("12-action");
+    renderWithQueryClient(CollectionPage);
+    expect(await screen.findAllByRole("button", { name: "Retry library items" })).toHaveLength(2);
+
+    outage.restore();
+    await retryEach("libraries", "library items", "collection groups");
   });
 });

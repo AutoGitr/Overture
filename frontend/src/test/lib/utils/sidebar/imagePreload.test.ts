@@ -62,8 +62,7 @@ describe("image preloading", () => {
     preloadImages(["/hovered"], "hover");
     // The window moved: the old one is no longer wanted.
     preloadImages(["/new-window"], "sidebar");
-    // Each failure starts the next image, which this loop must not reach.
-    // eslint-disable-next-line unicorn/no-useless-spread
+    // eslint-disable-next-line unicorn/no-useless-spread -- each failure starts the next image, which this loop must not reach
     for (const image of [...FakeImage.started]) image.dispatchEvent(new Event("error"));
 
     expect(startedSources()).toEqual([

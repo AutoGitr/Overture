@@ -18,8 +18,6 @@ lazy from overture.schemas.catalog import (
     CatalogEnabledRequest,
     CatalogEntryDetail,
     CatalogEntryRow,
-    CatalogRecord,
-    CatalogSources,
     CatalogStatus,
     ContributionIssue,
 )
@@ -71,28 +69,6 @@ async def sync_catalog_now(catalog: CatalogDep) -> StatusResponse:
     return await catalog.sync_now()
 
 
-@router.get("/items/{item_id}/sources")
-async def get_catalog_sources(
-    item_id: ItemIdPath, catalog: CatalogDep
-) -> CatalogSources:
-    """Return catalog sources, including a normal not-found result."""
-    return await catalog.records.sources_for_item(item_id)
-
-
-@router.get("/items/{item_id}/record")
-async def get_catalog_record(item_id: ItemIdPath, catalog: CatalogDep) -> CatalogRecord:
-    """Return catalog record."""
-    return await catalog.records.for_item(item_id)
-
-
-@router.get("/collections/{collection_id}/record")
-async def get_catalog_collection_record(
-    collection_id: CollectionIdPath, catalog: CatalogDep
-) -> CatalogRecord:
-    """Return the catalog record of a library collection."""
-    return await catalog.records.for_collection(collection_id)
-
-
 # The issue carries the title's selections, so it refreshes with the library.
 @router.get("/items/{item_id}/issue", tags=["library"])
 async def get_catalog_item_issue(
@@ -109,14 +85,6 @@ async def get_catalog_collection_issue(
 ) -> ContributionIssue:
     """Return a prefilled issue contributing a collection's art and theme."""
     return await catalog.issues.for_collection(collection_id)
-
-
-@router.get("/catalog/{media_type}/{entry_key}/record")
-async def get_catalog_entry_record(
-    media_type: CatalogMediaTypePath, entry_key: EntryKeyPath, catalog: CatalogDep
-) -> CatalogRecord:
-    """Return the catalog record an entry name identifies."""
-    return await catalog.records.for_entry(media_type, entry_key)
 
 
 @router.get("/catalog/counts", responses=_CATALOG_OFF)

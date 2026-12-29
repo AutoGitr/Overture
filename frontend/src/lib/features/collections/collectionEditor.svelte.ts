@@ -1,5 +1,4 @@
 import { createMutation } from "@tanstack/svelte-query";
-import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import {
   deleteCollectionMutation,
   getCollectionOptions,
@@ -11,11 +10,8 @@ import type {
   CollectionDetail,
   CollectionOrder,
   CollectionRead,
-  CollectionRuleWriteOutput,
   DeleteCollectionData,
-  FilterGroupOutput,
   LibrarySectionRead,
-  MediaItemSummary,
   MediaType,
 } from "../../../generated/rest/types.gen";
 import { storeCollectionDetail } from "../../rest/cache";
@@ -24,20 +20,14 @@ import { closeCollection } from "../../router/routes";
 import { chooseAction, confirmAction, createNotifier } from "../../stores/notificationState.svelte";
 import { settingsState } from "../../stores/settingsState.svelte";
 import { emptyGroup } from "../../utils/collections/collectionCriteria";
-import {
-  collectionBody,
-  CollectionRuleForm,
-  defaultRule,
-  setLibrary,
-} from "./collectionFormShared.svelte";
-import { CriteriaPreview } from "./criteriaPreview.svelte";
+import { CollectionRuleForm, type EditedRule } from "./collectionFormShared.svelte";
 import { draftOf } from "../../utils/draft.svelte";
-import { errorMessage } from "../../utils/errors";
+import { DEFAULT_COLLECTION_RULE } from "../../../generated/settings";
 import type { CollectionOptions as Capabilities } from "../libraries.svelte";
 import { openSync } from "./syncShortcut";
 
 /** The part of a saved collection's rule its form edits. */
-function editableRule(saved: CollectionDetail | null): CollectionRuleWriteOutput | null {
+function editableRule(saved: CollectionDetail | null): EditedRule | null {
   if (!saved?.rule) return null;
   const {
     last_error: _error,
@@ -52,29 +42,22 @@ function editableRule(saved: CollectionDetail | null): CollectionRuleWriteOutput
 export class CollectionEditor extends CollectionRuleForm {
   readonly defaults;
   readonly options: Capabilities;
-  /** Criteria of a library just left, so swapping one for another keeps them. */
-  readonly lastCriteria = new SvelteMap<MediaType, FilterGroupOutput>();
-  readonly creating = false;
   // Drafts reset when saved fields change, not when unrelated collection data changes.
-  private readonly savedTitle = $derived.by(() => this.current().title);
+  private readonly savedTitle = $derived.by(() => this.row().title);
   title = $derived(this.savedTitle);
-  private readonly savedGroup = $derived.by(() => this.current().collection_group);
+  private readonly savedGroup = $derived.by(() => this.row().collection_group);
   // Only a collection Overture manages has an editor, and every one names a group.
   collectionGroup = $derived(this.savedGroup ?? "");
-  private readonly savedTmdbId = $derived.by(() => this.current().tmdb_collection_id);
+  private readonly savedTmdbId = $derived.by(() => this.row().tmdb_collection_id);
   tmdbCollectionId = $derived(this.savedTmdbId);
   /** The saved rule's editable part, taken once its details load. */
-  readonly #rule = draftOf(() => editableRule(this.saved()), defaultRule());
+  readonly #rule = draftOf(() => editableRule(this.saved()), DEFAULT_COLLECTION_RULE);
   get rule() {
     return this.#rule.current;
   }
-  set rule(rule: CollectionRuleWriteOutput) {
+  set rule(rule: EditedRule) {
     this.#rule.current = rule;
   }
-
-  memberSearch = $state("");
-  draggingMemberId = $state<number | null>(null);
-  readonly preview: CriteriaPreview;
 
   private readonly updateRequest = createMutation(() => updateCollectionMutation());
   private readonly membersRequest = createMutation(() => setCollectionMembersMutation());
@@ -82,32 +65,28 @@ export class CollectionEditor extends CollectionRuleForm {
   private readonly orphanRequest = createMutation(() => orphanCollectionMutation());
   private readonly feedback = createNotifier();
 
-  private readonly current: () => CollectionRead;
+  private readonly row: () => CollectionRead;
   /** Its rule and members, null while they load. */
   private readonly saved: () => CollectionDetail | null;
   protected readonly libraries: () => LibrarySectionRead[];
 
   /** Edits a collection Overture manages; an unmanaged one is only adopted. */
   constructor(
-    current: () => CollectionRead,
+    row: () => CollectionRead,
     saved: () => CollectionDetail | null,
     libraries: () => LibrarySectionRead[],
   ) {
     super();
-    this.current = current;
+    this.row = row;
     this.saved = saved;
     this.libraries = libraries;
     const queries = this.formQueries();
     this.defaults = queries.defaults;
     this.options = queries.options;
-    this.preview = new CriteriaPreview(
-      () => this,
-      () => this.collectionId,
-    );
   }
 
   get collection() {
-    return this.current();
+    return this.row();
   }
 
   /** Its members in their order; none are known while its details load. */
@@ -122,7 +101,7 @@ export class CollectionEditor extends CollectionRuleForm {
     );
   }
   setLibrary(libraryId: string, chosen: boolean) {
-    setLibrary(this, libraryId, chosen, emptyGroup());
+    this.chooseLibrary(libraryId, chosen, emptyGroup());
   }
   /** Its collection set decides the criteria and title of a generated collection. */
   get generated() {
@@ -130,22 +109,7 @@ export class CollectionEditor extends CollectionRuleForm {
   }
   /** Append keeps members a sync no longer matches, so members can be added by hand too. */
   get manualMembersAllowed() {
-    return (
-      this.collection.kind !== "smart" &&
-      (this.saved()?.rule?.sync_mode ?? this.saved()?.effective_sync_mode) === "append"
-    );
-  }
-
-  availableMembers(libraryItems: MediaItemSummary[]) {
-    const query = this.memberSearch.trim().toLowerCase();
-    if (!query) return [];
-    const memberIds = new SvelteSet(this.memberIds);
-    return libraryItems.filter(
-      (item) =>
-        item.library_ids.some((id) => this.collection.library_ids.includes(id)) &&
-        !memberIds.has(item.id) &&
-        item.title.toLowerCase().includes(query),
-    );
+    return this.collection.kind !== "smart" && this.saved()?.effective_sync_mode === "append";
   }
 
   /** Why the form cannot be saved yet, or null when it can. */
@@ -166,7 +130,7 @@ export class CollectionEditor extends CollectionRuleForm {
 
   /** The saved collection this edits. */
   get collectionId(): number {
-    return this.current().id;
+    return this.row().id;
   }
 
   private get target() {
@@ -174,14 +138,7 @@ export class CollectionEditor extends CollectionRuleForm {
   }
 
   private async perform(action: () => Promise<void>): Promise<boolean> {
-    if (this.busy) return false;
-    try {
-      await action();
-      return true;
-    } catch (error) {
-      this.feedback.error(errorMessage(error, "Could not update the collection"));
-      return false;
-    }
+    return this.busy ? false : this.feedback.attempt("Could not update the collection", action);
   }
 
   /** Start the form over from the saved collection, as after a change saved elsewhere. */
@@ -197,7 +154,7 @@ export class CollectionEditor extends CollectionRuleForm {
 
   /** Save in Overture; with `sync`, then open Sync with only this collection chosen. */
   async save(sync = false) {
-    const body = collectionBody(this);
+    const body = this.body();
     return this.perform(async () => {
       const saved = await this.updateRequest.mutateAsync({ ...this.target, body });
       storeCollectionDetail(saved);
@@ -222,24 +179,13 @@ export class CollectionEditor extends CollectionRuleForm {
   }
 
   async addMember(id: number) {
-    return this.memberIds.includes(id)
-      ? Promise.resolve(false)
-      : this.setMembers([...this.memberIds, id]);
+    return this.setMembers([...this.memberIds, id]);
   }
 
-  async moveMember(id: number, targetIndex: number) {
-    const ids = [...this.memberIds];
-    const fromIndex = ids.indexOf(id);
-    if (
-      fromIndex === -1 ||
-      targetIndex < 0 ||
-      targetIndex >= ids.length ||
-      fromIndex === targetIndex
-    ) {
-      return false;
-    }
-    ids.splice(fromIndex, 1);
-    ids.splice(targetIndex, 0, id);
+  /** Put a member where *target*, another one, is. */
+  async moveMember(id: number, target: number) {
+    const ids = this.memberIds.filter((member) => member !== id);
+    ids.splice(this.memberIds.indexOf(target), 0, id);
     return this.setMembers(ids, "custom");
   }
 

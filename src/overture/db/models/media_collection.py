@@ -17,7 +17,6 @@ lazy from overture.db.columns import enum_type, typed_columns
 lazy from overture.db.models.asset import Asset
 lazy from overture.db.models.collection_group import CollectionGroup
 lazy from overture.db.models.collection_rule import CollectionRule
-lazy from overture.db.models.download_job import DownloadJob
 lazy from overture.db.models.library import Library
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.domain import (
@@ -27,6 +26,7 @@ lazy from overture.domain import (
     CollectionOrder,
     MediaType,
 )
+lazy from overture.utils.present import present
 lazy from overture.utils.time import utc_now
 
 
@@ -86,8 +86,6 @@ class MediaCollection(SQLModel, table=True):
     #: sends them in place of the server's, even when it only appends.
     unsynced_members: bool = Field(default=False, nullable=False)
 
-    # Unset until a sync lists the collection; such rows are not shown.
-    last_synced_at: datetime | None = None
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime | None = None
     group: Optional["CollectionGroup"] = Relationship(
@@ -108,11 +106,6 @@ class MediaCollection(SQLModel, table=True):
         back_populates="collection",
         cascade_delete=True,
         sa_relationship_kwargs={"lazy": "selectin", "order_by": "CollectionLibrary.id"},
-    )
-    download_jobs: list["DownloadJob"] = Relationship(
-        back_populates="collection",
-        cascade_delete=True,
-        sa_relationship_kwargs={"lazy": "raise"},
     )
     memberships: list["MediaCollectionMember"] = Relationship(
         back_populates="collection",
@@ -196,7 +189,6 @@ class CollectionLibrary(SQLModel, table=True):
         default=None,
         foreign_key="media_collections.id",
         ondelete="CASCADE",
-        index=True,
         nullable=False,
     )
     library_id: str
@@ -225,9 +217,7 @@ class CollectionLibrary(SQLModel, table=True):
         Raises:
             ValueError: When the server holds no collection for it yet.
         """
-        if self.server_item_id is None:
-            raise ValueError("The library has no server collection yet")
-        return self.server_item_id
+        return present(self.server_item_id, "The library's server collection")
 
 
 class MediaCollectionMember(SQLModel, table=True):

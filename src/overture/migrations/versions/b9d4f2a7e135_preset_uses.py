@@ -45,8 +45,3 @@ def upgrade() -> None:
             name="ck_preset_uses_definition_json",
         ),
     )
-
-
-def downgrade() -> None:
-    """What was saved stays; only the record of its preset goes."""
-    op.drop_table("preset_uses")

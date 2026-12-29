@@ -20,12 +20,11 @@ it. Overture follows [Semantic Versioning](https://semver.org/):
 Release `main` with one command:
 
 ```sh
-bash scripts/release.sh X.Y.Z
+bash scripts/release.sh patch|minor|major
 ```
 
 It checks that `main` matches `origin` and that every workflow its push
-started passed, that `X.Y.Z` is the next patch, minor or major version after
-the newest one in use, and that a ruleset still protects `v*` tags. It then
+started passed, and that a ruleset still protects `v*` tags. It then
 starts the **Release check** workflow on that commit: the native Linux
 qualification and the capacity and soak validation, which CI leaves to
 releases. While that runs, it sets the version across `pyproject.toml`,
@@ -36,9 +35,8 @@ release commit and `vX.Y.Z` tag together.
 
 ### What the workflow does
 
-The workflow runs CI, native Linux qualification and release validation,
-builds the `x86_64` and `arm64` native archives, pushes the `amd64` and `arm64`
-image by digest,
+The workflow runs CI and the native Linux qualification, builds the `x86_64`
+and `arm64` native archives, pushes the `amd64` and `arm64` image by digest,
 scans and signs it, attaches SBOMs and provenance, and smoke-tests both
 platforms. Only then does it add the container tags (`X.Y.Z`, `X.Y`, `X` and
 `latest`) and create the GitHub release, whose notes are the version's
@@ -72,13 +70,12 @@ index is tagged.
 ## Repository settings
 
 Protect `main` and `v*` tags, require only the `ci-result` check, which passes
-once every CI job a change needs has passed, and keep Actions permissions
+once every CI job has passed, and keep Actions permissions
 read-only by default. CodeQL runs only when analysed code changes, so it is
 not a required check.
 
 Repository labels are defined in `.github/labels.json`. Preview changes with
-`uv run --locked python -m scripts.sync_labels`; use `--apply` to reconcile them
-or `--check` to detect drift.
+`uv run --locked python -m scripts.sync_labels`; `--apply` makes them match.
 
 ## Documentation deployment
 

@@ -1,11 +1,12 @@
 """Which layer may import which, read from the code itself."""
 
 lazy import ast
-lazy from collections.abc import Iterator, Mapping
+lazy from collections.abc import Iterator
 lazy from graphlib import TopologicalSorter
 lazy from pathlib import Path
 
 lazy import pytest
+lazy import sqlmodel
 
 lazy import overture
 
@@ -40,7 +41,7 @@ ALLOWED: dict[str, frozenset[str]] = {
             "utils",
             "version",
         ),
-        "ws": ("domain", "schemas", "utils"),
+        "ws": ("schemas", "utils"),
         "jobs": ("db", "domain", "schemas", "utils", "ws"),
         "services": (
             "catalog_contract",
@@ -79,7 +80,6 @@ ALLOWED: dict[str, frozenset[str]] = {
             "jobs",
             "media_servers",
             "runtime_paths",
-            "schemas",
             "services",
             "utils",
             "version",
@@ -111,10 +111,6 @@ ALLOWED: dict[str, frozenset[str]] = {
         "__main__": ("cli",),
     }.items()
 }
-
-#: The one deliberate import cycle: table models name each other in their
-#: relationships.
-MODELS = "overture.db.models."
 
 #: What opening or ending a transaction looks like.
 TRANSACTION_CALLS = {"read_session", "write_session", "commit", "rollback"}
@@ -263,42 +259,18 @@ def test_transactions_belong_to_services() -> None:
     )
 
 
-def _cycles(graph: Mapping[str, set[str]]) -> list[set[str]]:
-    """The strongly connected groups of a graph's nodes, by Tarjan's algorithm."""
-    order: dict[str, int] = {}
-    low: dict[str, int] = {}
-    stack: list[str] = []
-    found: list[set[str]] = []
-
-    def visit(module: str) -> None:
-        order[module] = low[module] = len(order)
-        stack.append(module)
-        for target in graph[module]:
-            if target not in order:
-                visit(target)
-                low[module] = min(low[module], low[target])
-            elif target in stack:
-                low[module] = min(low[module], order[target])
-        if low[module] == order[module]:
-            group = {stack.pop()}
-            while module not in group:
-                group.add(stack.pop())
-            if len(group) > 1:
-                found.append(group)
-
-    for module in graph:
-        if module not in order:
-            visit(module)
-    return found
-
-
-def test_modules_import_each_other_in_one_direction() -> None:
-    cycles = [
-        sorted(group)
-        for group in _cycles(IMPORTS)
-        if not all(module.startswith(MODELS) for module in group)
-    ]
-    assert not cycles
+def test_what_sqlmodel_exports_is_imported_from_it() -> None:
+    """SQLModel is the persistence layer; SQLAlchemy only provides the rest."""
+    exported = set(dir(sqlmodel))
+    assert [
+        f"{module}: {alias.name}"
+        for module, (_, tree) in SOURCES.items()
+        if ".migrations." not in module
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module == "sqlalchemy"
+        for alias in node.names
+        if alias.name in exported
+    ] == []
 
 
 def _part(module: str) -> str:
@@ -319,7 +291,7 @@ def test_the_parts_of_a_layer_import_each_other_in_one_direction() -> None:
             for target in targets
             if _layer(target) == _layer(module) and _part(target) != _part(module)
         }
-    assert [sorted(group) for group in _cycles(parts)] == []
+    TopologicalSorter(parts).prepare()
 
 
 def test_every_top_level_module_has_a_declared_layer() -> None:

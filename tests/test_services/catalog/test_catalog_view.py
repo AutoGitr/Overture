@@ -9,12 +9,9 @@ lazy import pytest
 lazy from sqlmodel import select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from overture.config import Settings
 lazy from overture.db.ledger import Destination, Evidence, observe, place, read_asset
 lazy from overture.db.models.catalog import (
-    CatalogCollection,
     CatalogDraft,
-    CatalogItem,
 )
 lazy from overture.db.models.media_collection import CollectionLibrary
 lazy from overture.db.models.media_item import MediaItem
@@ -30,6 +27,7 @@ lazy from overture.domain import (
     MediaType,
     ServerAsset,
 )
+lazy from overture.repositories.catalog import CatalogRepository
 lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.schemas.asset_runs import ThemeRunRequest
 lazy from overture.schemas.catalog import (
@@ -39,7 +37,6 @@ lazy from overture.schemas.catalog import (
     CatalogSyncStats,
 )
 lazy from overture.services.asset_runs.plan import plan_run
-lazy from overture.services.catalog import staging
 lazy from overture.services.catalog.browse import CatalogBrowser
 lazy from overture.services.catalog.export import REPORT_NAME, export_selections
 lazy from overture.services.catalog.index import NO_THEME
@@ -59,11 +56,11 @@ lazy from overture.utils.hashing import text_digest
 lazy from overture.utils.time import utc_now
 lazy from tests.helpers.asset_run_helpers import enable_catalog
 lazy from tests.helpers.catalog_payloads import (
-    catalog_jsonl,
     catalog_payload,
+    import_catalog,
 )
 lazy from tests.helpers.collection_helpers import managing_rule, stored_collection
-lazy from tests.helpers.factories import seed_asset, seed_theme
+lazy from tests.helpers.factories import catalog_entry, seed_asset, seed_theme
 
 COLLECTION: dict[str, Any] = {
     "media_type": "collection",
@@ -78,44 +75,35 @@ COLLECTION: dict[str, Any] = {
 }
 
 
-async def _import_catalog(
-    session: AsyncSession, tmp_path: Path, app_config: Settings
-) -> CatalogSyncStats:
+async def _import_catalog(session: AsyncSession) -> CatalogSyncStats:
     payload = catalog_payload()
     payload["entries"].append(COLLECTION)
-    path, stage = tmp_path / "catalog.jsonl", tmp_path / "stage.sqlite"
-    path.write_bytes(catalog_jsonl(payload))
-    await staging.prepare(path, stage, app_config=app_config)
-    stats = CatalogSyncStats()
-    await staging.replace(session, stage, stats)
-    await session.commit()
-    return stats
+    return await import_catalog(session, payload)
 
 
 @pytest.fixture
 async def browser(
     db_session: AsyncSession,
-    tmp_path: Path,
     *,
-    app_config: Settings,
     database: Database,
 ) -> CatalogBrowser:
-    await _import_catalog(db_session, tmp_path, app_config)
+    await _import_catalog(db_session)
     await enable_catalog(db_session)
     return CatalogBrowser(database=database)
 
 
-async def test_collection_entries_are_stored_apart_from_titles(
-    db_session: AsyncSession, tmp_path: Path, *, app_config: Settings
+async def test_collection_entries_are_counted_apart_from_titles(
+    db_session: AsyncSession,
 ) -> None:
-    stats = await _import_catalog(db_session, tmp_path, app_config)
+    stats = await _import_catalog(db_session)
 
     assert (stats.items, stats.movies, stats.shows, stats.collections) == (2, 1, 1, 1)
-    (collection,) = (await db_session.exec(select(CatalogCollection))).all()
-    assert (collection.tmdb_id, collection.youtube_id_themerrdb) == (
-        10,
-        "JG5OsfOuEy0",
+    collections = await CatalogRepository(db_session).list_entries(
+        CatalogMediaType.COLLECTION
     )
+    assert [
+        (entry["tmdb_id"], entry["youtube_id_themerrdb"]) for entry in collections
+    ] == [(10, "JG5OsfOuEy0")]
 
 
 async def test_a_row_does_not_link_a_title_another_id_says_is_different(
@@ -136,12 +124,10 @@ async def test_a_row_does_not_link_a_title_another_id_says_is_different(
 
 async def test_the_catalog_view_needs_overturedb_enabled(
     db_session: AsyncSession,
-    tmp_path: Path,
     *,
-    app_config: Settings,
     database: Database,
 ) -> None:
-    await _import_catalog(db_session, tmp_path, app_config)
+    await _import_catalog(db_session)
     await save_schedule(db_session, CATALOG_SCHEDULE, enabled=False)
     await db_session.commit()
     browser = CatalogBrowser(database=database)
@@ -160,7 +146,6 @@ async def test_rows_link_to_what_the_library_holds(
             server_item_id="saga",
             media_type=MediaType.MOVIE,
             tmdb_collection_id=10,
-            last_synced_at=utc_now(),
         )
     )
     await db_session.commit()
@@ -337,7 +322,6 @@ async def test_export_puts_drafts_first_then_selections_and_collection_themes(
                     media_type=MediaType.MOVIE,
                     title="Star Wars",
                     tmdb_collection_id=10,
-                    last_synced_at=utc_now(),
                 ),
                 "collection1",
             ),
@@ -421,7 +405,6 @@ async def test_correcting_a_drafts_only_identity_keeps_it_editable_and_exportabl
                 media_type=MediaType.MOVIE,
                 title="Old title",
                 tmdb_collection_id=10,
-                last_synced_at=utc_now(),
             ),
             "collection1",
         )
@@ -500,19 +483,14 @@ async def test_discarding_exported_drafts_keeps_those_the_export_left_out(
 
 async def test_no_theme_is_imported_drafted_and_skipped_by_theme_runs(
     db_session: AsyncSession,
-    tmp_path: Path,
     *,
-    app_config: Settings,
     database: Database,
 ) -> None:
     payload = catalog_payload()
     payload["entries"].append(
         {**COLLECTION, "youtube_id_themerrdb": None, "no_theme": True}
     )
-    path, stage = tmp_path / "catalog.jsonl", tmp_path / "stage.sqlite"
-    path.write_bytes(catalog_jsonl(payload))
-    await staging.prepare(path, stage, app_config=app_config)
-    await staging.replace(db_session, stage, CatalogSyncStats())
+    await import_catalog(db_session, payload)
     await enable_catalog(db_session)
     db_session.add(
         stored_collection(
@@ -521,7 +499,6 @@ async def test_no_theme_is_imported_drafted_and_skipped_by_theme_runs(
             media_type=MediaType.MOVIE,
             title="Star Wars",
             tmdb_collection_id=10,
-            last_synced_at=utc_now(),
         )
     )
     await db_session.flush()
@@ -565,8 +542,8 @@ async def test_a_collection_needs_no_theme_its_catalog_or_settings_rule_out(
     """OvertureDB's trusted No theme flag, or its settings, leave it complete."""
     async with database.write_session() as session:
         await enable_catalog(session)
-        entry = CatalogCollection(tmdb_id=10, title="Saga", no_theme=no_theme)
-        session.add(entry)
+        stored = catalog_entry("collection", tmdb_id=10, no_theme=no_theme)
+        session.add(stored)
         settings = await get_app_settings(session)
         settings.collection_themes = themes
         session.add(settings)
@@ -585,13 +562,15 @@ async def test_a_collection_needs_no_theme_its_catalog_or_settings_rule_out(
     assert theme.needed is needed
     assert theme.status is (AssetStatus.MISSING if needed else AssetStatus.COMPLETE)
     policy = resolve_policy(settings)
-    read = collection_read(row, entry, policy, copies=row.copies, settings=settings)
+    read = collection_read(
+        row, stored.entry, policy, copies=row.copies, settings=settings
+    )
     assert read.assets.theme.needed is needed
     # Only the catalog's own flag completes its theme, never the collection's policy.
     assert read.catalog_complete is no_theme
     distrusted = collection_read(
         row,
-        entry,
+        stored.entry,
         policy,
         copies=row.copies,
         settings=AppSettings(overturedb_no_theme=False),
@@ -606,8 +585,7 @@ async def test_a_title_needs_the_theme_another_titles_entry_says_none_of(
     async with database.write_session() as session:
         await enable_catalog(session)
         session.add(
-            CatalogItem(
-                media_type=MediaType.MOVIE,
+            catalog_entry(
                 tmdb_id=604,
                 imdb_id="tt0234215",
                 no_theme=True,
@@ -659,17 +637,9 @@ def test_a_collection_names_the_image_its_lead_copy_shows() -> None:
 async def test_a_catalog_of_collections_alone_replaces_the_stored_titles(
     browser: CatalogBrowser,
     db_session: AsyncSession,
-    tmp_path: Path,
-    app_config: Settings,
 ) -> None:
     payload = {**catalog_payload(), "entries": [COLLECTION]}
-    path, stage = tmp_path / "next.jsonl", tmp_path / "next.sqlite"
-    path.write_bytes(catalog_jsonl(payload))
-    await staging.prepare(path, stage, app_config=app_config)
-
-    stats = CatalogSyncStats()
-    await staging.replace(db_session, stage, stats)
-    await db_session.commit()
+    stats = await import_catalog(db_session, payload)
 
     assert (stats.movies, stats.shows, stats.seasons) == (0, 0, 0)
     detail = await browser.get_entry(CatalogMediaType.COLLECTION, "tmdb-10")
@@ -681,11 +651,7 @@ async def test_a_catalog_of_collections_alone_replaces_the_stored_titles(
 async def test_a_movie_the_catalog_gives_no_theme_shows_it(
     browser: CatalogBrowser, db_session: AsyncSession
 ) -> None:
-    db_session.add(
-        CatalogItem(
-            media_type=MediaType.MOVIE, tmdb_id=77, title="Silent", no_theme=True
-        )
-    )
+    db_session.add(catalog_entry(tmdb_id=77, title="Silent", no_theme=True))
     movie = MediaItem(id=77, media_type=MediaType.MOVIE, title="Silent", tmdb_id=77)
     db_session.add(movie)
     await db_session.commit()
@@ -708,7 +674,7 @@ async def test_a_draft_takes_only_links_overturedb_accepts(
     for change, reason in (
         (
             CatalogDraftUpdate(poster_url="https://art.example.test/poster.jpg"),
-            "won't accept art from art.example.test",
+            "Artwork must come from",
         ),
         (
             CatalogDraftUpdate(
@@ -742,7 +708,7 @@ async def test_a_draft_that_changes_nothing_is_not_kept(
 async def test_a_draft_cannot_take_the_identity_of_another(
     browser: CatalogBrowser, db_session: AsyncSession
 ) -> None:
-    db_session.add(CatalogItem(media_type=MediaType.SHOW, title="Other", tmdb_id=77))
+    db_session.add(catalog_entry(media_type=MediaType.SHOW, title="Other", tmdb_id=77))
     await db_session.commit()
     await browser.save_draft(
         CatalogMediaType.SHOW, "tmdb-1396", CatalogDraftUpdate(title="Renamed")

@@ -4,7 +4,7 @@ lazy import os
 lazy from collections.abc import AsyncIterator, Collection
 lazy from datetime import UTC, datetime
 lazy from pathlib import Path
-lazy from typing import Any, override
+lazy from typing import override
 
 lazy import pytest
 lazy from PIL import Image
@@ -12,23 +12,24 @@ lazy from sqlalchemy.ext.asyncio import async_sessionmaker
 lazy from sqlmodel import select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from overture.catalog_contract.contract import is_object
 lazy from overture.config import Settings
+lazy from overture.db.ledger import read_asset
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.media_item_copy import MediaItemCopy
 lazy from overture.db.session import Database
 lazy from overture.domain import (
+    AssetStatus,
     JobOutcome,
     MediaType,
     ServerAsset,
     ServerType,
     TermKind,
 )
-lazy from overture.media_servers.adapters import ServerItem, SyncItemResult
+lazy from overture.media_servers.adapters import ServerItem
 lazy from overture.media_servers.errors import MediaServerError
-lazy from overture.media_servers.jellyfin import JellyfinProvider
+lazy from overture.media_servers.jellyfin.provider import JellyfinProvider
 lazy from overture.repositories.terms import TermRepository
-lazy from overture.services.sync.reconciler import LibraryReconciler, ServerTurn
+lazy from overture.services.sync import reconciler as reconciler_module
 lazy from overture.utils.audio import ThemeAudioMetadata
 lazy from overture.utils.failures import UNEXPECTED_FAILURE
 lazy from tests.helpers.factories import theme_file_hash
@@ -38,13 +39,10 @@ lazy from tests.helpers.media_servers import (
     served_item,
     server_of,
 )
-lazy from tests.helpers.publishers import NullEventPublisher
 lazy from tests.helpers.runtime_helpers import (
-    NoopDownloads,
     RecordingPublisher,
-    make_local_assets,
 )
-lazy from tests.helpers.sync_helpers import RecordedReport, sync_full
+lazy from tests.helpers.sync_helpers import make_reconciler, sync_full
 lazy from tests.helpers.term_helpers import assign
 
 
@@ -157,13 +155,7 @@ async def test_deferred_credits_are_fetched_only_when_the_etag_changes(
         },
         app_config=app_config,
     )
-    reconciler = LibraryReconciler(
-        publisher=NullEventPublisher(),
-        local_assets=make_local_assets(app_config=app_config, database=database),
-        downloads=NoopDownloads(),
-        app_config=app_config,
-        database=database,
-    )
+    reconciler = make_reconciler(app_config, database)
     items = [
         _server_item("same", "Brazil", credits_etag="v1"),
         _server_item("changed", "Alien", credits_etag="v2"),
@@ -196,19 +188,17 @@ async def test_deferred_credits_are_fetched_only_when_the_etag_changes(
     await sync_full(reconciler, items)
     async with isolated_session_factory() as session:
         items = (await session.exec(select(MediaItem))).all()
-        directors = await TermRepository(session).values_by_item(
-            [item.id or 0 for item in items], TermKind.DIRECTOR
-        )
-        actors = await TermRepository(session).values_by_item(
-            [item.id or 0 for item in items], TermKind.ACTOR
-        )
+        held = await TermRepository(session).held([item.id or 0 for item in items])
         copies = (await session.exec(select(MediaItemCopy))).all()
         cast = {
-            copy.server_item_id: actors.get(copy.media_item_id, []) for copy in copies
+            copy.server_item_id: held.get(copy.media_item_id, {}).get(
+                TermKind.ACTOR, []
+            )
+            for copy in copies
         }
         stored = {
             copy.server_item_id: (
-                directors.get(copy.media_item_id, []),
+                held.get(copy.media_item_id, {}).get(TermKind.DIRECTOR, []),
                 copy.credits_etag,
             )
             for copy in copies
@@ -226,41 +216,6 @@ async def test_deferred_credits_are_fetched_only_when_the_etag_changes(
     assert unchanged[0].credits[TermKind.ACTOR] == ("Sigourney Weaver",)
 
 
-async def test_failed_stamp_never_replaces_the_sync_error(
-    monkeypatch: pytest.MonkeyPatch,
-    *,
-    app_config: Settings,
-    database: Database,
-) -> None:
-    reconciler = LibraryReconciler(
-        publisher=NullEventPublisher(),
-        local_assets=make_local_assets(app_config=app_config, database=database),
-        downloads=NoopDownloads(),
-        app_config=app_config,
-        database=database,
-    )
-    stamped: list[set[int]] = []
-
-    async def reconcile(
-        _item: ServerItem, _turn: ServerTurn, _seen: set[int], **_kwargs: object
-    ) -> SyncItemResult:
-        return SyncItemResult(item_id=42, media_type=MediaType.MOVIE)
-
-    async def report(*_args: object, **_kwargs: object) -> None:
-        raise RuntimeError("progress failed")
-
-    async def stamp(item_ids: set[int], _server_id: int) -> None:
-        stamped.append(set(item_ids))
-        raise OSError("disk full")
-
-    monkeypatch.setattr(reconciler, "_reconcile_one", reconcile)
-    monkeypatch.setattr(reconciler, "_report", report)
-    monkeypatch.setattr(reconciler, "_mark_synced", stamp)
-    with pytest.raises(RuntimeError, match="progress failed"):
-        await sync_full(reconciler, [_server_item("a", "Alien")])
-    assert stamped == [{42}]
-
-
 async def test_an_items_failure_is_reported_and_the_rest_go_on(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -269,127 +224,29 @@ async def test_an_items_failure_is_reported_and_the_rest_go_on(
     database: Database,
 ) -> None:
     """An expected failure gives its reason; a bug's is in the log alone."""
-    reconciler = LibraryReconciler(
-        publisher=NullEventPublisher(),
-        local_assets=make_local_assets(app_config=app_config, database=database),
-        downloads=NoopDownloads(),
-        app_config=app_config,
-        database=database,
-    )
+    reconciler = make_reconciler(app_config, database)
     failures = {"a": MediaServerError("The server refused"), "b": KeyError("secret")}
 
-    async def match(item: ServerItem, *_args: object) -> tuple[set[int], None]:
+    async def resolve(item: ServerItem, **_options: object) -> dict[str, str]:
         if item.id in failures:
             raise failures[item.id]
-        return set(), None
+        return {}
 
-    monkeypatch.setattr(reconciler, "_match", match)
-    reasons: list[str] = []
+    monkeypatch.setattr(reconciler_module, "resolve_provider_art_urls", resolve)
 
-    class Recording(RecordedReport):
-        @override
-        async def __call__(
-            self, outcome: JobOutcome, target: str, reason: str, /, **kwargs: Any
-        ) -> None:
-            await super().__call__(outcome, target, reason, **kwargs)
-            if outcome is JobOutcome.ERROR:
-                reasons.append(reason)
-
-    result, _ = await sync_full(
-        reconciler,
-        [_server_item(key, key) for key in ("a", "b", "c")],
-        report=Recording(),
-    )
-    assert len(result.created_item_ids) == 1
-    assert reasons == ["The server refused", UNEXPECTED_FAILURE]
-    [record] = [entry for entry in caplog.records if entry.levelname == "ERROR"]
-    assert record.exc_info
-    assert record.exc_info[0] is KeyError
-
-
-@pytest.mark.parametrize("stop_after", [None, 2])
-async def test_sync_progress_and_result_share_partial_counters(
-    stop_after: int | None,
-    monkeypatch: pytest.MonkeyPatch,
-    *,
-    app_config: Settings,
-    database: Database,
-) -> None:
-    reconciler = LibraryReconciler(
-        publisher=NullEventPublisher(),
-        local_assets=make_local_assets(app_config=app_config, database=database),
-        downloads=NoopDownloads(),
-        app_config=app_config,
-        database=database,
-    )
-    progress: list[tuple[int, dict[JobOutcome, int]]] = []
-
-    class Recording(RecordedReport):
-        @override
-        async def __call__(self, *args: Any, **kwargs: Any) -> None:
-            await super().__call__(*args, **kwargs)
-            progress.append((self.done, dict(self.counts.targets)))
-
-    async def reconcile(
-        item: ServerItem, _turn: ServerTurn, _seen: set[int], **_kwargs: object
-    ) -> SyncItemResult | str:
-        if item.id == "b":
-            return "disk unavailable"
-        return SyncItemResult(
-            item_id=42 if item.id == "a" else 43,
-            media_type=MediaType.MOVIE,
-            created=item.id == "a",
-        )
-
-    monkeypatch.setattr(reconciler, "_reconcile_one", reconcile)
-    report = Recording()
-    result, _ = await sync_full(
-        reconciler,
-        [_server_item(key, key) for key in ("a", "b", "c")],
-        report=report,
-        stop_check=lambda: stop_after is not None and report.done >= stop_after,
-    )
-    assert result.created_item_ids == [42]
-    assert [done for done, _ in progress] == ([1, 2] if stop_after else [1, 2, 3])
-    assert progress[-1][1] == {
-        JobOutcome.ADDED: 1,
-        JobOutcome.ERROR: 1,
-        **({} if stop_after else {JobOutcome.UNCHANGED: 1}),
-    }
-
-
-async def test_recent_sync_processes_movies_then_shows_in_title_order(
-    *, app_config: Settings, database: Database
-) -> None:
-    reconciler = LibraryReconciler(
-        publisher=NullEventPublisher(),
-        local_assets=make_local_assets(app_config=app_config, database=database),
-        downloads=NoopDownloads(),
-        app_config=app_config,
-        database=database,
-    )
-
-    report = RecordedReport()
-
-    # A full sync takes the server's listing order, which lists movie
-    # libraries first; recent items arrive in any order and are sorted alike.
-    await reconciler.sync_recent(
-        [
-            _server_item("show-z", "Zulu Show", media_type=MediaType.SHOW),
-            _server_item("movie-z", "Zulu Movie"),
-            _server_item("show-a", "Alpha Show", media_type=MediaType.SHOW),
-            _server_item("movie-a", "Alpha Movie"),
-        ],
-        ServerTurn(TEST_SERVER_ID),
-        report=report,
+    run, report = await sync_full(
+        reconciler, [_server_item(key, key) for key in ("a", "b", "c")]
     )
 
     assert report.lines == [
-        "Added Alpha Movie - new library item",
-        "Added Zulu Movie - new library item",
-        "Added Alpha Show - new library item",
-        "Added Zulu Show - new library item",
+        "Error a - The server refused",
+        f"Error b - {UNEXPECTED_FAILURE}",
+        "Added c - new library item",
     ]
+    assert (len(run.created), report.done) == (1, 3)
+    [record] = [entry for entry in caplog.records if entry.levelname == "ERROR"]
+    assert record.exc_info
+    assert record.exc_info[0] is KeyError
 
 
 async def test_sync_keeps_distinct_server_items_with_identical_titles(
@@ -405,13 +262,7 @@ async def test_sync_keeps_distinct_server_items_with_identical_titles(
         ],
         app_config=app_config,
     )
-    reconciler = LibraryReconciler(
-        publisher=NullEventPublisher(),
-        local_assets=make_local_assets(app_config=app_config, database=database),
-        downloads=NoopDownloads(),
-        app_config=app_config,
-        database=database,
-    )
+    reconciler = make_reconciler(app_config, database)
     server_items = [item async for page in provider.iter_items() for item in page]
     _, outcomes = await sync_full(reconciler, server_items)
 
@@ -432,7 +283,7 @@ async def test_sync_keeps_distinct_server_items_with_identical_titles(
     assert {ids[item.id or 0] for item in items} == {"original", "remake"}
 
 
-async def test_sync_emits_targeted_upserts_and_removals(
+async def test_sync_logs_every_outcome_and_announces_removals(
     isolated_session_factory: async_sessionmaker[AsyncSession],
     *,
     app_config: Settings,
@@ -506,16 +357,10 @@ async def test_sync_emits_targeted_upserts_and_removals(
         app_config=app_config,
     )
     publisher = RecordingPublisher()
-    reconciler = LibraryReconciler(
-        publisher=publisher,
-        local_assets=make_local_assets(app_config=app_config, database=database),
-        downloads=NoopDownloads(),
-        app_config=app_config,
-        database=database,
-    )
+    reconciler = make_reconciler(app_config, database, publisher=publisher)
     pages = provider.iter_items(["1:lib1"])
     server_items = [item async for page in pages for item in page]
-    stats, outcomes = await sync_full(reconciler, server_items, library_ids=["1:lib1"])
+    run, outcomes = await sync_full(reconciler, server_items, library_ids=["1:lib1"])
     lines = outcomes.lines
 
     async with isolated_session_factory() as session:
@@ -524,12 +369,10 @@ async def test_sync_emits_targeted_upserts_and_removals(
         changed = await session.get(MediaItem, 3)
         out_of_scope = await session.get(MediaItem, 5)
         preserved_year = await session.get(MediaItem, 6)
-        directors = await TermRepository(session).values_by_item(
-            [3, 6], TermKind.DIRECTOR
-        )
+        held = await TermRepository(session).held([3, 6])
 
     assert (outcomes[JobOutcome.ADDED], outcomes[JobOutcome.ERROR]) == (1, 0)
-    assert stats.created_item_ids
+    assert run.created
     # Every outcome is one line, and each counter counts exactly its lines.
     assert sorted(lines) == [
         "Added New - new library item",
@@ -552,34 +395,18 @@ async def test_sync_emits_targeted_upserts_and_removals(
     assert revived is not None
     assert revived.server_removed_at is None
     assert changed is not None
-    assert directors[3] == ["Ridley Scott"]
+    assert held[3][TermKind.DIRECTOR] == ["Ridley Scott"]
     assert changed.year == 1979
     assert preserved_year is not None
     assert preserved_year.year == 1980
-    assert directors[6] == ["Existing Director"]
+    assert held[6][TermKind.DIRECTOR] == ["Existing Director"]
     assert out_of_scope is not None
     assert out_of_scope.server_removed_at is None
 
-    event_names = [event for event, _ in publisher.events]
-    assert event_names.count("library.item.upserted") == 3
-    assert event_names.count("library.item.removed") == 1
-    upserted_titles: list[str] = []
-    removed_ids: list[int] = []
-    for event, payload in publisher.events:
-        assert is_object(payload)
-        if event == "library.item.upserted":
-            item_payload = payload["item"]
-            assert is_object(item_payload)
-            upserted_titles.append(str(item_payload["title"]))
-        if event == "library.item.removed":
-            removed_ids.append(int(payload["media_item_id"]))
-
-    # A full sync reconciles in listing order.
-    assert sorted(upserted_titles) == ["Changed", "New", "Revived"]
-    assert removed_ids == [1]
+    assert publisher.events == [("library.items.removed", {"item_ids": [1]})]
 
 
-async def test_sync_emits_upsert_when_only_asset_state_changes(
+async def test_sync_records_a_change_of_local_files_alone(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     isolated_session_factory: async_sessionmaker[AsyncSession],
@@ -622,55 +449,35 @@ async def test_sync_emits_upsert_when_only_asset_state_changes(
         app_config=app_config,
     )
     publisher = RecordingPublisher()
-    reconciler = LibraryReconciler(
-        publisher=publisher,
-        local_assets=make_local_assets(app_config=app_config, database=database),
-        downloads=NoopDownloads(),
-        app_config=app_config,
-        database=database,
-    )
+    reconciler = make_reconciler(app_config, database, publisher=publisher)
     pages = provider.iter_items(["1:lib1"])
     server_items = [item async for page in pages for item in page]
     _, outcomes = await sync_full(reconciler, server_items, library_ids=["1:lib1"])
 
     assert outcomes[JobOutcome.ERROR] == 0, outcomes.lines
-    upserts: list[dict[str, Any]] = [
-        payload
-        for event, payload in publisher.events
-        if event == "library.item.upserted" and isinstance(payload, dict)
-    ]
-    assert len(upserts) == 1
-    item_payload = upserts[0]["item"]
-    assert is_object(item_payload)
+    async with database.read_session() as session:
+        item = await session.get(MediaItem, 10)
+    assert item is not None
     # Local files without a recorded link or video are only partly complete.
-    assets = item_payload["assets"]
-    assert item_payload["art_status"] == "partial"
-    assert assets["theme"]["status"] == "partial"
-    assert assets["poster"]["file"]["hash"]
-    original_hash = assets["theme"]["file"]["hash"]
+    assert read_asset(item, ServerAsset.POSTER).status is AssetStatus.PARTIAL
+    assert read_asset(item, ServerAsset.THEME).status is AssetStatus.PARTIAL
+    original_hash = theme_file_hash(item)
     assert original_hash
 
-    # Replacing only the theme must publish its new hash, even when presence
-    # and saved provenance have not changed.
-    publisher.events.clear()
+    # Replacing only the theme records its new hash, even when presence and
+    # saved provenance have not changed.
     (movie_dir / "theme.mp3").write_bytes(b"replacement theme audio")
     _, outcomes = await sync_full(reconciler, server_items, library_ids=["1:lib1"])
-    assert outcomes[JobOutcome.ERROR] == 0, outcomes.lines
-    replacements = [
-        payload
-        for event, payload in publisher.events
-        if event == "library.item.upserted"
-    ]
-    [replacement] = replacements
-    assert is_object(replacement)
-    replaced_hash = replacement["item"]["assets"]["theme"]["file"]["hash"]
+    assert outcomes.lines == ["Updated Movie - changed: local files"]
+    async with database.read_session() as session:
+        item = await session.get(MediaItem, 10)
+    assert item is not None
+    replaced_hash = theme_file_hash(item)
     assert replaced_hash != original_hash
 
-    publisher.events.clear()
-    await sync_full(reconciler, server_items, library_ids=["1:lib1"])
-    assert not [
-        event for event, _ in publisher.events if event == "library.item.upserted"
-    ]
+    _, outcomes = await sync_full(reconciler, server_items, library_ids=["1:lib1"])
+    assert outcomes[JobOutcome.UNCHANGED] == 1
+    assert publisher.events == []
 
     # A different folder can contain a different file with identical stat data.
     moved_dir = tmp_path / "Moved"

@@ -1,7 +1,7 @@
 import { answerConfirmation } from "../../../helpers/notifications";
 import { fireEvent, screen, waitFor, within } from "@testing-library/svelte";
 import { assetIssue, renamerEvent } from "../../../helpers/fixtures";
-import type { AssetIssue, RenamerProgressEvent } from "../../../../generated/ws";
+import type { AssetIssue, JobEvent } from "../../../../generated/rest/types.gen";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import OperationsPopup from "../../../../lib/popups/OperationsPopup.svelte";
 import { queryClient } from "../../../../lib/rest/queryClient";
@@ -11,7 +11,7 @@ import { renderWithQueryClient } from "../../../helpers/render";
 
 const {
   startScan,
-  stopScan,
+  stopJob,
   clearJobSnapshot,
   deleteAssets,
   getFolderRoots,
@@ -20,7 +20,7 @@ const {
 } = vi.hoisted(() => ({
   clearJobSnapshot: vi.fn(),
   startScan: vi.fn(),
-  stopScan: vi.fn(),
+  stopJob: vi.fn(),
   deleteAssets: vi.fn(),
   getFolderRoots: vi.fn(),
   getJobResults: vi.fn(),
@@ -28,7 +28,7 @@ const {
 }));
 vi.mock("../../../../generated/rest/sdk.gen", () => ({
   startScan,
-  stopScan,
+  stopJob,
   clearJobSnapshot,
   deleteAssets,
   getFolderRoots,
@@ -39,7 +39,7 @@ vi.mock("../../../../generated/rest/sdk.gen", () => ({
 const FINISHED_AT = "2026-09-05T12:00:00Z";
 
 /** Finish a scan that found *issues*. */
-function finishScan(issues: AssetIssue[], overrides: Partial<RenamerProgressEvent> = {}) {
+function finishScan(issues: AssetIssue[], overrides: Partial<JobEvent> = {}) {
   getJobResults.mockResolvedValue({ run_id: "run", items: issues });
   renamerState.apply(
     renamerEvent("completed", {
@@ -58,43 +58,24 @@ describe("RenamerTab results", () => {
     getFolderRoots.mockResolvedValue({ movies: ["/movies"], shows: [] });
   });
 
-  it("applies successful asset renames to the completed scan", async () => {
-    finishScan([
-      {
-        ...assetIssue(),
-        conflict: false,
-        current_filename: "movie.jpg",
-        current_path: "/movies/Movie/movie.jpg",
-        folder: "/movies/Movie",
-        height: 1500,
-        suggested_filename: "poster.jpg",
-        potential_false_positive: false,
-        suggested_path: "/movies/Movie/poster.jpg",
-        type: "poster",
-        width: 1000,
-      },
-    ]);
-    renameAssets.mockResolvedValue({
-      results: [{ current_path: "/movies/Movie/movie.jpg", status: "renamed" }],
-    });
+  it("renames the chosen files, and waits until what became of them is read", async () => {
+    finishScan([assetIssue({ conflict: true }), assetIssue()]);
+    renameAssets.mockResolvedValue({ status: "ok" });
     renderWithQueryClient(OperationsPopup);
 
-    await fireEvent.click(await screen.findByRole("button", { name: "Rename 1 File" }));
-
-    await waitFor(() => expect(renamerState.items[0]?.renamed).toBe(true));
-    expect(renameAssets).toHaveBeenCalledWith(
-      expect.objectContaining({
-        body: {
-          renames: [
-            {
-              current_path: "/movies/Movie/movie.jpg",
-              suggested_path: "/movies/Movie/poster.jpg",
-            },
-          ],
-          snapshot_finished_at: FINISHED_AT,
-        },
-      }),
+    const rename = await screen.findByRole("button", { name: "Rename 1 File" });
+    await fireEvent.click(rename);
+    await waitFor(() =>
+      expect(renameAssets).toHaveBeenCalledWith(
+        expect.objectContaining({ body: { run_id: renamerState.run_id, findings: [1] } }),
+      ),
     );
+    await waitFor(() => expect(rename).toBeEnabled());
+
+    // The scan's last event sent again has the browser read the findings anew.
+    finishScan([assetIssue({ conflict: true }), assetIssue({ renamed: true })]);
+    await waitFor(() => expect(rename).toBeDisabled());
+    expect(await screen.findByRole("button", { name: "Rename 0 Files" })).toBeDisabled();
   });
 
   it("deletes a conflicting file it cannot rename, once confirmed", async () => {
@@ -110,9 +91,7 @@ describe("RenamerTab results", () => {
         potential_false_positive: false,
       }),
     ]);
-    deleteAssets.mockResolvedValue({
-      results: [{ current_path: "/movies/Movie/folder.jpg", status: "deleted" }],
-    });
+    deleteAssets.mockResolvedValue({ status: "ok" });
     renderWithQueryClient(OperationsPopup);
 
     expect(await screen.findByRole("button", { name: "Delete 0 Files" })).toBeDisabled();
@@ -121,14 +100,10 @@ describe("RenamerTab results", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Delete 1 File" }));
     await fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
 
-    await waitFor(() => expect(renamerState.items[0]?.deleted).toBe(true));
-    expect(deleteAssets).toHaveBeenCalledWith(
-      expect.objectContaining({
-        body: {
-          paths: ["/movies/Movie/folder.jpg"],
-          snapshot_finished_at: FINISHED_AT,
-        },
-      }),
+    await waitFor(() =>
+      expect(deleteAssets).toHaveBeenCalledWith(
+        expect.objectContaining({ body: { run_id: renamerState.run_id, findings: [0] } }),
+      ),
     );
     expect(renameAssets).not.toHaveBeenCalled();
   });
@@ -191,13 +166,15 @@ describe("RenamerTab results", () => {
       issue("a.jpg", { potential_false_positive: true, width: undefined, height: undefined }),
       issue("b.jpg", { conflict: true }),
       issue("c.jpg", { rename_error: "Permission denied" }),
+      issue("d.jpg", { deleted: true }),
     ]);
     renderWithQueryClient(OperationsPopup);
 
     expect(await screen.findByText(/^Warning: /)).toBeInTheDocument();
-    expect(screen.getAllByText("1000x1500")).toHaveLength(2);
+    expect(screen.getAllByText("1000x1500")).toHaveLength(3);
     expect(screen.getByTitle("Another file already fills this slot")).toBeInTheDocument();
     expect(screen.getByText("Error")).toHaveAttribute("title", "Permission denied");
+    expect(screen.getByTitle("Deleted")).toBeInTheDocument();
   });
 
   it("needs a folder and a kind of file to look for", async () => {
@@ -216,7 +193,7 @@ describe("RenamerTab results", () => {
 
     await fireEvent.click(screen.getByRole("checkbox", { name: "Themes" }));
     startScan.mockResolvedValue({ status: "started" });
-    stopScan.mockResolvedValue({ status: "stopping" });
+    stopJob.mockResolvedValue({ status: "stopping" });
     await fireEvent.click(scan);
     await waitFor(() =>
       expect(startScan).toHaveBeenCalledWith(
@@ -254,7 +231,7 @@ describe("RenamerTab results", () => {
   });
 
   it("clears a finished scan's results", async () => {
-    clearJobSnapshot.mockResolvedValue({ cleared: true });
+    clearJobSnapshot.mockResolvedValue({ status: "cleared" });
     finishScan([], { total: 4 });
     renderWithQueryClient(OperationsPopup);
     expect(await screen.findByRole("button", { name: "Clear results" })).toBeInTheDocument();

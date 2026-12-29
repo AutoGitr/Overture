@@ -1,114 +1,94 @@
 """The runs job slots keep: what clients read and clear, and late patches."""
 
-lazy from collections.abc import Callable, Hashable, Iterable, Mapping
-lazy from datetime import datetime
-lazy from typing import Any
+lazy from collections.abc import Mapping
+lazy from itertools import batched
 
-lazy from sqlmodel import col, select
+lazy from sqlmodel import select, update
 
 lazy from overture.db.models.job_result import JobResult
-lazy from overture.db.session import PAGE_SIZE, Database
+lazy from overture.db.session import CHUNK_SIZE, Database
 lazy from overture.domain import JobKind, JobOutcome
 lazy from overture.jobs import results as job_results
-lazy from overture.jobs.slot import ManagedBackgroundJob
+lazy from overture.jobs.registry import Jobs
+lazy from overture.jobs.slot import JobSlot
+lazy from overture.schemas.base import StrictBaseModel
+lazy from overture.schemas.common import StatusResponse
 lazy from overture.schemas.job_snapshots import (
+    FindingSelection,
     JobLogPage,
     JobResults,
-    JobSnapshotClearResponse,
 )
-lazy from overture.utils.errors import ConflictError
+lazy from overture.utils.errors import ConflictError, NotFoundError
 lazy from overture.ws.events import EventPublisher
 
 
-async def require_findings(
-    job: ManagedBackgroundJob,
-    finished_at: datetime,
-    requested: Iterable[Hashable],
-    *,
-    key: Callable[[dict[str, Any]], Hashable],
-    database: Database,
-    stale_message: str,
-) -> None:
-    """Require the run that ended at *finished_at* to be the result shown.
-
-    Every *requested* key must name one of its findings.
+async def chosen_findings[T: StrictBaseModel](
+    job: JobSlot, chosen: FindingSelection, finding: type[T], *, database: Database
+) -> dict[int, T]:
+    """Return the *chosen* findings of the result *job* shows, by their places.
 
     Raises:
-        ConflictError: Saying *stale_message*, when one does not.
+        ConflictError: When it shows another run, or the run has no such finding.
     """
-    final = job.final_for(finished_at)
-    if final is None:
-        raise ConflictError(stale_message)
-    stored = await job_results.results(database, final.payload.run_id)
-    missing = set(requested).difference(key(row) for row in stored.items)
-    if missing or job.final_for(finished_at) is None:
-        raise ConflictError(stale_message)
+    async with database.read_session() as session:
+        rows = await session.exec(
+            select(JobResult).where(JobResult.run_id == chosen.run_id)
+        )
+        stored = {row.ordinal: row.payload for row in rows}
+    if job.final_for(chosen.run_id) is None or not stored.keys() >= {*chosen.findings}:
+        raise ConflictError("The results have changed; reopen the popup")
+    return {place: finding.model_validate(stored[place]) for place in chosen.findings}
 
 
-async def patch_findings(
-    job: ManagedBackgroundJob,
-    finished_at: datetime,
-    patch: Callable[[dict[str, Any]], None],
+async def update_findings(
+    job: JobSlot,
+    run_id: str,
+    findings: Mapping[int, StrictBaseModel],
     *,
     database: Database,
     publisher: EventPublisher,
 ) -> None:
-    """Change stored findings in bounded transactions, then notify clients.
+    """Store changed *findings* of a run at their places, then notify clients.
 
-    *patch* changes the finding it is given in place. Clients are told by the
+    Nothing is kept once *job* shows another result. Clients are told by the
     run's terminal event sent again, which has them read the findings anew.
     """
-    final = job.final_for(finished_at)
-    if final is None:
+    if job.final_for(run_id) is None:
         return
-    offset = 0
-    while True:
+    for batch in batched(findings.items(), CHUNK_SIZE, strict=False):
+        rows = [
+            {
+                "run_id": run_id,
+                "ordinal": place,
+                "payload": finding.model_dump(mode="json"),
+            }
+            for place, finding in batch
+        ]
         async with database.write_session() as session:
-            rows = (
-                await session.exec(
-                    select(JobResult)
-                    .where(
-                        JobResult.run_id == final.payload.run_id,
-                        JobResult.ordinal >= offset,
-                    )
-                    .order_by(col(JobResult.ordinal))
-                    .limit(PAGE_SIZE)
-                )
-            ).all()
-            for row in rows:
-                patched = dict(row.payload)
-                patch(patched)
-                if patched != row.payload:
-                    row.payload = patched
-                    session.add(row)
-        if len(rows) < PAGE_SIZE:
-            break
-        offset = rows[-1].ordinal + 1
-
-    def current_result() -> tuple[str, object] | None:
-        current = job.final_for(finished_at)
-        return None if current is None else (current.event, current.payload)
-
-    await publisher.broadcast_built(current_result)
+            await session.exec(update(JobResult), params=rows)
+    if (final := job.final_for(run_id)) is not None:
+        publisher.publish("job", final)
 
 
 class JobSnapshots:
-    """What clients read and clear of the runs each job slot keeps."""
+    """What clients stop, read and clear of the runs each job slot keeps."""
 
-    def __init__(
-        self, *, job_slots: Mapping[JobKind, ManagedBackgroundJob], database: Database
-    ) -> None:
-        self._slots = job_slots
+    def __init__(self, *, jobs: Jobs, database: Database) -> None:
+        self._jobs = jobs
         self._database = database
 
-    async def clear(
-        self, kind: JobKind, finished_at: datetime
-    ) -> JobSnapshotClearResponse:
-        """Clear one matching terminal result snapshot and notify active clients."""
-        status = await self._slots[kind].clear_result(finished_at)
-        return JobSnapshotClearResponse(
-            status=status, kind=kind, finished_at=finished_at
-        )
+    def stop(self, kind: JobKind) -> StatusResponse:
+        """Stop the running job of *kind*, if there is one."""
+        return StatusResponse.stop(stopping=self._jobs[kind].stop())
+
+    async def clear(self, run_id: str) -> None:
+        """Clear a run's result everywhere it is shown.
+
+        Raises:
+            NotFoundError: When another run's result has replaced it.
+        """
+        if not any([await slot.clear(run_id) for slot in self._jobs]):
+            raise NotFoundError("Job results are no longer available")
 
     async def results(self, run_id: str) -> JobResults:
         """Return every retained finding of a run, in the order found."""
@@ -124,6 +104,9 @@ class JobSnapshots:
         hidden_servers: frozenset[int] = frozenset(),
     ) -> JobLogPage:
         """Return an ordered, bounded page of a retained run's progress log."""
+        for slot in self._jobs:
+            if slot.job is not None and slot.job.run_id == run_id:
+                await slot.job.write_log()
         return await job_results.log_page(
             self._database,
             run_id,

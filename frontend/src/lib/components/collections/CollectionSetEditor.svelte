@@ -1,22 +1,24 @@
 <script lang="ts">
-  import { inPlace, type InPlace } from "../../utils/draft.svelte";
+  import { inPlace } from "../../utils/draft.svelte";
   import { MEDIA_TYPE_PLURALS, TEXT_LIMITS } from "../../../generated/settings";
   import { countOf } from "../../utils/plural";
   import { createMutation } from "@tanstack/svelte-query";
   import { previewCollectionSetMutation } from "../../../generated/rest/@tanstack/svelte-query.gen";
   import type {
     CollectionCapabilities,
-    CollectionFieldRead,
     LibrarySectionRead,
     MediaType,
   } from "../../../generated/rest/types.gen";
+  import type { CollectionGroupForm } from "../../features/collections/collectionGroupForm.svelte";
+  import { present } from "../../utils/present";
+  import { customValue } from "../../features/collections/collectionFormShared.svelte";
   import {
-    customValue,
-    type SetGenerator,
-  } from "../../features/collections/collectionFormShared.svelte";
-  import { emptyGroup, splitList } from "../../utils/collections/collectionCriteria";
+    emptyGroup,
+    splitList,
+    type CriteriaTarget,
+  } from "../../utils/collections/collectionCriteria";
   import { errorMessage } from "../../utils/errors";
-  import { inLibraryOrder, libraryScope } from "../../features/libraries.svelte";
+  import { libraryScope } from "../../features/libraries.svelte";
   import CriteriaEditor from "./CriteriaEditor.svelte";
   import FieldRow from "../ui/FieldRow.svelte";
   import LibraryName from "./LibraryName.svelte";
@@ -24,65 +26,49 @@
   import CollectionKindField from "./CollectionKindField.svelte";
 
   let {
-    generator: edited,
-    libraryIds,
+    form,
+    name,
     libraries,
-    capabilities,
-    capabilitiesFor,
-    mediaTypes,
-    group,
-    minimum,
-    onkindchange,
   }: {
-    generator: InPlace<SetGenerator>;
-    /** The libraries the set creates its collections in. */
-    libraryIds: string[];
-    libraries: LibrarySectionRead[];
-    /** What every one of the set's libraries can do. */
-    capabilities: CollectionCapabilities | undefined;
-    /** What a media type's libraries can do, for a custom value's criteria. */
-    capabilitiesFor: (mediaType: MediaType) => CollectionCapabilities | undefined;
-    /** The media types the set's libraries hold. */
-    mediaTypes: MediaType[];
+    form: CollectionGroupForm;
     /** The group the set saves into, whose collections the preview matches. */
-    group: string;
-    minimum: number | null;
-    /** Make the set's collections smart or regular, as its group's form does. */
-    onkindchange: (smart: boolean) => void;
+    name: string;
+    libraries: LibrarySectionRead[];
   } = $props();
-  let generator = $derived(edited.current);
+  let generator = $derived(present(form.generator, "a set's generator"));
+  let libraryIds = $derived(form.libraryIds);
 
   const id = $props.id();
   const preview = createMutation(() => previewCollectionSetMutation());
   let custom = $derived(generator.dimension === "custom");
-  let libraryId = $derived(inLibraryOrder(libraries, libraryIds, (each) => each)[0] ?? "");
-  let scope = $derived.by(() => {
-    const library = libraries.find((each) => each.id === libraryId);
-    return library ? libraryScope(library) : "these libraries";
-  });
-  /** Criteria suggest values from the first library; only shared fields are on offer. */
-  let mediaType = $derived(
-    libraries.find((library) => library.id === libraryId)?.media_type ?? "movie",
-  );
-  // Overture counts values itself, then Plex may evaluate smart collections.
-  function offered(fields: CollectionFieldRead[]) {
-    return fields.filter((field) => field.local && (!generator.smart || field.smart));
+
+  /**
+   * What criteria for *capabilities* test. They suggest the values of the set's
+   * first library, of *mediaType* when given.
+   */
+  function targetOf(
+    capabilities: CollectionCapabilities | undefined,
+    mediaType?: MediaType,
+  ): CriteriaTarget {
+    const library = libraries.find(
+      (each) => libraryIds.includes(each.id) && (!mediaType || each.media_type === mediaType),
+    );
+    return {
+      // Overture counts values itself, then Plex may evaluate smart collections.
+      fields: (capabilities?.fields ?? []).filter(
+        (field) => field.local && (!generator.smart || field.smart),
+      ),
+      sources: capabilities?.sources ?? [],
+      mediaType: mediaType ?? library?.media_type ?? "movie",
+      libraryId: library?.id ?? null,
+      scope: library ? libraryScope(library) : "these libraries",
+    };
   }
-  let fields = $derived(offered(capabilities?.fields ?? []));
-  /** Each media type's first library, whose values a custom value's criteria suggest. */
-  function firstLibrary(type: MediaType) {
-    return inLibraryOrder(
-      libraries.filter((library) => library.media_type === type),
-      libraryIds,
-      (each) => each,
-    )[0];
-  }
-  let sharedSources = $derived(capabilities?.sources ?? []);
   /** What the preview is asked for: the set as the form holds it now. */
   let request = $derived({
     generator: { ...$state.snapshot(generator), library_ids: libraryIds },
-    group: group.trim() || null,
-    minimum_items: minimum,
+    group: name.trim() || null,
+    minimum_items: form.current.minimum_items,
   });
   /** The last preview answers the set as it is, not as it was before an edit. */
   let previewed = $derived(JSON.stringify(preview.variables?.body) === JSON.stringify(request));
@@ -150,10 +136,10 @@
   </FieldRow>
 {/if}
 
-{#if capabilities?.smart}
+{#if form.plex}
   <CollectionKindField
-    bind:smart={() => generator.smart, onkindchange}
-    mixedServers={capabilities.server_types.some((server) => server !== "plex")}
+    bind:smart={() => generator.smart, (smart) => form.switchKind(smart)}
+    mixedServers={form.mixedServers}
   />
 {/if}
 
@@ -179,11 +165,9 @@
               ))}>Remove</button
           >
         </div>
-        {#each mediaTypes as type (type)}
+        {#each form.mediaTypes as type (type)}
           {const titles = $derived(MEDIA_TYPE_PLURALS[type])}
-          {const typeOptions = $derived(capabilitiesFor(type))}
           {const criteria = $derived(value.criteria[type])}
-          {const library = $derived(libraries.find((each) => each.id === firstLibrary(type)))}
           <label class="checkbox-group">
             <input
               type="checkbox"
@@ -199,11 +183,7 @@
           {#if criteria}
             <CriteriaEditor
               group={inPlace(() => criteria)}
-              fields={offered(typeOptions?.fields ?? [])}
-              sources={typeOptions?.sources ?? []}
-              mediaType={type}
-              libraryId={library?.id ?? null}
-              scope={library ? libraryScope(library) : "these libraries"}
+              target={targetOf(form.options.for(type).data, type)}
               label="Collection {index + 1} criteria for {titles}"
             />
           {/if}
@@ -214,7 +194,7 @@
       type="button"
       class="btn btn-secondary btn-sm"
       onclick={() =>
-        (generator.custom_values = [...generator.custom_values, customValue(mediaTypes)])}
+        (generator.custom_values = [...generator.custom_values, customValue(form.mediaTypes)])}
       >Add collection</button
     >
   </div>
@@ -256,11 +236,7 @@
 <div>
   <CriteriaEditor
     group={inPlace(() => generator.criteria)}
-    {fields}
-    sources={sharedSources}
-    {mediaType}
-    {libraryId}
-    {scope}
+    target={targetOf(form.capabilities)}
     label="Every collection also needs"
   />
 </div>

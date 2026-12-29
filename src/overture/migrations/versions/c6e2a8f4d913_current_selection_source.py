@@ -55,24 +55,5 @@ def _add_current(payload: dict[str, Any]) -> None:
             )
 
 
-def _drop_current(payload: dict[str, Any]) -> None:
-    # The switch let every source replace what a slot holds, so a source above
-    # Current selection in either order turns it on for the whole schedule.
-    # An order of Current selection alone, which only kept what slots hold,
-    # had no form: it takes every source, kept from replacing.
-    replace = False
-    for workflow, every in _WORKFLOWS.items():
-        if (config := payload.get(workflow)) is not None:
-            order: list[str] = config["source_order"]
-            replace = replace or order.index(_CURRENT) > 0
-            sources = [step for step in order if step != _CURRENT]
-            config["source_order"] = sources or every
-    payload["overwrite_existing"] = replace
-
-
 def upgrade() -> None:
     _convert(_add_current)
-
-
-def downgrade() -> None:
-    _convert(_drop_current)

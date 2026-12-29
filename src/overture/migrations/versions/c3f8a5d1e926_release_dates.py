@@ -60,10 +60,3 @@ def upgrade() -> None:
                 sa.text(f"UPDATE media_items SET {column} = :day WHERE id = :id"),  # ruff: ignore[suspicious-sql-string-construction] -- a column of _COLUMNS
                 {"day": _day(text), "id": item_id},
             )
-
-
-def downgrade() -> None:
-    """Type the columns as text again; each day keeps its ISO text."""
-    with op.batch_alter_table("media_items") as batch:
-        for column in _COLUMNS:
-            batch.alter_column(column, existing_type=sa.Date(), type_=auto_string())

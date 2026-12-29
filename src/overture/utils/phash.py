@@ -5,19 +5,17 @@ that share a layout but differ in detail, such as another scan or grade,
 while the same image at another size or encoding keeps nearly every bit.
 """
 
-lazy import io
 lazy import math
 lazy import string
 lazy from pathlib import Path
 lazy from statistics import median
 
-lazy from PIL import Image, UnidentifiedImageError
+lazy from PIL import Image
 
-lazy from overture.utils.image import UnsupportedImageFormatError
+lazy from overture.utils.image import opened_image
 
 PHASH_SIZE = 16
 IMG_SIZE = 64
-MAX_PHASH_PIXELS = 50_000_000
 
 #: A frequency this weak is rounding error: zero in a flat or symmetric image.
 _NEGLIGIBLE = 1e-4
@@ -35,10 +33,6 @@ _C: tuple[tuple[float, ...], ...] = tuple(
 
 def compute_phash(image: Image.Image) -> str:
     """Compute a 256-bit perceptual hash formatted as a 64-character hex string."""
-    width, height = image.size
-    if width <= 0 or height <= 0 or width * height > MAX_PHASH_PIXELS:
-        raise UnsupportedImageFormatError("Image dimensions exceed safety limit")
-
     img = image.convert("L").resize((IMG_SIZE, IMG_SIZE), Image.Resampling.LANCZOS)
     raw = img.tobytes()
 
@@ -72,33 +66,16 @@ def compute_phash(image: Image.Image) -> str:
     return f"{hash_val:0{PHASH_SIZE * PHASH_SIZE // 4}x}"
 
 
-def _open_and_compute(source: str | Path | io.BytesIO) -> str:
-    """Hash the image *source* holds.
-
-    Raises:
-        UnsupportedImageFormatError: When it is no image Pillow reads, or too
-            large a one.
-        OSError: When it cannot be read, or ends early.
-    """
-    try:
-        with Image.open(source) as img:
-            return compute_phash(img)
-    except Image.DecompressionBombError as exc:
-        raise UnsupportedImageFormatError(
-            "Image dimensions exceed safety limit"
-        ) from exc
-    except (UnidentifiedImageError, ValueError) as exc:
-        raise UnsupportedImageFormatError("Unreadable image") from exc
-
-
 def compute_phash_from_bytes(data: bytes) -> str:
     """Compute the perceptual hash from encoded image bytes."""
-    return _open_and_compute(io.BytesIO(data))
+    with opened_image(data) as image:
+        return compute_phash(image)
 
 
-def compute_phash_from_file(file_path: str | Path) -> str:
-    """Compute the perceptual hash directly from an image file path."""
-    return _open_and_compute(file_path)
+def compute_phash_from_file(path: Path) -> str:
+    """Compute the perceptual hash directly from an image file."""
+    with opened_image(path) as image:
+        return compute_phash(image)
 
 
 PHASH_HEX_LENGTH = (PHASH_SIZE * PHASH_SIZE) // 4

@@ -1,4 +1,4 @@
-"""Stored catalog rows spelled as the contract spells their entries."""
+"""What a catalog entry holds for each thing Overture asks of it."""
 
 lazy from collections.abc import Sequence
 lazy from typing import NamedTuple
@@ -6,11 +6,10 @@ lazy from typing import NamedTuple
 lazy from overture.catalog_contract.contract import (
     CollectionPosterField,
     Entry,
-    SeasonEntry,
-    entry_file_stem,
+    season_posters,
 )
-lazy from overture.db.models.catalog import CatalogCollection, CatalogItem
-lazy from overture.domain import CollectionPosterStyle, MediaType
+lazy from overture.db.models.settings import AppSettings
+lazy from overture.domain import ArtType, CollectionPosterStyle
 
 #: The entry field that holds a collection's poster of each style.
 COLLECTION_POSTER_FIELD: frozendict[CollectionPosterStyle, CollectionPosterField] = (
@@ -24,6 +23,25 @@ COLLECTION_POSTER_FIELD: frozendict[CollectionPosterStyle, CollectionPosterField
 )
 
 
+def settles_theme(entry: Entry, settings: AppSettings) -> bool:
+    """Whether OvertureDB holds a theme, or a trusted word that there is none."""
+    return bool(
+        entry["youtube_id_overturedb"]
+        or (settings.overturedb_no_theme and entry.get("no_theme"))
+    )
+
+
+def catalog_title_art(
+    entry: Entry, art_type: ArtType, season_num: int | None
+) -> str | None:
+    """Return the link a movie's or show's entry holds for one art slot."""
+    if art_type is ArtType.POSTER:
+        return entry.get("poster_url")
+    if art_type is ArtType.BACKGROUND:
+        return entry["background_url"]
+    return None if season_num is None else season_posters(entry).get(season_num)
+
+
 class CatalogArt(NamedTuple):
     """Artwork an OvertureDB entry holds for one slot."""
 
@@ -33,66 +51,14 @@ class CatalogArt(NamedTuple):
 
 
 def catalog_collection_poster(
-    entry: CatalogCollection, posters: Sequence[CollectionPosterStyle]
+    entry: Entry, posters: Sequence[CollectionPosterStyle]
 ) -> CatalogArt | None:
     """The first poster of the styles *posters* orders that the entry holds."""
-    held = catalog_collection_entry(entry)
     return next(
         (
             CatalogArt(url, style)
             for style in posters
-            if (url := held.get(COLLECTION_POSTER_FIELD[style]))
+            if (url := entry.get(COLLECTION_POSTER_FIELD[style]))
         ),
         None,
     )
-
-
-def catalog_item_key(item: CatalogItem) -> str:
-    """The name of a stored movie's or show's entry, such as ``tmdb-603``."""
-    return entry_file_stem(
-        {"tmdb_id": item.tmdb_id, "tvdb_id": item.tvdb_id, "imdb_id": item.imdb_id}
-    )
-
-
-def catalog_item_entry(item: CatalogItem, season_posters: dict[int, str]) -> Entry:
-    """Return a stored movie or show as the contract spells the entry."""
-    seasons: list[SeasonEntry] = [
-        {"season_num": number, "poster_url": url}
-        for number, url in sorted(season_posters.items())
-    ]
-    entry: Entry = {
-        "media_type": item.media_type.value,
-        # The contract requires a title, though the column allows none.
-        "title": item.title or "",
-        "year": item.year,
-        "tmdb_id": item.tmdb_id,
-        "tvdb_id": item.tvdb_id,
-        "imdb_id": item.imdb_id,
-        "poster_url": item.poster_url,
-        "background_url": item.background_url,
-        "youtube_id_overturedb": item.youtube_id_overturedb,
-        "youtube_id_themerrdb": item.youtube_id_themerrdb,
-    }
-    if item.media_type is MediaType.SHOW:
-        entry["seasons"] = seasons
-    if item.no_theme:
-        entry["no_theme"] = True
-    return entry
-
-
-def catalog_collection_entry(collection: CatalogCollection) -> Entry:
-    """Return a stored collection as the contract spells the entry."""
-    entry: Entry = {
-        "media_type": "collection",
-        "title": collection.title,
-        "tmdb_id": collection.tmdb_id,
-        "poster_url_individual": collection.poster_url_individual,
-        "poster_url_matte": collection.poster_url_matte,
-        "poster_url_overlay": collection.poster_url_overlay,
-        "background_url": collection.background_url,
-        "youtube_id_overturedb": collection.youtube_id_overturedb,
-        "youtube_id_themerrdb": collection.youtube_id_themerrdb,
-    }
-    if collection.no_theme:
-        entry["no_theme"] = True
-    return entry

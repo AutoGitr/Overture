@@ -7,7 +7,6 @@ lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.catalog_contract.contract import Entry, SeasonEntry
 lazy from overture.db.ledger import select_art
-lazy from overture.db.models.catalog import CatalogItem, CatalogItemSeason
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
 lazy from overture.db.session import Database
@@ -25,9 +24,8 @@ lazy from overture.services.catalog.issue import (
 )
 lazy from overture.utils.art_urls import PublicArtUrl
 lazy from overture.utils.errors import NotFoundError
-lazy from overture.utils.time import utc_now
 lazy from tests.helpers.collection_helpers import stored_collection
-lazy from tests.helpers.factories import seed_theme
+lazy from tests.helpers.factories import catalog_entry, entry_of, seed_theme
 
 POSTER = "https://image.tmdb.org/t/p/original/poster.jpg"
 
@@ -103,7 +101,6 @@ async def test_a_collection_issue_needs_its_tmdb_collection(
                 media_type=MediaType.MOVIE,
                 title="Saga",
                 tmdb_collection_id=tmdb_id,
-                last_synced_at=utc_now(),
             ),
             "abcdefghijk",
         )
@@ -195,6 +192,23 @@ def test_a_replacement_names_what_it_replaces_for_its_reason() -> None:
     assert contribution_issue(held, [], current=held).notes == []
 
 
+def test_no_theme_replaces_a_theme_and_themerrdbs_own_replaces_none() -> None:
+    held = entry_of(
+        tmdb_id=1, youtube_id_overturedb="a" * 11, youtube_id_themerrdb="b" * 11
+    )
+    silent = entry_of(tmdb_id=1, no_theme=True)
+    theirs = entry_of(tmdb_id=1, youtube_id_overturedb="b" * 11)
+
+    assert contribution_issue(silent, [], current=held).notes == [
+        (
+            "Explain under Reason for modification why it replaces the theme "
+            "OvertureDB holds"
+        ),
+        "Tick No theme on the form",
+    ]
+    assert contribution_issue(theirs, [], current=held).notes == []
+
+
 def test_a_collection_replacement_names_consistent_poster_before_background() -> None:
     held: Entry = {
         "media_type": "collection",
@@ -267,18 +281,13 @@ async def test_an_item_in_the_catalog_names_what_its_issue_replaces(
     )
     db_session.add(show)
     db_session.add(
-        CatalogItem(
-            id=5,
+        catalog_entry(
             media_type=MediaType.SHOW,
             tmdb_id=99,
             title="Show",
             youtube_id_overturedb="oldoldoldol",
+            seasons={1: POSTER},
         )
-    )
-    await db_session.flush()
-    db_session.add_all(
-        CatalogItemSeason(catalog_item_id=5, season_num=number, poster_url=url)
-        for number, url in ((1, POSTER), (2, None))
     )
     await db_session.commit()
 

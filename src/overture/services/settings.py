@@ -1,8 +1,11 @@
 """The application settings people save, and the services they reach."""
 
+lazy import asyncio
+
 lazy from overture.config import Settings
 lazy from overture.db.models.settings import AppSettings, get_app_settings
 lazy from overture.db.session import Database
+lazy from overture.integrations.tmdb import TMDBClient
 lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.schemas.media_server import MediaServerRead
 lazy from overture.schemas.settings import (
@@ -10,12 +13,12 @@ lazy from overture.schemas.settings import (
     AppSettingsUpdate,
     ConnectivityStatusResponse,
 )
-lazy from overture.services.downloads.collection_theme import (
+lazy from overture.services.collection_policy.themes import (
     collection_themes_unavailable,
 )
-lazy from overture.services.health import ConnectivityProbe, get_service_status
 lazy from overture.services.needs import AssetNeeds
 lazy from overture.utils.errors import InvalidRequestError
+lazy from overture.utils.failures import attempt
 lazy from overture.utils.time import utc_now
 
 
@@ -32,7 +35,6 @@ def _read(
                     id=provider.server_id,
                     title=provider.server.title,
                     type=provider.server_type,
-                    collections=provider.collections is not None,
                 )
                 for provider in provider_registry.providers()
             ],
@@ -40,9 +42,8 @@ def _read(
             "mdblist_configured": app_config.mdblist_configured,
             "radarr_configured": app_config.radarr_configured,
             "sonarr_configured": app_config.sonarr_configured,
-            "collections_supported": provider_registry.collections_supported,
             "collection_themes_unavailable": collection_themes_unavailable(
-                provider_registry.collection_providers()
+                provider_registry.providers()
             ),
             "art_download_workers": app_config.ART_DOWNLOAD_WORKERS,
             "theme_download_workers": app_config.THEME_DOWNLOAD_WORKERS,
@@ -60,7 +61,7 @@ class SettingsService:
         app_config: Settings,
         provider_registry: ProviderRegistry,
         needs: AssetNeeds,
-        tmdb: ConnectivityProbe,
+        tmdb: TMDBClient,
     ) -> None:
         self._database = database
         self._app_config = app_config
@@ -80,16 +81,13 @@ class SettingsService:
     async def update(self, body: AppSettingsUpdate) -> AppSettingsRead:
         """Update persisted application settings.
 
-        Only the fields the request actually sent are applied; the schema has
-        already checked every value against the persisted model's ranges. The
-        defaults and the trust in OvertureDB's No theme flag decide which assets
-        are wanted, so those are recorded again.
+        Only the fields the request sent are applied. The defaults and the trust
+        in OvertureDB's No theme flag decide which assets are wanted, so those
+        are recorded again.
         """
         async with self._database.write_session() as db:
             settings_row = await get_app_settings(db)
-            settings_row.sqlmodel_update(
-                body.model_dump(exclude_unset=True, exclude_none=True)
-            )
+            settings_row.sqlmodel_update(body.model_dump(exclude_unset=True))
 
             if settings_row.min_duration_seconds > settings_row.max_duration_seconds:
                 raise InvalidRequestError(
@@ -104,5 +102,21 @@ class SettingsService:
         return _read(settings_row, self._app_config, self._providers)
 
     async def connectivity(self) -> ConnectivityStatusResponse:
-        """Probe every external service and report which are reachable."""
-        return await get_service_status(self._providers, self._tmdb)
+        """Ask every external service whether it answers.
+
+        Each server's answer is recorded in its health, which tells clients.
+        """
+        tmdb, *servers = await asyncio.gather(
+            attempt("The TMDB connectivity check", self._tmdb.test_connection()),
+            *(
+                attempt(
+                    f"The {provider.server.title} connectivity check",
+                    provider.test_connection(),
+                )
+                for provider in self._providers.providers()
+            ),
+        )
+        return ConnectivityStatusResponse(
+            media_server=bool(servers) and all(answer is True for answer in servers),
+            tmdb=tmdb is True,
+        )

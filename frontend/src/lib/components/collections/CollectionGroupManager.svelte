@@ -4,6 +4,7 @@
   import Trash from "@lucide/svelte/icons/trash";
   import { createQuery } from "@tanstack/svelte-query";
   import { getPresetIssueOptions } from "../../../generated/rest/@tanstack/svelte-query.gen";
+  import { DIMENSION_LABELS } from "../../../generated/settings";
   import type { LibrarySectionRead } from "../../../generated/rest/types.gen";
   import { goToGroup } from "../../router/routes";
   import { configureSections, setSectionView } from "../../stores/sectionState.svelte";
@@ -34,12 +35,7 @@
   const panelId = $props.id();
   const formId = `${panelId}-configure`;
   let set = $derived(editor.form.generator);
-  let dimension = $derived(
-    set
-      ? (editor.form.dimensions.find((entry) => entry.dimension === set.dimension)?.label ??
-          set.dimension)
-      : null,
-  );
+  let dimension = $derived(set ? DIMENSION_LABELS[set.dimension] : null);
   let sections = $derived<ConfigureSection[]>(
     set
       ? ["setup", "content", "members", "settings", "schedule"]
@@ -57,7 +53,7 @@
 >
   {#snippet meta()}
     <span>{countOf(editor.members.length, "collection")}</span>
-    {#if dimension}<span class="badge badge-accent">Set: {dimension}</span>{/if}
+    {#if dimension}<span class="badge" data-tone="accent">Set: {dimension}</span>{/if}
   {/snippet}
   {#snippet badges()}
     <ContributeIssueLink

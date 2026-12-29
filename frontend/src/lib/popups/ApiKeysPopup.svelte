@@ -12,7 +12,6 @@
   import type { ApiKeyCreated, ApiKeyRead } from "../../generated/rest/types.gen";
   import { confirmAction, createNotifier } from "../stores/notificationState.svelte";
   import { uiState } from "../stores/uiState.svelte";
-  import { errorMessage } from "../utils/errors";
   import { formatInstant } from "../utils/popupFormat";
   import DataStatus from "../components/ui/DataStatus.svelte";
   import PopupShell from "../components/ui/PopupShell.svelte";
@@ -36,8 +35,7 @@
 
   async function create(event: SubmitEvent) {
     event.preventDefault();
-    feedback.clear();
-    try {
+    await feedback.attempt("Failed to create the API key", async () => {
       const key = await createRequest.mutateAsync({ body: { name } });
       setKeys((current) => [
         ...current,
@@ -45,9 +43,7 @@
       ]);
       created = key;
       name = "";
-    } catch (error) {
-      feedback.error(errorMessage(error, "Failed to create the API key"));
-    }
+    });
   }
 
   async function revoke(key: ApiKeyRead) {
@@ -58,23 +54,18 @@
       destructive: true,
     });
     if (!confirmed) return;
-    feedback.clear();
-    try {
+    await feedback.attempt("Failed to revoke the API key", async () => {
       await deleteRequest.mutateAsync({ path: { key_id: key.id } });
       setKeys((current) => current.filter((entry) => entry.id !== key.id));
       if (created?.id === key.id) created = null;
-    } catch (error) {
-      feedback.error(errorMessage(error, "Failed to revoke the API key"));
-    }
+    });
   }
 
   async function copy(key: string) {
-    try {
+    await feedback.attempt("Failed to copy the API key", async () => {
       await navigator.clipboard.writeText(key);
       feedback.success("API key copied.");
-    } catch (error) {
-      feedback.error(errorMessage(error, "Failed to copy the API key"));
-    }
+    });
   }
 </script>
 

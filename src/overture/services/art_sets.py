@@ -50,9 +50,12 @@ lazy from overture.schemas.art_sets import (
     ArtSetSummary,
 )
 lazy from overture.services.art.candidates import CandidatePolicy, mediux_title
-lazy from overture.services.art.collection_art import chosen_poster_style
+lazy from overture.services.art.collection_art import (
+    CollectionArtService,
+    chosen_poster_style,
+)
 lazy from overture.services.art.service import ArtChoice, ArtService
-lazy from overture.services.art.targets import target_label
+lazy from overture.services.downloads.targets import target_label
 lazy from overture.services.items.library import require_item
 lazy from overture.services.tmdb_items import TmdbItemsService
 lazy from overture.utils.errors import ConflictError, NotFoundError
@@ -103,11 +106,13 @@ class ArtSets:
         database: Database,
         mediux: MediuxClient,
         art: ArtService,
+        collection_art: CollectionArtService,
         tmdb_items: TmdbItemsService,
     ) -> None:
         self._database = database
         self._mediux = mediux
         self._art = art
+        self._collection_art = collection_art
         self._tmdb_items = tmdb_items
 
     async def for_item(self, item_id: int) -> ArtSetsResponse:
@@ -131,7 +136,7 @@ class ArtSets:
         policy = await self._policy()
         async with self._database.read_session() as db:
             item = await require_item(db, item_id)
-            seasons = await SeasonRepository(db).list_tracked_for_item(item_id)
+            seasons = await SeasonRepository(db).of_items([item_id], tracked=True)
         contents, mediux_id = await asyncio.gather(
             self._contents(kind, set_id), self._mediux.find(mediux_title(item))
         )
@@ -261,7 +266,7 @@ class ArtSets:
         style = chosen_poster_style(art_type, piece.art)
         saved = await attempt(
             f"Applying a Set to {piece.target}",
-            self._art.collections.save(
+            self._collection_art.save(
                 collection_id,
                 art_type,
                 SaveCollectionArtRequest(url=piece.art.url, poster_style=style),
@@ -319,7 +324,7 @@ class ArtSets:
 
     async def _collection(self, collection_id: int) -> MediaCollection:
         async with self._database.read_session() as db:
-            row = await CollectionRepository(db).get_listed(collection_id)
+            row = await CollectionRepository(db).get(collection_id)
         if row is None:
             raise NotFoundError("Collection not found")
         return row

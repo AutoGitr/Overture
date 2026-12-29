@@ -6,7 +6,7 @@ lazy import json
 lazy import sys
 lazy from importlib.machinery import ModuleSpec
 lazy from pathlib import Path
-lazy from typing import Any, override
+lazy from typing import Any, cast
 
 lazy import pytest
 lazy import yt_dlp
@@ -14,18 +14,17 @@ lazy import yt_dlp
 lazy from overture.schemas.themes import ThemeSearchResult
 lazy from overture.services.downloads import youtube as module
 lazy from overture.services.downloads.youtube import (
-    DownloadError,
-    DurationError,
-    ThemeAudio,
-    TranscodeError,
     YouTubeResolver,
 )
+lazy from overture.services.storage.content import Content
 lazy from overture.utils import progress as progress_module
 lazy from overture.utils import rate_limit
 lazy from overture.utils.errors import UnavailableError, UpstreamError
 lazy from overture.utils.process import ProcessResult
 lazy from overture.utils.progress import ProgressUpdate
+lazy from tests.helpers.factories import theme_audio
 lazy from tests.helpers.pause_clock import PauseClock
+lazy from tests.helpers.scenarios import left_in
 lazy from tests.helpers.waits import HANG_GUARD
 
 
@@ -63,41 +62,6 @@ async def test_search_parses_json_lines(
             title="Theme",
             channel="Channel",
             duration=120,
-            url="https://www.youtube.com/watch?v=abcDEF123_4",
-        )
-    ]
-
-
-async def test_search_uses_the_pinned_javascript_runtime(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    commands: list[tuple[object, ...]] = []
-
-    async def fake_exec(args: list[str], **_kwargs: object) -> ProcessResult:
-        commands.append(tuple(args))
-        return ProcessResult(0, b"", "")
-
-    monkeypatch.setattr(module, "run_process", fake_exec)
-
-    assert await YouTubeResolver(tmp_path).search("theme") == []
-    assert commands == [
-        (
-            sys.executable,
-            "-m",
-            "yt_dlp",
-            "--ignore-config",
-            "--js-runtimes",
-            "deno",
-            "--sleep-requests",
-            "1",
-            "--color",
-            "never",
-            "ytsearch10:theme",
-            "--dump-json",
-            "--flat-playlist",
-            "--no-download",
-            "--ignore-errors",
         )
     ]
 
@@ -115,7 +79,6 @@ async def test_search_with_video_ids_and_deduplication(
                     "title": "Theme 1",
                     "channel": "Channel 1",
                     "duration": 120,
-                    "thumbnail": "https://img.test/1.jpg",
                 }
             ),
             json.dumps(
@@ -124,7 +87,6 @@ async def test_search_with_video_ids_and_deduplication(
                     "title": "Theme 2",
                     "channel": "Channel 2",
                     "duration": 180,
-                    "thumbnail": "https://img.test/2.jpg",
                 }
             ),
             # Duplicate returned by yt-dlp
@@ -150,7 +112,6 @@ async def test_search_with_video_ids_and_deduplication(
     )
     assert len(results) == 2
     assert [r.id for r in results] == ["vid_first_1", "vid_second2"]
-    assert results[0].thumbnail == "https://img.test/1.jpg"
     assert commands == [
         (
             sys.executable,
@@ -197,20 +158,7 @@ def test_theme_runtime_requires_all_binaries_and_ejs(
     assert module.theme_runtime_available() is False
 
 
-async def test_search_reports_subprocess_failure(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def fake_exec(_args: object, **_kwargs: object) -> ProcessResult:
-        return ProcessResult(1, b"", "password=secret")
-
-    monkeypatch.setattr(module, "run_process", fake_exec)
-
-    with pytest.raises(UpstreamError, match="YouTube search failed"):
-        await YouTubeResolver(tmp_path).search("theme")
-
-
-@pytest.mark.parametrize("stage", ["search", "info", "download"])
+@pytest.mark.parametrize("stage", ["search", "download"])
 @pytest.mark.parametrize(
     ("output", "detail"),
     [
@@ -232,9 +180,7 @@ async def test_youtube_failures_preserve_the_reason(
     output: str,
     detail: str,
 ) -> None:
-    async def run(args: list[str], **_kwargs: object) -> ProcessResult:
-        if stage == "download" and "--dump-json" in args:
-            return ProcessResult(0, b'{"duration":120}', "")
+    async def run(_args: object, **_kwargs: object) -> ProcessResult:
         return ProcessResult(1, b"", output)
 
     monkeypatch.setattr(module, "run_process", run)
@@ -244,15 +190,13 @@ async def test_youtube_failures_preserve_the_reason(
         if stage == "search"
         else resolver.download_audio("abcDEF123_4", 30, 300, normalize_loudness=False)
     )
-    with pytest.raises(
-        UpstreamError if stage == "search" else DownloadError, match=r"failed|Failed"
-    ) as exc:
+    with pytest.raises(UpstreamError, match="failed") as exc:
         await operation
     message = str(exc.value)
     assert detail in message
     assert "\n" not in message
     assert "Downloading webpage" not in message
-    assert not (tmp_path / ".tmp").exists()
+    assert not left_in(tmp_path)
 
 
 async def test_youtube_errors_are_bounded(
@@ -301,7 +245,7 @@ async def test_only_explicit_rate_limits_pause_later_requests(
 
     monkeypatch.setattr(module, "run_process", run)
     resolver = YouTubeResolver(tmp_path)
-    with pytest.raises(DownloadError) as exc:
+    with pytest.raises(UpstreamError) as exc:
         await resolver.download_audio("abcDEF123_4", 30, 300, normalize_loudness=False)
     assert ("YouTube is rate limiting requests" in str(exc.value)) == bool(waits)
     with pytest.raises(UpstreamError, match="YouTube search failed"):
@@ -389,40 +333,6 @@ async def test_an_in_flight_rate_limit_extends_a_waiting_requests_pause(
     assert pause_clock.waits == [60, 60]
 
 
-async def test_download_audio_rejects_duration_below_minimum(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def fake_exec(_args: object, **_kwargs: object) -> ProcessResult:
-        return ProcessResult(
-            0, json.dumps({"duration": 5, "title": "Tiny"}).encode(), ""
-        )
-
-    monkeypatch.setattr(module, "run_process", fake_exec)
-
-    with pytest.raises(DurationError, match="below minimum"):
-        await YouTubeResolver(tmp_path).download_audio(
-            "abcDEF123_4",
-            min_duration=30,
-            max_duration=300,
-            normalize_loudness=False,
-        )
-
-
-async def test_download_audio_turns_info_timeout_into_download_error(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def timeout(*_args: object, **_kwargs: object) -> ProcessResult:
-        raise TimeoutError
-
-    monkeypatch.setattr(module, "run_process", timeout)
-    with pytest.raises(DownloadError, match="Timed out fetching video info"):
-        await YouTubeResolver(tmp_path).download_audio(
-            "abcDEF123_4", min_duration=30, max_duration=300, normalize_loudness=False
-        )
-
-
 LOUDNORM_OUTPUT = """[Parsed_loudnorm_0 @ 0x1]
 {
 	"input_i" : "-9.15",
@@ -439,51 +349,88 @@ LOUDNORM_OUTPUT = """[Parsed_loudnorm_0 @ 0x1]
 """
 
 
-def _ytdlp_filename(argv: list[str], *, ext: str) -> str:
-    """Return where yt-dlp run with *argv* writes a video's *ext* file."""
-    options = yt_dlp.parse_options(argv).ydl_opts
-    with yt_dlp.YoutubeDL({**options, "quiet": True}) as ydl:
-        return ydl.prepare_filename({"id": "abcDEF123_4", "ext": ext})
+#: What yt-dlp says about the video the fake downloads.
+VIDEO = '{"title": "Theme", "duration": 120}'
 
 
-def _fake_download(
-    monkeypatch: pytest.MonkeyPatch, *, measured: str = LOUDNORM_OUTPUT
+async def _yt_dlp(args: list[str], video: str, *printed: str, **run: Any) -> None:
+    """Do what yt-dlp does with *args*: describe *video*, then download it if wanted."""
+    options: dict[str, Any] = {**yt_dlp.parse_options(args[3:]).ydl_opts}
+    on_line = run["on_line"]
+    await on_line(f"[video]{video}")
+    if options["match_filter"](json.loads(video)) is not None:
+        return
+    for line in printed:
+        await on_line(line)
+    with yt_dlp.YoutubeDL(cast("Any", {**options, "quiet": True})) as ydl:
+        path = ydl.prepare_filename({"id": "abcDEF123_4", "ext": "webm"})
+    await asyncio.to_thread(Path(path).write_bytes, b"source audio")
+
+
+def _fake_tools(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    video: str = VIDEO,
+    measured: str = LOUDNORM_OUTPUT,
+    theme: bytes = b"mp3 audio",
+    lasts: float | None = 120,
+    printed: dict[str, list[str]] | None = None,
+    outcomes: dict[str, ProcessResult | OSError] | None = None,
 ) -> list[list[str]]:
-    """Fake yt-dlp, ffmpeg and ffprobe; return the ffmpeg commands run."""
-    ffmpeg: list[list[str]] = []
+    """Fake yt-dlp, ffmpeg and ffprobe; return the commands run.
 
-    async def run(args: list[str], **_kwargs: object) -> ProcessResult:
-        if "--dump-json" in args:
-            return ProcessResult(0, b'{"duration":120,"title":"Theme"}', "")
+    *printed* are the lines "yt-dlp" and "ffmpeg" print, and *outcomes* how
+    they, or "measure", end without having done anything.
+    """
+    commands: list[list[str]] = []
+
+    async def run(args: list[str], **options: Any) -> ProcessResult:
+        commands.append(args)
+        tool = "measure" if "null" in args else args[0]
         if args[:3] == [sys.executable, "-m", "yt_dlp"]:
-            path = Path(_ytdlp_filename(args[3:], ext="webm"))
-            await asyncio.to_thread(path.write_bytes, b"source audio")
-            return ProcessResult(0, b"", "")
-        ffmpeg.append(args)
-        if "null" in args:
-            return ProcessResult(0, b"", measured)
-        await asyncio.to_thread(Path(args[-1]).write_bytes, b"mp3 audio")
-        return ProcessResult(0, b"", "")
+            tool = "yt-dlp"
+        outcome = (outcomes or {}).get(tool)
+        if isinstance(outcome, OSError):
+            raise outcome
+        if outcome is not None:
+            return outcome
+        lines = (printed or {}).get(tool, [])
+        if tool == "yt-dlp":
+            await _yt_dlp(args, video, *lines, **options)
+        elif tool == "ffmpeg":
+            for line in lines:
+                await options["on_line"](line)
+            await asyncio.to_thread(Path(args[-1]).write_bytes, theme)
+        return ProcessResult(0, b"", measured)
 
-    async def duration(_path: Path) -> float:
-        return 120
+    async def duration(_path: Path) -> float | None:
+        return lasts
 
     monkeypatch.setattr(module, "run_process", run)
     monkeypatch.setattr(module, "ffprobe_duration", duration)
-    return ffmpeg
+    return commands
+
+
+async def _download(
+    config_dir: Path, *, normalize_loudness: bool = False, **options: Any
+) -> tuple[Content, str | None]:
+    return await YouTubeResolver(config_dir, **options).download_audio(
+        "abcDEF123_4", 30, 300, normalize_loudness=normalize_loudness
+    )
 
 
 async def test_download_audio_validates_output_and_preserves_metadata(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    ffmpeg = _fake_download(monkeypatch)
+    commands = _fake_tools(monkeypatch)
 
-    assert await YouTubeResolver(tmp_path).download_audio(
-        "abcDEF123_4", min_duration=30, max_duration=300, normalize_loudness=False
-    ) == ThemeAudio(audio_bytes=b"mp3 audio", title="Theme", duration=120)
-    assert not (tmp_path / ".tmp").exists()
-    [transcode] = ffmpeg
+    assert await _download(tmp_path) == (
+        theme_audio(b"mp3 audio", duration=120),
+        "Theme",
+    )
+    assert not left_in(tmp_path)
+    [_, transcode] = commands
     options = transcode[transcode.index("-i") + 2 : -1]
     assert options == [
         "-map",
@@ -507,27 +454,23 @@ async def test_download_audio_works_in_a_folder_named_like_a_template(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    _fake_download(monkeypatch)
+    _fake_tools(monkeypatch)
     config_dir = tmp_path / "themes %(id)s 100%%"
 
-    audio = await YouTubeResolver(config_dir).download_audio(
-        "abcDEF123_4", min_duration=30, max_duration=300, normalize_loudness=False
-    )
+    theme, _ = await _download(config_dir)
 
-    assert audio.audio_bytes == b"mp3 audio"
+    assert theme.data == b"mp3 audio"
 
 
 async def test_download_audio_levels_loudness_in_two_passes(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    ffmpeg = _fake_download(monkeypatch)
+    commands = _fake_tools(monkeypatch)
 
-    await YouTubeResolver(tmp_path).download_audio(
-        "abcDEF123_4", min_duration=30, max_duration=300, normalize_loudness=True
-    )
+    await _download(tmp_path, normalize_loudness=True)
 
-    measure, transcode = ffmpeg
+    [_, measure, transcode] = commands
     assert measure[measure.index("-af") + 1] == (
         "loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json"
     )
@@ -538,52 +481,21 @@ async def test_download_audio_levels_loudness_in_two_passes(
     assert transcode[transcode.index("-ar") + 1] == "48000"
 
 
-@pytest.mark.parametrize(
-    ("measured", "message"),
-    [
-        (LOUDNORM_OUTPUT.replace('"-9.15"', '"-inf"'), "too quiet"),
-        ("no measurement", "printed no result"),
-    ],
-)
-async def test_download_audio_refuses_a_theme_without_a_loudness(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    measured: str,
-    message: str,
-) -> None:
-    ffmpeg = _fake_download(monkeypatch, measured=measured)
-
-    with pytest.raises(TranscodeError, match=message):
-        await YouTubeResolver(tmp_path).download_audio(
-            "abcDEF123_4", min_duration=30, max_duration=300, normalize_loudness=True
-        )
-    assert len(ffmpeg) == 1
-
-
 async def test_download_audio_reports_the_progress_its_tools_print(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    _fake_download(monkeypatch)
-    fake_run = module.run_process
-    output = {
-        "yt_dlp": [
-            "[download] Destination: audio.webm",
-            "[progress]  50.0%",
-            "[progress] N/A",
-        ],
-        "ffmpeg": ["out_time_us=60000000", "out_time_us=N/A", "progress=end"],
-    }
-
-    async def run_printing(args: list[str], **kwargs: Any) -> ProcessResult:
-        result = await fake_run(args, **kwargs)
-        tool = "yt_dlp" if "yt_dlp" in args else "ffmpeg"
-        if on_line := kwargs.get("on_line"):
-            for line in output[tool]:
-                await on_line(line)
-        return result
-
-    monkeypatch.setattr(module, "run_process", run_printing)
+    _fake_tools(
+        monkeypatch,
+        printed={
+            "yt-dlp": [
+                "[download] Destination: audio.webm",
+                "[progress]  50.0%",
+                "[progress] N/A",
+            ],
+            "ffmpeg": ["out_time_us=60000000", "out_time_us=N/A", "progress=end"],
+        },
+    )
     monkeypatch.setattr(progress_module, "_MIN_INTERVAL", 0)
     reported: list[ProgressUpdate] = []
 
@@ -599,129 +511,126 @@ async def test_download_audio_reports_the_progress_its_tools_print(
     )
 
     assert reported == [
-        ProgressUpdate(0, "checking", 1, 4),
-        ProgressUpdate(25, "downloading", 2, 4),
-        ProgressUpdate(38, "downloading", 2, 4),
-        ProgressUpdate(50, "transcoding", 3, 4),
-        ProgressUpdate(62, "transcoding", 3, 4),
-        ProgressUpdate(75, "finalizing", 4, 4),
+        ProgressUpdate(0, "downloading", 1, 3),
+        ProgressUpdate(17, "downloading", 1, 3),
+        ProgressUpdate(33, "transcoding", 2, 3),
+        ProgressUpdate(50, "transcoding", 2, 3),
+        ProgressUpdate(67, "finalizing", 3, 3),
     ]
 
 
-#: How each step goes wrong: the tool it runs, and what that tool does.
-_FAILURES: dict[str, tuple[str, ProcessResult | TimeoutError]] = {
-    "info": ("info", ProcessResult(1, b"", "")),
-    "long": ("info", ProcessResult(0, b'{"duration":900}', "")),
-    "download": (
-        "download",
-        ProcessResult(1, b"", "HTTP Error 403 token=secret"),
-    ),
-    "no file": ("download", ProcessResult(0, b"", "")),
-    "long download": ("download", TimeoutError()),
-    "transcode": ("ffmpeg", ProcessResult(1, b"", "Invalid data found")),
-    "no mp3": ("ffmpeg", ProcessResult(0, b"", "")),
-    "long transcode": ("ffmpeg", TimeoutError()),
-}
-
-
-def _failing_download(monkeypatch: pytest.MonkeyPatch, step: str) -> None:
-    """Fake a download that goes wrong at *step*."""
-    _fake_download(monkeypatch)
-    fake_run = module.run_process
-    failing, failure = _FAILURES.get(step, (None, ProcessResult(0, b"", "")))
-
-    async def run(args: list[str], **kwargs: Any) -> ProcessResult:
-        tool = args[0]
-        if args[:3] == [sys.executable, "-m", "yt_dlp"]:
-            tool = "info" if "--dump-json" in args else "download"
-        if tool != failing:
-            return await fake_run(args, **kwargs)
-        if isinstance(failure, TimeoutError):
-            raise failure
-        return failure
-
-    async def duration(_path: Path) -> float | None:
-        return None if step == "output" else 120
-
-    monkeypatch.setattr(module, "run_process", run)
-    monkeypatch.setattr(module, "ffprobe_duration", duration)
-
-
 @pytest.mark.parametrize(
-    ("step", "error", "message"),
+    ("goes_wrong", "message"),
     [
-        ("info", DownloadError, "Failed to get video info"),
-        ("long", DurationError, "Duration 900s exceeds maximum 300s"),
-        ("download", DownloadError, "Download failed: HTTP Error 403"),
-        ("no file", DownloadError, "Downloaded file not found"),
-        ("long download", DownloadError, "Timed out downloading audio"),
-        ("long transcode", TranscodeError, "Timed out transcoding audio"),
-        ("transcode", TranscodeError, "Transcode failed: Invalid data found"),
-        ("no mp3", TranscodeError, "MP3 output file not found"),
-        ("output", DurationError, "Downloaded audio has invalid duration"),
+        ({"video": '{"duration": 5}'}, "Duration 5s is below minimum 30s"),
+        ({"video": '{"duration": 900}'}, "Duration 900s exceeds maximum 300s"),
+        ({"video": '{"duration": null}'}, "Duration 0s is below minimum 30s"),
+        ({"lasts": None}, "Downloaded audio has invalid duration"),
+        ({"lasts": 20}, "Downloaded audio has invalid duration"),
+        ({"theme": b"x" * 21}, "Theme output exceeds 50 MiB"),
+        ({"outcomes": {"yt-dlp": TimeoutError()}}, "Download timed out"),
+        (
+            {"outcomes": {"yt-dlp": OSError(12, "Cannot allocate memory")}},
+            "Download could not start: Cannot allocate memory",
+        ),
+        ({"outcomes": {"ffmpeg": TimeoutError()}}, "Transcode timed out"),
+        (
+            {"outcomes": {"ffmpeg": ProcessResult(1, b"", "Invalid data found")}},
+            "Transcode failed: Invalid data found",
+        ),
+        ({"outcomes": {"measure": TimeoutError()}}, "Loudness measurement timed out"),
+        (
+            {"outcomes": {"measure": ProcessResult(1, b"", "no audio")}},
+            "Loudness measurement failed: no audio",
+        ),
+        (
+            {"measured": LOUDNORM_OUTPUT.replace("-9.15", "loud")},
+            "Loudness measurement is not a number",
+        ),
+        (
+            {"measured": LOUDNORM_OUTPUT.replace("-9.15", "-inf")},
+            "Audio is too quiet to measure its loudness",
+        ),
+        ({"measured": "nothing"}, "Loudness measurement printed no result"),
     ],
 )
-async def test_download_audio_names_the_step_that_failed(
+async def test_a_download_that_goes_wrong_says_why(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
-    step: str,
-    error: type[Exception],
+    goes_wrong: dict[str, Any],
     message: str,
 ) -> None:
-    _failing_download(monkeypatch, step)
+    monkeypatch.setattr(module, "MAX_REMOTE_AUDIO_BYTES", 20)
+    _fake_tools(monkeypatch, **goes_wrong)
 
-    with pytest.raises(error, match=message):
-        await YouTubeResolver(tmp_path).download_audio(
-            "abcDEF123_4", min_duration=30, max_duration=300, normalize_loudness=False
-        )
+    with pytest.raises(UpstreamError, match=message):
+        await _download(tmp_path, normalize_loudness=True)
 
-    assert not (tmp_path / ".tmp").exists()
-
-
-async def test_search_skips_lines_that_are_not_videos(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    video = {"id": "abcDEF123_4", "title": "Theme", "duration": 120}
-    lines = ["not json", "[1, 2]", json.dumps({"title": "No id"}), json.dumps(video)]
-
-    async def fake_exec(_args: object, **_kwargs: object) -> ProcessResult:
-        return ProcessResult(0, "\n".join([*lines, json.dumps(video)]).encode(), "")
-
-    monkeypatch.setattr(module, "run_process", fake_exec)
-
-    results = await YouTubeResolver(tmp_path).search("theme")
-
-    assert [result.id for result in results] == ["abcDEF123_4"]
+    assert not left_in(tmp_path)
 
 
-async def test_youtube_requests_run_once_per_theme_download_worker(
+async def test_a_source_over_the_size_limit_or_missing_is_no_theme(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    running = 0
-    peak = 0
-    three_running = asyncio.Event()
-    release = asyncio.Event()
+    _fake_tools(monkeypatch)
+    monkeypatch.setattr(module, "MAX_REMOTE_AUDIO_BYTES", 5)
+    with pytest.raises(UpstreamError, match="Theme source exceeds 50 MiB"):
+        await _download(tmp_path)
 
-    async def fake_run(*_args: object, **_kwargs: object) -> ProcessResult:
-        nonlocal running, peak
-        running += 1
-        peak = max(peak, running)
-        if running == 3:
-            three_running.set()
-        await release.wait()
-        running -= 1
+    async def left_a_part(args: list[str], **options: Any) -> ProcessResult:
+        await options["on_line"](f"[video]{VIDEO}")
+        folder = Path(args[args.index("-P") + 1])
+        await asyncio.to_thread((folder / "audio.webm.part").write_bytes, b"part")
         return ProcessResult(0, b"", "")
 
-    monkeypatch.setattr(module, "run_process", fake_run)
-    resolver = YouTubeResolver(tmp_path, download_workers=3)
-    searches = [asyncio.create_task(resolver.search(f"theme {n}")) for n in range(5)]
-    await asyncio.wait_for(three_running.wait(), timeout=HANG_GUARD)
-    for _ in range(10):
-        await asyncio.sleep(0)
-    assert peak == 3
-    release.set()
-    assert await asyncio.gather(*searches) == [[]] * 5
+    monkeypatch.setattr(module, "run_process", left_a_part)
+    with pytest.raises(UpstreamError, match="Downloaded file not found"):
+        await _download(tmp_path)
+
+
+async def test_a_search_passes_over_what_is_no_video(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    outputs = iter([b'{"title": "No id"}\n{"id": "abcDEF123_4"}\n', b"not json"])
+
+    async def run(_args: object, **_kwargs: object) -> ProcessResult:
+        return ProcessResult(0, next(outputs), "")
+
+    monkeypatch.setattr(module, "run_process", run)
+    resolver = YouTubeResolver(tmp_path)
+
+    assert [found.id for found in await resolver.search("theme")] == ["abcDEF123_4"]
+    with pytest.raises(UpstreamError, match="gave an unreadable answer"):
+        await resolver.search("theme")
+
+
+async def test_a_search_never_waits_for_a_download_to_end(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    downloading = asyncio.Semaphore(0)
+
+    async def run(args: list[str], **_kwargs: object) -> ProcessResult:
+        if "--dump-json" not in args:
+            downloading.release()
+            await asyncio.Event().wait()
+        return ProcessResult(0, b"", "")
+
+    monkeypatch.setattr(module, "run_process", run)
+    resolver = YouTubeResolver(tmp_path, download_workers=2)
+    downloads = [
+        asyncio.create_task(
+            resolver.download_audio("abcDEF123_4", 30, 300, normalize_loudness=False)
+        )
+        for _ in range(2)
+    ]
+    async with asyncio.timeout(HANG_GUARD):
+        for _ in downloads:
+            await downloading.acquire()
+        assert await resolver.search("theme") == []
+
+    for download in downloads:
+        download.cancel()
+    await asyncio.gather(*downloads, return_exceptions=True)
 
 
 _COOKIES = (
@@ -761,7 +670,7 @@ async def test_search_signs_in_with_a_copy_of_the_cookies_file(
 
     assert read == [_COOKIES, _COOKIES]
     assert cookies.read_text() == _COOKIES
-    assert not (config_dir / ".tmp").exists()
+    assert not left_in(config_dir)
 
 
 async def test_search_without_cookies_makes_no_folder(
@@ -781,30 +690,17 @@ async def test_search_without_cookies_makes_no_folder(
     assert await YouTubeResolver(config_dir).search("theme") == []
 
 
-async def test_download_signs_every_yt_dlp_run_in_and_keeps_the_cookies_file(
+async def test_a_download_signs_in_and_keeps_the_cookies_file(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
     cookies = _cookies_file(tmp_path)
-    _fake_download(monkeypatch)
-    signed_in: list[bool] = []
-    run = module.run_process
+    commands = _fake_tools(monkeypatch)
 
-    async def record(args: list[str], **kwargs: Any) -> ProcessResult:
-        if args[:3] == [sys.executable, "-m", "yt_dlp"]:
-            signed_in.append("--cookies" in args)
-        return await run(args, **kwargs)
+    theme, _ = await _download(tmp_path / "config", cookies_file=cookies)
 
-    monkeypatch.setattr(module, "run_process", record)
-
-    audio = await YouTubeResolver(
-        tmp_path / "config", cookies_file=cookies
-    ).download_audio(
-        "abcDEF123_4", min_duration=30, max_duration=300, normalize_loudness=False
-    )
-
-    assert audio.audio_bytes == b"mp3 audio"
-    assert signed_in == [True, True]
+    assert theme.data == b"mp3 audio"
+    assert "--cookies" in commands[0]
     assert cookies.read_text() == _COOKIES
 
 
@@ -812,10 +708,10 @@ async def test_an_unreadable_cookies_file_fails_downloads_and_searches_naming_it
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    _fake_download(monkeypatch)
+    _fake_tools(monkeypatch)
     resolver = YouTubeResolver(tmp_path, cookies_file=tmp_path / "gone.txt")
 
-    with pytest.raises(DownloadError, match="YOUTUBE_COOKIES_FILE"):
+    with pytest.raises(UpstreamError, match="YOUTUBE_COOKIES_FILE"):
         await resolver.download_audio(
             "abcDEF123_4", min_duration=30, max_duration=300, normalize_loudness=False
         )
@@ -826,100 +722,9 @@ async def test_an_unreadable_cookies_file_fails_downloads_and_searches_naming_it
 async def test_a_theme_without_a_title_is_tagged_with_its_video_alone(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    ffmpeg = _fake_download(monkeypatch)
-    fake_run = module.run_process
+    commands = _fake_tools(monkeypatch, video='{"title": null, "duration": 120}')
 
-    async def untitled(args: list[str], **kwargs: Any) -> ProcessResult:
-        if "--dump-json" in args:
-            return ProcessResult(0, b'{"duration":120}', "")
-        return await fake_run(args, **kwargs)
+    _, title = await _download(tmp_path)
 
-    monkeypatch.setattr(module, "run_process", untitled)
-
-    theme = await YouTubeResolver(tmp_path).download_audio(
-        "abcDEF123_4", min_duration=30, max_duration=300, normalize_loudness=False
-    )
-
-    assert not theme.title
-    assert not any(argument.startswith("title=") for argument in ffmpeg[0])
-
-
-@pytest.mark.parametrize(("limit", "stage"), [(5, "source"), (10, "output")])
-async def test_audio_over_the_size_limit_is_refused(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, limit: int, stage: str
-) -> None:
-    """The source is 12 bytes, the theme made of it 9."""
-    _fake_download(monkeypatch)
-    sizes = iter([limit, limit] if stage == "source" else [12, 8])
-
-    class Limit(int):
-        @override
-        def __lt__(self, size: int) -> bool:
-            return next(sizes) < size
-
-    monkeypatch.setattr(module, "MAX_REMOTE_AUDIO_BYTES", Limit(50))
-
-    with pytest.raises(DownloadError, match=f"Theme {stage} exceeds 50 MiB"):
-        await YouTubeResolver(tmp_path).download_audio(
-            "abcDEF123_4", min_duration=30, max_duration=300, normalize_loudness=False
-        )
-
-
-@pytest.mark.parametrize(
-    ("outcome", "message"),
-    [
-        (TimeoutError(), "Timed out measuring loudness"),
-        (ProcessResult(1, b"", "no audio"), "Loudness measurement failed: no audio"),
-        (
-            ProcessResult(0, b"", LOUDNORM_OUTPUT.replace("-9.15", "loud")),
-            "is not a number",
-        ),
-    ],
-)
-async def test_levelling_needs_a_measured_loudness(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    outcome: ProcessResult | TimeoutError,
-    message: str,
-) -> None:
-    _fake_download(monkeypatch)
-    fake_run = module.run_process
-
-    async def run(args: list[str], **kwargs: Any) -> ProcessResult:
-        if "null" not in args:
-            return await fake_run(args, **kwargs)
-        if isinstance(outcome, TimeoutError):
-            raise outcome
-        return outcome
-
-    monkeypatch.setattr(module, "run_process", run)
-
-    with pytest.raises(TranscodeError, match=message):
-        await YouTubeResolver(tmp_path).download_audio(
-            "abcDEF123_4", min_duration=30, max_duration=300, normalize_loudness=True
-        )
-
-
-async def test_a_search_skips_blank_video_ids(tmp_path: Path) -> None:
-    assert await YouTubeResolver(tmp_path).search("", video_ids=["  "]) == []
-
-
-async def test_a_download_that_leaves_only_a_part_is_no_theme(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    _fake_download(monkeypatch)
-    fake_run = module.run_process
-
-    async def run(args: list[str], **kwargs: Any) -> ProcessResult:
-        if args[:3] != [sys.executable, "-m", "yt_dlp"] or "--dump-json" in args:
-            return await fake_run(args, **kwargs)
-        part = Path(_ytdlp_filename(args[3:], ext="webm")).with_stem("part")
-        await asyncio.to_thread(part.write_bytes, b"part")
-        return ProcessResult(0, b"", "")
-
-    monkeypatch.setattr(module, "run_process", run)
-
-    with pytest.raises(DownloadError, match="Downloaded file not found"):
-        await YouTubeResolver(tmp_path).download_audio(
-            "abcDEF123_4", min_duration=30, max_duration=300, normalize_loudness=False
-        )
+    assert title is None
+    assert not any(argument.startswith("title=") for argument in commands[1])

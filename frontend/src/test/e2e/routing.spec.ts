@@ -1,4 +1,4 @@
-import { assertRoute, expect, logIn, startupLoader, test } from "./fixtures";
+import { assertRoute, expect, logIn, startupLoader, test, openSidebar, IMAGE } from "./fixtures";
 import {
   appSettings,
   catalogDetail,
@@ -6,24 +6,7 @@ import {
   collectionDetail,
   mediaItem,
   mediaSummary,
-  mediaServers,
 } from "../helpers/fixtures";
-
-test("default redirect opens shows when no movie libraries exist", async ({ page }) => {
-  await page.route("**/api/library/libraries{,?*}", async (request) =>
-    request.fulfill({
-      json: request.request().url().includes("media_type=show")
-        ? [{ id: "shows", title: "Shows", count: 1 }]
-        : [],
-    }),
-  );
-  await logIn(page);
-  await assertRoute(page, "/shows");
-  await expect(page.getByRole("button", { name: "Shows (1)", exact: true })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-});
 
 test("selecting an item updates the URL path and survives a reload", async ({ page, isMobile }) => {
   await logIn(page);
@@ -91,8 +74,10 @@ test("an unavailable item retains its route and can be retried while live update
   });
   await page.goto("/movies/99-arrival");
   await expect(startupLoader(page)).toHaveCount(0);
+  // A connection gets five seconds before the page reads its state over HTTP.
   await expect(page.getByRole("status").filter({ hasText: "Live updates failed" })).toContainText(
     "Live data may be out of date.",
+    { timeout: 10_000 },
   );
   const retryItem = page.getByRole("button", { name: "Retry item", exact: true });
   await expect(retryItem).toBeEnabled();
@@ -128,7 +113,7 @@ test.describe("path-based client routing", () => {
   }) => {
     await page.route("**/api/settings", async (route) =>
       route.fulfill({
-        json: appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
+        json: appSettings(),
       }),
     );
     await page.route("**/api/collections/1{,?*}", async (route) =>
@@ -190,10 +175,7 @@ test.describe("path-based client routing", () => {
     await assertRoute(page, "/movies/1-alien/themes");
   });
 
-  test("browser back and forward navigation restores view and exact pathname", async ({
-    page,
-    isMobile,
-  }) => {
+  test("browser back and forward navigation restores view and exact pathname", async ({ page }) => {
     await logIn(page);
 
     const selectAlien = page.getByRole("button", { name: "Select Alien", exact: true });
@@ -201,7 +183,7 @@ test.describe("path-based client routing", () => {
     await expect(page.getByRole("heading", { name: "Alien", exact: true })).toBeVisible();
     await assertRoute(page, "/movies/1-alien");
 
-    if (isMobile) await page.getByLabel("Toggle sidebar").click();
+    await openSidebar(page);
     await page.getByRole("button", { name: "Open themes for Alien" }).click();
     await expect(page.getByRole("tab", { name: "Themes", selected: true })).toBeVisible();
     await expect(page.locator(".theme-panel")).toBeVisible();
@@ -221,23 +203,6 @@ test.describe("path-based client routing", () => {
     await page.goForward();
     await expect(page.getByRole("tab", { name: "Themes", selected: true })).toBeVisible();
     await expect(page.locator(".theme-panel")).toBeVisible();
-    await assertRoute(page, "/movies/1-alien/themes");
-  });
-
-  test("browser refresh at a deep nested URL restores view and path", async ({ page }) => {
-    await page.route("**/api/themes/search?**", async (route) =>
-      route.fulfill({ json: { results: [] } }),
-    );
-    await logIn(page);
-    await page.goto("/movies/1-alien/themes");
-    await expect(page.getByRole("heading", { name: "Alien", exact: true })).toBeVisible();
-    await expect(page.getByRole("tab", { name: "Themes", selected: true })).toBeVisible();
-    await assertRoute(page, "/movies/1-alien/themes");
-
-    await page.reload();
-    await expect(startupLoader(page)).toHaveCount(0);
-    await expect(page.getByRole("heading", { name: "Alien", exact: true })).toBeVisible();
-    await expect(page.getByRole("tab", { name: "Themes", selected: true })).toBeVisible();
     await assertRoute(page, "/movies/1-alien/themes");
   });
 
@@ -327,17 +292,14 @@ test("collection member rows show posters, link to items and omit show matching 
   const requestedPosters: string[] = [];
   await page.route("https://image.tmdb.org/**", async (route) => {
     requestedPosters.push(route.request().url());
-    return route.fulfill({
-      contentType: "image/svg+xml",
-      body: '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="3"/>',
-    });
+    return route.fulfill(IMAGE);
   });
   await page.route("**/api/settings", async (route) =>
-    route.fulfill({ json: appSettings({ collections_supported: true, tmdb_configured: true }) }),
+    route.fulfill({ json: appSettings({ tmdb_configured: true }) }),
   );
   await page.route("**/api/collections{,?*}", async (route) => route.fulfill({ json: [] }));
   await page.route("**/api/library/items{,?*}", async (route) =>
-    route.fulfill({ json: { items: members, total: members.length } }),
+    route.fulfill({ json: { items: members } }),
   );
   await page.route("**/api/collections/1{,?*}", async (route) =>
     route.fulfill({

@@ -1,4 +1,4 @@
-"""Themes router - YouTube search, selection and removal."""
+"""Themes router - YouTube search and selection."""
 
 lazy from typing import Annotated
 
@@ -8,9 +8,7 @@ lazy from overture.dependencies import ThemesDep
 lazy from overture.routers.auth import authenticated_router
 lazy from overture.routers.parameters import ItemIdPath
 lazy from overture.routers.responses import errors
-lazy from overture.schemas.common import StatusResponse
 lazy from overture.schemas.library import ItemSelectionResponse
-lazy from overture.schemas.removal import AssetRemoval
 lazy from overture.schemas.themes import (
     SearchRequest,
     SelectThemeRequest,
@@ -39,13 +37,3 @@ async def select_theme(
     An item without a local folder only records the choice.
     """
     return await themes.select(item_id, body.youtube_id)
-
-
-@router.delete("/library/items/{item_id}/theme")
-async def remove_theme(
-    item_id: ItemIdPath,
-    removal: Annotated[AssetRemoval, Query()],
-    themes: ThemesDep,
-) -> StatusResponse:
-    """Forget an item's theme, delete its local file or the server's copy."""
-    return await themes.remove(item_id, removal)

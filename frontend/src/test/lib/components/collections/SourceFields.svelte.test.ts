@@ -1,12 +1,13 @@
-import { fireEvent, screen } from "@testing-library/svelte";
+import { fireEvent, screen, within } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { CollectionSourceOutput } from "../../../../generated/rest/types.gen";
 import SourceFields from "../../../../lib/components/collections/SourceFields.svelte";
 import { queryClient } from "../../../../lib/rest/queryClient";
 import { settingsState } from "../../../../lib/stores/settingsState.svelte";
+import { newSource } from "../../../../lib/utils/collections/collectionCriteria";
 import { mockFetchRoutes } from "../../../helpers/fetch";
-import { appSettings } from "../../../helpers/fixtures";
-import { renderWithQueryClient } from "../../../helpers/render";
+import { appSettings, collectionCapabilities } from "../../../helpers/fixtures";
+import { chooseOption, renderWithQueryClient } from "../../../helpers/render";
 
 describe("SourceFields", () => {
   beforeEach(() => {
@@ -15,7 +16,7 @@ describe("SourceFields", () => {
   });
 
   it("offers Sonarr's tags", async () => {
-    mockFetchRoutes({ "/api/collections/tags/sonarr": [{ id: 1, label: "weekly" }] });
+    mockFetchRoutes({ "/api/collections/arr-tags": [{ id: 1, label: "weekly" }] });
     const source = $state<CollectionSourceOutput>({ type: "sonarr_tag", tags: [] });
     renderWithQueryClient(SourceFields, {
       source: { current: source },
@@ -129,5 +130,168 @@ describe("SourceFields", () => {
       await fireEvent.click(await screen.findByRole("button", { name }));
     }
     expect($state.snapshot(source)).toEqual({ type: "mdblist", identifiers: ["5", "6"] });
+  });
+
+  it("edits person credits and offers the configured Radarr tags", async () => {
+    mockFetchRoutes({ "/api/collections/arr-tags": [{ id: 1, label: "criterion" }] });
+    const person = $state<CollectionSourceOutput>({
+      type: "tmdb_person",
+      person_id: 0,
+      person_name: null,
+      roles: ["actor"],
+    });
+    const tags = $state<CollectionSourceOutput>({ type: "radarr_tag", tags: [] });
+    renderWithQueryClient(SourceFields, {
+      source: { current: person },
+      mediaType: "movie",
+      label: "Person",
+    });
+    renderWithQueryClient(SourceFields, {
+      source: { current: tags },
+      mediaType: "movie",
+      label: "Tags",
+    });
+
+    await fireEvent.input(screen.getByLabelText("Person TMDB person ID"), {
+      target: { value: "525" },
+    });
+    const credits = within(screen.getByRole("group", { name: "Person credits" }));
+    await fireEvent.click(credits.getByLabelText("Director"));
+    await fireEvent.click(credits.getByLabelText("Actor"));
+    expect($state.snapshot(person)).toEqual({
+      type: "tmdb_person",
+      person_id: 525,
+      person_name: null,
+      roles: ["director"],
+    });
+    // The last credit stays, as a person source needs one.
+    expect(credits.getByLabelText("Director")).toBeDisabled();
+
+    await fireEvent.click(await screen.findByRole("button", { name: "criterion" }));
+    expect($state.snapshot(tags)).toEqual({ type: "radarr_tag", tags: ["criterion"] });
+    expect(screen.getByRole("button", { name: "criterion" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it("shows a tag the condition names even when Radarr lacks it", async () => {
+    mockFetchRoutes({ "/api/collections/arr-tags": [{ id: 1, label: "criterion" }] });
+    const tags = $state<CollectionSourceOutput>({ type: "radarr_tag", tags: ["requested"] });
+    renderWithQueryClient(SourceFields, {
+      source: { current: tags },
+      mediaType: "movie",
+      label: "Tags",
+    });
+
+    const named = await screen.findByRole("button", { name: "requested" });
+    expect(named).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "criterion" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
+  it("picks people and franchises from a TMDB search", async () => {
+    mockFetchRoutes({
+      "/api/tmdb/people/search": {
+        results: [
+          {
+            tmdb_id: 525,
+            name: "Christopher Nolan",
+            known_for_department: "Directing",
+            profile_url: null,
+            profile_preview_url: null,
+          },
+        ],
+      },
+      "/api/tmdb/search": {
+        results: [
+          {
+            kind: "collection",
+            tmdb_id: 10,
+            title: "Star Wars Collection",
+            poster_url: null,
+            poster_preview_url: null,
+          },
+        ],
+      },
+    });
+    const person = $state<CollectionSourceOutput>(newSource("tmdb_person"));
+    const franchise = $state<CollectionSourceOutput>({ type: "tmdb_collection", collection_id: 0 });
+    renderWithQueryClient(SourceFields, {
+      source: { current: person },
+      mediaType: "movie",
+      label: "Person",
+    });
+    renderWithQueryClient(SourceFields, {
+      source: { current: franchise },
+      mediaType: "movie",
+      label: "Saga",
+    });
+
+    // One field searches and then holds the chosen ID.
+    const personField = screen.getByLabelText("Person TMDB person ID");
+    await fireEvent.input(personField, { target: { value: "Nolan" } });
+    expect(personField).toBeInvalid();
+    await fireEvent.click(screen.getByRole("button", { name: "Search Person" }));
+    await fireEvent.click(await screen.findByRole("button", { name: /Christopher Nolan/ }));
+    expect($state.snapshot(person)).toMatchObject({
+      person_id: 525,
+      person_name: "Christopher Nolan",
+    });
+    expect(personField).toHaveValue("525");
+    expect(personField).toBeValid();
+
+    const sagaField = screen.getByLabelText("Saga TMDB franchise ID");
+    await fireEvent.input(sagaField, { target: { value: "Star Wars" } });
+    await fireEvent.keyDown(sagaField, { key: "Enter" });
+    await fireEvent.click(await screen.findByRole("button", { name: "Star Wars Collection" }));
+    expect($state.snapshot(franchise)).toEqual({ type: "tmdb_collection", collection_id: 10 });
+    expect(sagaField).toHaveValue("10");
+    expect(screen.getByText("Star Wars Collection")).toBeInTheDocument();
+  });
+
+  it("picks a TMDB chart and how many of its titles count", async () => {
+    mockFetchRoutes({ "/api/collections/capabilities": collectionCapabilities() });
+    const chart = $state<CollectionSourceOutput>({
+      type: "tmdb_chart",
+      chart: "popular",
+      limit: 100,
+    });
+    renderWithQueryClient(SourceFields, {
+      source: { current: chart },
+      mediaType: "movie",
+      label: "Chart",
+    });
+    await chooseOption(screen.getByLabelText("Chart TMDB chart"), "Trending this week");
+    await fireEvent.input(screen.getByLabelText("Chart chart length"), {
+      target: { value: "25" },
+    });
+    expect($state.snapshot(chart)).toEqual({
+      type: "tmdb_chart",
+      chart: "trending_week",
+      limit: 25,
+    });
+  });
+
+  it("offers manual TMDB IDs without TMDB configured and adds title search when configured", async () => {
+    settingsState.load(appSettings({ tmdb_configured: false }));
+    const source = $state<CollectionSourceOutput>({
+      type: "tmdb_item",
+      tmdb_ids: [550],
+    });
+    const { rerender } = renderWithQueryClient(SourceFields, {
+      source: { current: source },
+      mediaType: "movie",
+      label: "Title list",
+    });
+
+    expect(screen.getByLabelText("Title list TMDB IDs")).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("Search TMDB movies to add")).toBeNull();
+
+    settingsState.load(appSettings({ tmdb_configured: true }));
+    await rerender({});
+    expect(screen.getByPlaceholderText("Search TMDB movies to add")).toBeInTheDocument();
   });
 });

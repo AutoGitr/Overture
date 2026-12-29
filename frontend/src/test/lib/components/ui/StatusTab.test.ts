@@ -13,7 +13,7 @@ describe("StatusTab", () => {
 
     expect(posterTab).toHaveAttribute("aria-selected", "false");
     expect(posterTab).toHaveAttribute("tabindex", "0");
-    expect(posterTab.querySelector(".status-icon")).toHaveAttribute("data-status", "success");
+    expect(posterTab.querySelector(".status-icon")).toHaveAttribute("data-tone", "success");
     await fireEvent.click(posterTab);
     expect(props.onselect).toHaveBeenCalledOnce();
 
@@ -28,7 +28,7 @@ describe("StatusTab", () => {
     expect(screen.queryByRole("button", { name: "Clear poster" })).not.toBeInTheDocument();
     expect(
       screen.getByRole("tab", { name: "Poster" }).querySelector(".status-icon"),
-    ).toHaveAttribute("data-status", "danger");
+    ).toHaveAttribute("data-tone", "danger");
   });
 
   it("only names the panel shown when it has nothing to open, and holds clearing while busy", () => {
@@ -40,6 +40,6 @@ describe("StatusTab", () => {
     expect(screen.getByRole("button", { name: "Clear poster" })).toBeDisabled();
     expect(screen.getByRole("tab", { name: "Poster" })).toHaveAttribute("aria-selected", "true");
     expect(container.querySelector(".status-tab")).toHaveClass("active");
-    expect(container.querySelector("[data-status]")).toBeNull();
+    expect(container.querySelector("[data-tone]")).toBeNull();
   });
 });

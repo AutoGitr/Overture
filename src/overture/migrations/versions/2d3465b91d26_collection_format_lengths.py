@@ -27,22 +27,12 @@ _LENGTHS = {
 }
 
 
-def _resize(*, upgrade: bool) -> None:
+def upgrade() -> None:
     with op.batch_alter_table("app_settings") as batch:
         for column, (before, after) in _LENGTHS.items():
-            old, new = (before, after) if upgrade else (after, before)
             batch.alter_column(
                 column,
-                existing_type=auto_string(length=old),
-                type_=auto_string(length=new),
+                existing_type=auto_string(length=before),
+                type_=auto_string(length=after),
                 existing_nullable=False,
             )
-
-
-def upgrade() -> None:
-    _resize(upgrade=True)
-
-
-def downgrade() -> None:
-    # SQLite keeps a longer value in a shorter column, so no format is lost.
-    _resize(upgrade=False)

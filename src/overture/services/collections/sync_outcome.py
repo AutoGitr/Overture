@@ -1,6 +1,6 @@
 """What one collection's sync did on each media server, as its job log tells it."""
 
-lazy from collections.abc import Iterable
+lazy from collections.abc import Iterable, Mapping
 lazy from dataclasses import dataclass, field
 lazy from typing import Self
 
@@ -8,7 +8,10 @@ lazy from overture.domain import JobOutcome
 lazy from overture.jobs.progress_log import Report
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.media_servers.registry import ProviderRegistry, log_server
-lazy from overture.services.collection_policy.copies import CollectionCopy
+lazy from overture.services.collection_policy.copies import CollectionCopy, CopyKey
+
+#: Server collections, each with the libraries whose members it holds.
+type HeldCopies = Mapping[CopyKey, tuple[str, ...]]
 
 
 def _titles(count: int) -> str:
@@ -103,13 +106,11 @@ class SyncOutcome:
             elif same.error is None:
                 same.error = change.error
 
-    def deleted(
-        self, copies: Iterable[tuple[int, tuple[str, ...]]], reason: str
-    ) -> None:
-        """Record server collections, by server and libraries, deleted for *reason*."""
+    def deleted(self, copies: HeldCopies, reason: str) -> None:
+        """Record server collections deleted for *reason*."""
         self.changes.extend(
-            CopyChange(server_id, library_ids, deleted=reason)
-            for server_id, library_ids in copies
+            CopyChange(key.server_id, library_ids, deleted=reason)
+            for key, library_ids in copies.items()
         )
 
     async def report(

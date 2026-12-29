@@ -32,7 +32,10 @@ lazy from overture.schemas.collections import (
     CollectionGroupSet,
 )
 lazy from overture.schemas.common import Status, StatusResponse
-lazy from overture.services.collection_policy.locks import COLLECTIONS_LOCK
+lazy from overture.services.collection_policy.locks import (
+    COLLECTIONS_LOCK,
+    collection_lock,
+)
 lazy from overture.services.collections.access import CollectionAccess
 lazy from overture.services.collections.adoption import CollectionAdoption
 lazy from overture.services.collections.editor import CollectionEditor
@@ -64,6 +67,27 @@ async def _logged(
     The rest of a :class:`Report` is about a run, which this is outside of.
     """
     logger.warning("%s: %s %s", target, outcome.value, reason)
+
+
+def _policy(row: CollectionGroup) -> CollectionGroupPolicy:
+    """A saved group's defaults and its set."""
+    return CollectionGroupPolicy(
+        **row.model_dump(
+            include=set(CollectionGroupPolicy.model_fields) - {"generator"}
+        ),
+        generator=generator(row),
+    )
+
+
+def _joining(
+    body: CollectionGroupPolicy, held: CollectionGroupPolicy
+) -> CollectionGroupPolicy:
+    """What a new set saves into a group that has defaults of its own."""
+    blank = {name for name, value in body if value is None}
+    return body.model_copy(
+        update=held.model_dump(include=blank)
+        | {"separator": body.separator or held.separator}
+    )
 
 
 class CollectionGroups:
@@ -111,7 +135,7 @@ class CollectionGroups:
             for row in await repo.group_members(group):
                 row.updated_at = utc_now()
                 session.add(row)
-        await self._access.changed()
+        self._access.changed()
         return StatusResponse(status=Status.OK)
 
     async def delete(
@@ -149,7 +173,7 @@ class CollectionGroups:
             ]
             if not result.errors:
                 await self._drop(stored_id(group), body.group)
-        await self._access.changed()
+        self._access.changed()
         return result
 
     async def _release(
@@ -161,7 +185,7 @@ class CollectionGroups:
         """Orphan or delete each collection, recording why in *errors* if it stays."""
         for row in rows:
             identity = stored_id(row)
-            async with self._access.asset_locks.acquire(f"collection:{identity}"):
+            async with self._access.asset_locks.acquire(collection_lock(identity)):
                 released = await attempt(
                     f"{how} of collection {identity}",
                     self._adoption.orphan_locked(identity, set_removed=True)
@@ -224,21 +248,15 @@ class CollectionGroups:
         """Return nullable group overrides, including for a new group."""
         async with self._access.database.read_session() as session:
             row = await CollectionRepository(session).group(name.strip())
-        if row is None:
-            return CollectionGroupPolicy()
-        return CollectionGroupPolicy(
-            **row.model_dump(
-                include=set(CollectionGroupPolicy.model_fields) - {"generator"}
-            ),
-            generator=generator(row),
-        )
+        return CollectionGroupPolicy() if row is None else _policy(row)
 
     async def save_policy(
         self, name: str, body: CollectionGroupPolicy, *, new_set: bool = False
     ) -> CollectionGroupPolicy:
         """Save group defaults without replacing explicit collection overrides.
 
-        With *new_set*, the body creates a set, which never replaces another.
+        With *new_set*, the body creates a set, which never replaces another
+        and keeps the defaults its group already has where it leaves one null.
         A set's collections are made or updated in Overture as it is saved,
         as a collection is; a sync puts them on the servers.
 
@@ -252,6 +270,8 @@ class CollectionGroups:
             members = await repo.group_members(group) if group else []
             held = {media_type for row in members for media_type in row.media_types}
             libraries = {library for row in members for library in row.library_ids}
+            if new_set and group is not None:
+                body = _joining(body, _policy(group))
             policy = await self._access.policy(session, body)
         if (
             body.separator
@@ -317,7 +337,7 @@ class CollectionGroups:
         if body.generator is not None:
             await self._run_set(row, body.generator, _logged)
         await self._access.needs.apply_collections()
-        await self._access.changed()
+        self._access.changed()
         return body
 
     async def _run_set(
@@ -361,7 +381,7 @@ class CollectionGroups:
         async with self._access.database.read_session() as session:
             rows = [
                 row
-                for row in await CollectionRepository(session).list_listed()
+                for row in await CollectionRepository(session).list_all()
                 if row.group_name == name
                 and (
                     library_ids is None
@@ -395,7 +415,7 @@ class CollectionGroups:
             rows = [
                 row
                 for collection_id in collection_ids
-                if (row := await repo.get_listed(collection_id)) is not None
+                if (row := await repo.get(collection_id)) is not None
             ]
         await self._sync_rows(rows, report)
 

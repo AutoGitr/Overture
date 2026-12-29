@@ -4,13 +4,10 @@ import {
   extractYouTubeId,
   formatThemeDuration,
   isYouTubeUrl,
-  mergeThemeResults,
-  themeCandidateVideoIds,
-  youtubeEmbedUrl,
-  youtubeShortUrl,
+  themeResults,
   buildThemeSearchQuery,
 } from "../../../../lib/utils/themes/themeSearch";
-import { mediaItem, themeSearchResult } from "../../../helpers/fixtures";
+import { themeSearchResult } from "../../../helpers/fixtures";
 
 describe("themeSearch helpers", () => {
   it("formats durations consistently for theme result cards", () => {
@@ -30,162 +27,6 @@ describe("themeSearch helpers", () => {
     expect(extractYouTubeId("https://youtu.be/abc123_DEF0")).toBe("abc123_DEF0");
     expect(extractYouTubeId("not a youtube url")).toBeNull();
   });
-
-  it("builds consistent display and embed urls", () => {
-    expect(youtubeShortUrl("abc123_DEF0")).toBe("https://youtu.be/abc123_DEF0");
-    expect(youtubeEmbedUrl("abc123_DEF0")).toBe(
-      "https://www.youtube-nocookie.com/embed/abc123_DEF0",
-    );
-  });
-
-  describe("mergeThemeResults", () => {
-    it("orders currently selected first, then OvertureDB, then ThemerrDB, then search results", () => {
-      const item = mediaItem({
-        title: "Alien",
-        assets: {
-          theme: {
-            youtube_id: "selected_yt",
-            youtube_title: "Alien Main Title",
-            youtube_duration: 120,
-          },
-        },
-      });
-      const searchResults = [
-        themeSearchResult({ id: "search_1", title: "Alien Ost 1" }),
-        themeSearchResult({ id: "search_2", title: "Alien Ost 2" }),
-      ];
-
-      const merged = mergeThemeResults({
-        title: item.title,
-        theme: item.assets.theme,
-        overtureDbId: "overture_yt",
-        themerrDbId: "themerr_yt",
-        searchResults,
-      });
-
-      expect(merged).toHaveLength(5);
-      expect(merged[0]?.id).toBe("selected_yt");
-      expect(merged[0]?.badges).toEqual([{ label: "Currently selected", variant: "success" }]);
-      expect(merged[0]?.title).toBe("Alien Main Title");
-
-      expect(merged[1]?.id).toBe("overture_yt");
-      expect(merged[1]?.badges).toEqual([{ label: "OvertureDB", variant: "accent" }]);
-
-      expect(merged[2]?.id).toBe("themerr_yt");
-      expect(merged[2]?.badges).toEqual([{ label: "ThemerrDB", variant: "warning" }]);
-
-      expect(merged[3]?.id).toBe("search_1");
-      expect(merged[3]?.badges).toEqual([]);
-
-      expect(merged[4]?.id).toBe("search_2");
-      expect(merged[4]?.badges).toEqual([]);
-    });
-
-    it("deduplicates when OvertureDB matches currently selected video and combines badges", () => {
-      const item = mediaItem({
-        title: "Alien",
-        assets: { theme: { youtube_id: "shared_yt", youtube_title: "Alien Theme" } },
-      });
-
-      const merged = mergeThemeResults({
-        title: item.title,
-        theme: item.assets.theme,
-        overtureDbId: "shared_yt",
-        themerrDbId: "themerr_yt",
-      });
-
-      expect(merged).toHaveLength(2);
-      expect(merged[0]?.id).toBe("shared_yt");
-      expect(merged[0]?.badges).toEqual([
-        { label: "Currently selected", variant: "success" },
-        { label: "OvertureDB", variant: "accent" },
-      ]);
-      expect(merged[1]?.id).toBe("themerr_yt");
-      expect(merged[1]?.badges).toEqual([{ label: "ThemerrDB", variant: "warning" }]);
-    });
-
-    it("deduplicates search results that match existing selected or catalog themes and enriches metadata", () => {
-      const item = mediaItem({ title: "Alien", assets: { theme: { youtube_id: "selected_yt" } } });
-      const searchResults = [
-        themeSearchResult({
-          id: "overture_yt",
-          title: "Alien (1979) Suite - High Quality",
-          channel: "Soundtrack Masters",
-          duration: 310,
-        }),
-        themeSearchResult({
-          id: "selected_yt",
-          title: "Alien Opening Credits",
-          channel: "Fox Music",
-          duration: 155,
-        }),
-        themeSearchResult({
-          id: "search_unique",
-          title: "Unique Result",
-        }),
-      ];
-
-      const merged = mergeThemeResults({
-        title: item.title,
-        theme: item.assets.theme,
-        overtureDbId: "overture_yt",
-        searchResults,
-      });
-
-      expect(merged).toHaveLength(3);
-      // Selected first
-      expect(merged[0]?.id).toBe("selected_yt");
-      expect(merged[0]?.title).toBe("Alien Opening Credits");
-      expect(merged[0]?.channel).toBe("Fox Music");
-      expect(merged[0]?.duration).toBe(155);
-      expect(merged[0]?.badges).toEqual([{ label: "Currently selected", variant: "success" }]);
-
-      // OvertureDB second
-      expect(merged[1]?.id).toBe("overture_yt");
-      expect(merged[1]?.title).toBe("Alien (1979) Suite - High Quality");
-      expect(merged[1]?.channel).toBe("Soundtrack Masters");
-      expect(merged[1]?.duration).toBe(310);
-      expect(merged[1]?.badges).toEqual([{ label: "OvertureDB", variant: "accent" }]);
-
-      // Unique search result third
-      expect(merged[2]?.id).toBe("search_unique");
-      expect(merged[2]?.badges).toEqual([]);
-    });
-
-    it("handles null or missing item and empty inputs gracefully", () => {
-      const merged = mergeThemeResults({
-        title: null,
-        theme: null,
-        overtureDbId: null,
-        themerrDbId: null,
-        searchResults: [],
-      });
-      expect(merged).toEqual([]);
-    });
-  });
-
-  it("collects unique non-empty candidate YouTube IDs in order", () => {
-    expect(
-      themeCandidateVideoIds(
-        null,
-        undefined,
-        "",
-        " ".repeat(3),
-        " abc123_DEF0 ",
-        "xyz987_UVW1",
-        "abc123_DEF0",
-      ),
-    ).toEqual(["abc123_DEF0", "xyz987_UVW1"]);
-  });
-});
-
-describe("themeCandidateVideoIds", () => {
-  it("keeps each video once, in order, without blanks or padding", () => {
-    expect(themeCandidateVideoIds(" abc ", null, "def", undefined, "abc", "", "  ")).toEqual([
-      "abc",
-      "def",
-    ]);
-  });
 });
 
 const ID_CHARACTER = fc.stringMatching(/^[\w-]$/);
@@ -196,7 +37,7 @@ describe("YouTube links for any video ID", () => {
     await fc.assert(
       fc.property(VIDEO_ID, (id) => {
         for (const url of [
-          youtubeShortUrl(id),
+          `https://youtu.be/${id}`,
           `https://www.youtube.com/watch?v=${id}`,
           `https://www.youtube.com/shorts/${id}`,
         ]) {
@@ -230,47 +71,47 @@ describe("buildThemeSearchQuery", () => {
   });
 });
 
-describe("mergeThemeResults", () => {
-  const pick = { youtube_id: "abcDEF123_4", youtube_title: "Main title", youtube_duration: 90 };
+describe("themeResults", () => {
+  const candidates = {
+    title: "Heat",
+    theme: { youtube_id: "current", youtube_title: "Main title", youtube_duration: 90 },
+    overturedb: "overture",
+    themerrdb: "themerr",
+  };
+  const plain = { channel: null, duration: null };
 
-  it("keeps what a pick says where a search result of the same video says nothing", () => {
-    const silent = themeSearchResult({
-      id: pick.youtube_id,
-      title: "",
-      channel: null,
-      duration: null,
-      thumbnail: null,
-      url: "",
-    });
-    expect(
-      mergeThemeResults({ title: "Heat", theme: pick, searchResults: [silent] }),
-    ).toMatchObject([{ title: "Main title", duration: 90, url: youtubeShortUrl(pick.youtube_id) }]);
+  it("lists the current theme, each database's pick, then the videos found", () => {
+    const found = themeSearchResult({ id: "found", title: "Heat OST" });
+    expect(themeResults(candidates, [found])).toEqual([
+      { id: "current", title: "Main title", channel: null, duration: 90, sources: ["current"] },
+      { id: "overture", title: "Heat Theme", ...plain, sources: ["overturedb"] },
+      { id: "themerr", title: "Heat Theme", ...plain, sources: ["themerrdb"] },
+      { ...found, sources: [] },
+    ]);
   });
 
-  it("fills a pick in from the search result of the same video", () => {
-    const found = {
-      title: "Heat (Main Title)",
-      channel: "Scores",
-      duration: 91,
-      thumbnail: "https://i.test/t.jpg",
-      url: "https://youtu.be/abcDEF123_4",
-    };
-    expect(
-      mergeThemeResults({
-        title: "Heat",
-        theme: pick,
-        searchResults: [themeSearchResult({ id: pick.youtube_id, ...found })],
+  it("lists a video once, with every source that names it", () => {
+    const shared = { ...candidates, overturedb: "current", themerrdb: null };
+    expect(themeResults(shared, [])).toEqual([
+      expect.objectContaining({
+        id: "current",
+        title: "Main title",
+        sources: ["current", "overturedb"],
       }),
-    ).toMatchObject([found]);
+    ]);
   });
 
-  it("leaves out results without a video", () => {
-    expect(
-      mergeThemeResults({
-        title: "Heat",
-        theme: null,
-        searchResults: [themeSearchResult({ id: "" })],
-      }),
-    ).toEqual([]);
+  it("shows what YouTube says of a candidate, and what is stored where it says nothing", () => {
+    const known = { id: "current", title: "Heat (Main Title)", channel: "Scores", duration: 91 };
+    const silent = themeSearchResult({ id: "current", title: "" });
+    const only = { ...candidates, overturedb: null, themerrdb: null };
+    expect(themeResults(only, [known])).toEqual([{ ...known, sources: ["current"] }]);
+    expect(themeResults(only, [known, silent])).toEqual([{ ...known, sources: ["current"] }]);
+  });
+
+  it("lists nothing for a subject without a theme", () => {
+    const none = { title: "Heat", theme: null, overturedb: null, themerrdb: null };
+    expect(themeResults(none, [])).toEqual([]);
+    expect(themeResults(none, [themeSearchResult({ title: "" })])).toMatchObject([{ title: "" }]);
   });
 });

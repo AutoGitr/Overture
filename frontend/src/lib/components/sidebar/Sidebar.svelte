@@ -13,7 +13,6 @@
     goToCatalogEntry,
     routedCatalogEntry,
     goToCollection,
-    goToCollectionView,
     goToNewCollection,
     sidebarGroup,
     openSidebarGroup,
@@ -21,8 +20,6 @@
     goToGroup,
     routedGroup,
     goToItem,
-    goToItemArt,
-    goToItemThemes,
     routedCollectionId,
     routedItemId,
   } from "../../router/routes";
@@ -31,24 +28,23 @@
   import { settingsState } from "../../stores/settingsState.svelte";
   import { uiState } from "../../stores/uiState.svelte";
   import {
+    catalogLocalArtUrl,
     collectionArtDisplayUrl,
     collectionDetailImageUrls,
+    collectionPosterOriginalUrl,
     itemArtDisplayUrl,
     itemDetailImageUrls,
+    itemPosterOriginalUrl,
     remotePosterUrl,
   } from "../../rest/artDisplay";
   import { queryClient } from "../../rest/queryClient";
   import { preloadImages } from "../../utils/sidebar/imagePreload";
   import { prefetchItemPage } from "../../features/itemPrefetch";
-  import {
-    activeFilterCount,
-    catalogFilterCount,
-    defaultCatalogFilters,
-    defaultTmdbFilters,
-  } from "../../utils/sidebar/sidebarFilters";
   import { SidebarListing } from "../../features/sidebar/sidebarListing.svelte";
-  import { searchFieldGroups, searchPlaceholder } from "../../utils/sidebar/sidebarSearches";
+  import { searchFieldOptions, searchPlaceholder } from "../../utils/sidebar/sidebarSearches";
+  import { MEDIA_ICONS } from "../../utils/mediaIcons";
   import {
+    catalogStatus,
     sidebarGroupNames,
     statusTone,
     type CollectionGroupRow,
@@ -57,34 +53,30 @@
   import { amount, readJson, writeJson } from "../../utils/storage";
   import DataStatus from "../ui/DataStatus.svelte";
   import SidebarControls from "./SidebarControls.svelte";
-  import SidebarGroupBrowser from "./SidebarGroupBrowser.svelte";
+  import SidebarGroupHeading from "./SidebarGroupHeading.svelte";
   import SidebarGroupRow from "./SidebarGroupRow.svelte";
   import SidebarList from "./SidebarList.svelte";
   import SidebarRow from "./SidebarRow.svelte";
   import SidebarTabs from "./SidebarTabs.svelte";
   import TmdbSearchResults from "./TmdbSearchResults.svelte";
-  import { filterState, defaultFilters } from "../../stores/filterState.svelte";
+  import { filterState } from "../../stores/filterState.svelte";
 
   let {
     loading = false,
     error = "",
     movies = [],
-    totalMovies = 0,
-    totalShows = 0,
     shows = [],
   }: {
     loading?: boolean;
     error?: string;
     movies?: MediaItemSummary[];
-    totalMovies?: number;
-    totalShows?: number;
     shows?: MediaItemSummary[];
   } = $props();
 
   // A row's page opens with its details and images in place when they are
   // fetched as the pointer rests on it; the page reports a failure itself.
   function prefetchItem(item: MediaItemSummary) {
-    prefetchItemPage(item.id, settingsState.initial_tab === "themes" ? "themes" : "poster");
+    prefetchItemPage(item.id, settingsState.initial_slot);
     preloadImages(itemDetailImageUrls(item, settingsState.show_background_image), "hover");
   }
 
@@ -106,7 +98,7 @@
   const listing = new SidebarListing(() => ({ movies, shows, loading, error }));
   $effect(() => sidebarState.show(listing));
   let {
-    catalog,
+    filter,
     collectionsQuery,
     groupsQuery,
     catalogMovies,
@@ -119,7 +111,6 @@
     currentGroup,
     sortFields,
     sort,
-    tmdbFilterKeys,
     catalogRows,
     libraryItems,
     filteredItems,
@@ -167,6 +158,7 @@
   let itemsMessage = $derived(
     error || (filteredItems.length === 0 && !loading ? "No items found" : ""),
   );
+  let collectionsLoading = $derived(collectionsQuery.isFetching && !collectionsQuery.data);
   let collectionsMessage = $derived(
     collectionsQuery.isError && !collectionsQuery.data
       ? "Collections unavailable"
@@ -183,15 +175,21 @@
     {style}
     {index}
     active={routedItemId() === item.id}
-    {item}
-    artStatus={statusTone(item.art_status, downloadState.isDownloadingType(item.id, "art"))}
+    title={item.title}
+    label="Select {item.title}"
+    meta={item.year}
+    icon={MEDIA_ICONS[item.media_type]}
+    src={itemArtDisplayUrl(item, "poster")}
+    posterHref={itemPosterOriginalUrl(item)}
+    unmonitored={!item.monitored}
+    artStatus={statusTone(item.art_status, downloadState.isDownloading(item.id, "art"))}
     themeStatus={statusTone(
       item.assets.theme.status,
-      downloadState.isDownloadingType(item.id, "theme"),
+      downloadState.isDownloading(item.id, "theme"),
     )}
     onSelect={() => openDetail(() => void goToItem(item))}
-    onOpenArt={() => openDetail(() => goToItemArt(item))}
-    onOpenThemes={() => openDetail(() => goToItemThemes(item))}
+    onOpenArt={() => openDetail(() => void goToItem(item, "poster"))}
+    onOpenThemes={() => openDetail(() => void goToItem(item, "theme"))}
     onPrefetch={() => prefetchItem(item)}
   />
 {/snippet}
@@ -201,34 +199,48 @@
     {style}
     {index}
     active={routedCollectionId() === collection.id}
-    {collection}
+    title={collection.title}
+    label="Select collection {collection.title}"
+    meta={collection.media_types.length > 1
+      ? `${collection.child_count} items, movies and shows`
+      : `${collection.child_count} items`}
+    icon={MEDIA_ICONS.collection}
+    src={collectionArtDisplayUrl(collection, "poster")}
+    posterHref={collectionPosterOriginalUrl(collection)}
+    smart={collection.kind === "smart"}
+    unmonitored={!collection.monitored}
     artStatus={statusTone(collection.art_status, false)}
-    themeStatus={statusTone(
-      collection.assets.theme.status,
-      downloadState.isDownloadingCollection(collection.id),
-    )}
+    themeStatus={settingsState.current.collection_themes_unavailable === null
+      ? statusTone(
+          collection.assets.theme.status,
+          downloadState.isDownloadingCollection(collection.id),
+        )
+      : null}
     onSelect={() => openDetail(() => goToCollection(collection))}
-    onOpenArt={() => openDetail(() => goToCollectionView(collection, "art"))}
-    onOpenThemes={() => openDetail(() => goToCollectionView(collection, "themes"))}
+    onOpenArt={() => openDetail(() => goToCollection(collection, "poster"))}
+    onOpenThemes={() => openDetail(() => goToCollection(collection, "theme"))}
     onPrefetch={() => prefetchCollection(collection)}
   />
 {/snippet}
 
 {#snippet catalogRow(entry: CatalogEntryRow, index: number, style: string)}
+  {const tones = $derived(catalogStatus(entry))}
   <SidebarRow
     {style}
     {index}
-    catalogEntry={entry}
     active={routedCatalogEntry()?.entry_key === entry.entry_key}
+    title={entry.title}
+    label="Select {entry.title}"
+    meta={entry.year}
+    icon={MEDIA_ICONS[entry.media_type]}
+    src={catalogLocalArtUrl(entry, entry.poster_url, "poster") ?? remotePosterUrl(entry)}
+    posterHref={entry.poster_url}
+    draft={entry.has_draft}
+    artStatus={tones.art}
+    themeStatus={tones.theme}
     onSelect={() => openDetail(() => goToCatalogEntry(entry))}
-    onOpenArt={() =>
-      openDetail(() =>
-        goToCatalogEntry(entry, { mode: "art", artSubTab: "poster", drillSeasonNum: null }),
-      )}
-    onOpenThemes={() =>
-      openDetail(() =>
-        goToCatalogEntry(entry, { mode: "themes", artSubTab: "poster", drillSeasonNum: null }),
-      )}
+    onOpenArt={() => openDetail(() => goToCatalogEntry(entry, "poster"))}
+    onOpenThemes={() => openDetail(() => goToCatalogEntry(entry, "theme"))}
     onPrefetch={() => prefetchCatalogEntry(entry)}
   />
 {/snippet}
@@ -250,10 +262,10 @@
   <SidebarTabs
     totalMovies={uiState.sidebarSource === "overturedb"
       ? (catalogMovies.data?.length ?? 0)
-      : totalMovies}
+      : movies.length}
     totalShows={uiState.sidebarSource === "overturedb"
       ? (catalogShows.data?.length ?? 0)
-      : totalShows}
+      : shows.length}
     totalCollections={uiState.sidebarSource === "overturedb"
       ? (catalogCollections.data?.length ?? 0)
       : groupView
@@ -262,8 +274,7 @@
   />
 
   <SidebarControls
-    {section}
-    searchGroups={searchFieldGroups(
+    searchFields={searchFieldOptions(
       uiState.sidebarSource,
       uiState.sidebarMode,
       uiState.sidebarTab,
@@ -281,17 +292,8 @@
     )}
     {sortFields}
     filtersOpen={uiState.openPopup === "filters"}
-    activeFilters={searchingTmdb
-      ? tmdbFilterKeys.filter((key) => filterState.tmdb[key] !== "all").length
-      : uiState.sidebarSource === "overturedb"
-        ? catalogFilterCount(filterState.catalog, uiState.sidebarTab)
-        : activeFilterCount(filterState.current, catalog.enabled, uiState.sidebarMode)}
-    onResetFilters={() => {
-      if (searchingTmdb) filterState.tmdb = defaultTmdbFilters();
-      else if (uiState.sidebarSource === "overturedb") {
-        filterState.catalog = defaultCatalogFilters();
-      } else filterState.set(defaultFilters());
-    }}
+    activeFilters={filter.count}
+    onResetFilters={() => filterState.clear()}
     searchQuery={uiState.searchQuery}
     searchField={uiState.searchField}
     sortField={sort.field}
@@ -307,7 +309,7 @@
     onSetSort={listing.setSort}
   />
 
-  {#if uiState.sidebarSource === "library" && uiState.sidebarMode === "collections" && settingsState.current.collections_supported}
+  {#if uiState.sidebarSource === "library" && uiState.sidebarMode === "collections" && settingsState.hasServers}
     <div class="collection-actions">
       <button
         type="button"
@@ -335,11 +337,8 @@
           catalogEntries={inCatalog ? catalogEntries : []}
           {catalogRow}
           collectionsOnly={uiState.sidebarMode === "collections"}
-          filters={filterState.tmdb}
-          filterKeys={tmdbFilterKeys}
+          arrange={(results) => filter.keep("tmdb", results, sort)}
           by={uiState.tmdbSearchBy}
-          sortField={sort.field}
-          sortDir={sort.dir}
           onOpen={openDetail}
         />
       {:else if uiState.sidebarSource === "overturedb"}
@@ -363,35 +362,34 @@
           posterUrl={(item) => itemArtDisplayUrl(item, "poster")}
           entry={libraryRow}
         />
-      {:else if !groupView}
+      {:else if groupView && currentGroup === null}
         <SidebarList
-          rows={visibleCollections}
-          loading={collectionsQuery.isFetching && !collectionsQuery.data}
+          rows={collectionGroups}
+          loading={collectionsLoading}
           message={collectionsMessage}
           scrollOffset={savedScroll()}
-          getKey={(collection) => collection.id}
-          posterUrl={(collection) => collectionArtDisplayUrl(collection, "poster")}
-          entry={collectionRow}
+          getKey={(group) => group.title}
+          posterUrl={() => null}
+          entry={collectionGroupRow}
         />
       {:else}
-        <SidebarGroupBrowser
-          groups={collectionGroups}
+        {#if currentGroup !== null}
+          <SidebarGroupHeading
+            title={currentGroup}
+            onback={() => (routedGroup() === null ? openSidebarGroup(null) : goToCollectionsList())}
+            onopen={currentGroup === UNMANAGED_GROUP
+              ? null
+              : () => openDetail(() => goToGroup(currentGroup))}
+          />
+        {/if}
+        <SidebarList
           rows={visibleCollections}
-          selected={currentGroup === null ? null : { title: currentGroup }}
-          groupTitle={(group) => group.title}
-          groupKey={(group) => group.title}
-          groupPoster={() => null}
-          groupEntry={collectionGroupRow}
-          entry={collectionRow}
-          onback={() => (routedGroup() === null ? openSidebarGroup(null) : goToCollectionsList())}
-          onopen={currentGroup === UNMANAGED_GROUP
-            ? null
-            : (group) => openDetail(() => goToGroup(group.title))}
-          loading={collectionsQuery.isFetching && !collectionsQuery.data}
+          loading={collectionsLoading}
           message={collectionsMessage}
           scrollOffset={savedScroll()}
           getKey={(collection) => collection.id}
           posterUrl={(collection) => collectionArtDisplayUrl(collection, "poster")}
+          entry={collectionRow}
         />
       {/if}
     {/key}
@@ -420,6 +418,8 @@
   }
 
   .sidebar-list {
+    display: flex;
+    flex-direction: column;
     flex: 1;
     min-height: 0;
     overflow: hidden;

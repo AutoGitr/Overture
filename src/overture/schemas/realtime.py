@@ -6,16 +6,9 @@ lazy from pydantic import Field
 
 lazy from overture.schemas.base import StrictBaseModel
 lazy from overture.schemas.catalog import CatalogStatus
-lazy from overture.schemas.downloads import DownloadJobEvent
+lazy from overture.schemas.downloads import DownloadEvent
+lazy from overture.schemas.jobs import JobEvent
 lazy from overture.schemas.media_server import MediaServerStatus
-lazy from overture.utils.types import JsonValue
-
-
-class RealtimeJobSnapshot(StrictBaseModel):
-    """One managed-job event used to restore a browser view."""
-
-    event: str
-    data: dict[str, JsonValue]
 
 
 class RealtimeSnapshot(StrictBaseModel):
@@ -25,9 +18,10 @@ class RealtimeSnapshot(StrictBaseModel):
     sequence: int
     # When the server built this snapshot; browsers measure their clock offset from it.
     server_time: datetime
-    jobs: list[RealtimeJobSnapshot] = Field(default_factory=list[RealtimeJobSnapshot])
+    #: The latest event of each kind of job with a run to show.
+    jobs: list[JobEvent] = Field(default_factory=list[JobEvent])
     #: Every queued and running download, in the order they were queued.
-    downloads: list[DownloadJobEvent] = Field(default_factory=list[DownloadJobEvent])
+    downloads: list[DownloadEvent] = Field(default_factory=list[DownloadEvent])
     catalog_status: CatalogStatus
     #: The running server's version; a tab built for another reloads into it.
     app_version: str

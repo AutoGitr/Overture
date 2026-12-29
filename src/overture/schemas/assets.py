@@ -1,7 +1,5 @@
 """The response shapes of an asset and its deliveries, in full and in lists."""
 
-lazy from datetime import datetime
-
 lazy from pydantic import Field
 
 lazy from overture.domain import (
@@ -16,10 +14,15 @@ lazy from overture.domain import (
 lazy from overture.schemas.base import StrictBaseModel
 
 
-class AssetFileRead(StrictBaseModel):
-    """The file in the item's own folder, as the last inspection found it."""
+class AssetFileSummary(StrictBaseModel):
+    """The file in the item's own folder, as list views name it."""
 
     hash: str
+
+
+class AssetFileRead(AssetFileSummary):
+    """The file in the item's own folder, as the last inspection found it."""
+
     fingerprint: str | None = None
     width: int | None = None
     height: int | None = None
@@ -33,15 +36,12 @@ class AssetDeliveryRead(StrictBaseModel):
     #: The server whose copy of a collection it is; none for the item's folder.
     server_id: int | None
     channel: DeliveryChannel
-    #: The asset is complete only once this place holds its content.
-    required: bool
-    #: This place holds the content of the current selection.
+    #: This place holds the content of the current selection; the asset is
+    #: complete only once every one does.
     delivered: bool
     #: Something is there: a file, or an image or theme the server shows,
     #: whether or not it is the selection.
     present: bool
-    #: When it was last checked; none before the first check.
-    checked_at: datetime | None
 
 
 class AssetRead(StrictBaseModel):
@@ -95,7 +95,7 @@ class ArtAssetSummary(StrictBaseModel):
     source: ArtSource | None = None
     width: int | None = None
     height: int | None = None
-    file_hash: str | None = None
+    file: AssetFileSummary | None = None
     url: str | None = None
     preview_url: str | None = None
 

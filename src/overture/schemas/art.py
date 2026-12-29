@@ -1,6 +1,6 @@
 """Artwork REST schemas."""
 
-lazy from typing import Literal, Self
+lazy from typing import Self
 
 lazy from pydantic import Field, model_validator
 
@@ -85,7 +85,7 @@ class ArtCandidate(StrictBaseModel):
     title: str | None = None
     art_type: ArtType | None = None
     hamming: int | None = None
-    perfect_match: bool | None = None
+    perfect_match: bool = False
     #: Choosing it generates the art in this style; *url* shows what it looks like.
     generated: ArtStyle | None = None
     #: Choosing it generates a poster with the title alone, without its group.
@@ -101,11 +101,6 @@ class ArtCandidate(StrictBaseModel):
         return (self.width or 0) * (self.height or 0)
 
 
-#: What a match compared candidates against: the local file, the media
-#: server's current image, or the saved URL.
-type MatchReference = Literal["local_file", "media_server", "saved_url"]
-
-
 class ArtSourcesResponse(StrictBaseModel):
     """Artwork source response."""
 
@@ -117,12 +112,9 @@ class ArtSourcesResponse(StrictBaseModel):
 
 
 class ArtMatchResponse(StrictBaseModel):
-    """Artwork match response."""
+    """What matching found for one slot."""
 
-    matches: list[ArtCandidate] = Field(default_factory=list[ArtCandidate])
-    total_compared: int = 0
-    prefiltered: int = 0
-    reference: MatchReference | None = None
-    reason: PublicText | None = None
-    errors: list[PublicText] = Field(default_factory=list[PublicText])
-    failed: int = 0
+    #: Identical images first, then the nearest.
+    matches: list[ArtCandidate]
+    #: What was found, or why nothing was, in one line.
+    status: PublicText

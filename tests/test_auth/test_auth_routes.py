@@ -9,7 +9,6 @@ lazy from fastapi.testclient import TestClient
 
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
-lazy from overture.dependencies import get_auth
 lazy from overture.routers.errors import status_of
 lazy from overture.schemas.auth import LoginRequest
 lazy from overture.services.auth.credentials import CSRF_COOKIE
@@ -30,7 +29,7 @@ def test_login_success_sets_session_and_csrf_cookies(
         return True
 
     service = AuthService(app_config, database, password_verifier=accept_password)
-    test_app.dependency_overrides[get_auth] = lambda: service
+    test_app.state.runtime.auth = service
 
     response = client.post(
         "/api/auth/login",
@@ -55,7 +54,7 @@ def test_signing_in_replaces_the_session_the_browser_came_with(
         return True
 
     service = AuthService(app_config, database, password_verifier=accept_password)
-    test_app.dependency_overrides[get_auth] = lambda: service
+    test_app.state.runtime.auth = service
     client.post("/api/auth/login", json={"password": "correct"})
     first = client.cookies["overture_token"]
 
@@ -180,10 +179,7 @@ def test_oidc_login_start_failure_redirects(
             raise OIDCError("unavailable")
 
     monkeypatch.setattr(service, "oidc", FailingOIDC())
-    test_app.dependency_overrides[get_auth] = lambda: service
-    try:
-        response = client.get("/api/auth/oidc/login", follow_redirects=False)
-        expected_location = "/login?autologin=0&auth_error=oidc_unavailable"
-        assert response.headers["location"] == expected_location
-    finally:
-        test_app.dependency_overrides.pop(get_auth, None)
+    test_app.state.runtime.auth = service
+    response = client.get("/api/auth/oidc/login", follow_redirects=False)
+    expected_location = "/login?autologin=0&auth_error=oidc_unavailable"
+    assert response.headers["location"] == expected_location

@@ -51,39 +51,45 @@
    * surfaces, text in three steps, the accent and the status tones. Dark mode
    * sits on a cool slate (hue 262) and light mode on a warm ivory (hue 84),
    * the opponent and the own hue of the champagne accent, so the accent reads
-   * as the same colour in both. Text steps meet WCAG AA on every surface.
+   * as the same colour in both: light-dark() names light first. Text steps meet WCAG AA on every surface.
    */
 
   /* -- Colors: Surfaces, from the page up to the topmost layer -- */
-  --bg-root: oklch(17.5% 0.02 262);
-  --bg-primary: oklch(20% 0.022 262);
-  --bg-secondary: oklch(22.5% 0.024 262);
-  --bg-tertiary: oklch(26% 0.026 262);
-  --bg-elevated: oklch(28.5% 0.028 262);
-  --bg-hover: oklch(32% 0.03 262);
+  --bg-root: light-dark(oklch(96.8% 0.006 84), oklch(17.5% 0.02 262));
+  --bg-primary: light-dark(oklch(98.6% 0.004 84), oklch(20% 0.022 262));
+  --bg-secondary: light-dark(oklch(100% 0 0), oklch(22.5% 0.024 262));
+  --bg-tertiary: light-dark(oklch(95% 0.008 84), oklch(26% 0.026 262));
+  --bg-elevated: light-dark(oklch(100% 0 0), oklch(28.5% 0.028 262));
+  --bg-hover: light-dark(oklch(93% 0.011 84), oklch(32% 0.03 262));
   /* Text fields: a recessed well in dark mode, a white sheet in light mode. */
-  --field-bg: var(--bg-tertiary);
+  --field-bg: light-dark(oklch(100% 0 0), var(--bg-tertiary));
   /* The track behind tab bars and segmented controls. */
-  --track-bg: var(--bg-secondary);
+  --track-bg: light-dark(var(--bg-tertiary), var(--bg-secondary));
 
   /* -- Colors: Surface -- */
-  --surface-glass-border: oklch(100% 0 0 / 0.07);
-  --surface-overlay: oklch(12% 0.02 262 / 0.7);
+  --surface-glass-border: light-dark(oklch(30% 0.02 84 / 0.1), oklch(100% 0 0 / 0.07));
+  --surface-overlay: light-dark(oklch(22% 0.01 84 / 0.45), oklch(12% 0.02 262 / 0.7));
   --image-scrim: oklch(0% 0 0 / 0.8);
 
   /* -- Colors: Text -- */
-  --text-primary: oklch(94% 0.01 84);
-  --text-secondary: oklch(80% 0.014 262);
-  --text-tertiary: oklch(70% 0.018 262);
+  --text-primary: light-dark(oklch(21% 0.006 285), oklch(94% 0.01 84));
+  --text-secondary: light-dark(oklch(40% 0.01 285), oklch(80% 0.014 262));
+  --text-tertiary: light-dark(oklch(49% 0.01 285), oklch(70% 0.018 262));
 
   /* -- Colors: Accent -- */
   /* The chosen accent, which Settings can replace. It fills controls as it
      is in both modes; --accent is the same hue at a lightness that reads as
      text, icons and outlines on this mode's surfaces. */
   --accent-color: oklch(83.5% 0.052 86);
-  --accent: oklch(from var(--accent-color) max(l, 0.74) c h);
-  --accent-hover: oklch(from var(--accent) calc(l + 0.05) c h);
-  --accent-muted: oklch(from var(--accent) l c h / 0.14);
+  --accent: light-dark(
+    oklch(from var(--accent-color) min(l, 0.5) min(c * 1.6, c + 0.04) h),
+    oklch(from var(--accent-color) max(l, 0.74) c h)
+  );
+  --accent-hover: light-dark(
+    oklch(from var(--accent) calc(l - 0.06) c h),
+    oklch(from var(--accent) calc(l + 0.05) c h)
+  );
+  --accent-muted: oklch(from var(--accent) l c h / var(--tint));
   --accent-fill: var(--accent-color);
   /* Hover shifts a fill toward the middle: darker when light, lighter when dark. */
   --accent-fill-hover: oklch(
@@ -91,39 +97,27 @@
   );
   /* Near-black on light fills, white on dark ones (threshold ~ L 68%). */
   --accent-text: oklch(from var(--accent-fill) clamp(0.2, (0.68 - l) * 1000, 1) 0 0);
-  --focus-ring: 0 0 0 3px oklch(from var(--accent) l c h / 0.3);
+  --focus-ring: 0 0 0 3px
+    light-dark(oklch(from var(--accent) l c h / 0.22), oklch(from var(--accent) l c h / 0.3));
 
   /* -- Colors: Status. Warning is orange and success teal, so neither is
      mistaken for the champagne accent or for each other with red-green
      colour blindness. -- */
-  --success: oklch(76% 0.13 168);
-  --warning: oklch(76% 0.15 55);
-  --danger: oklch(71% 0.16 18);
-  --info: oklch(74% 0.13 258);
-  --violet: oklch(76% 0.14 293);
+  --success: light-dark(oklch(51% 0.1 180), oklch(76% 0.13 168));
+  --warning: light-dark(oklch(54% 0.15 52), oklch(76% 0.15 55));
+  --danger: light-dark(oklch(50% 0.19 18), oklch(71% 0.16 18));
+  --info: light-dark(oklch(49% 0.19 260), oklch(74% 0.13 258));
   /* Behind white text in both modes. */
   --danger-fill: oklch(55% 0.19 20);
   --danger-fill-hover: oklch(from var(--danger-fill) calc(l - 0.05) c h);
-  --success-muted: oklch(from var(--success) l c h / 0.14);
-  --warning-muted: oklch(from var(--warning) l c h / 0.14);
-  --danger-muted: oklch(from var(--danger) l c h / 0.14);
-  --info-muted: oklch(from var(--info) l c h / 0.14);
+  /* How strongly a colour tints the surface behind itself. */
+  --tint: 0.14;
+  --danger-muted: oklch(from var(--danger) l c h / var(--tint));
 
   /* -- Colors: Asset kinds, the same wherever art or themes appear: a cool
      blue and a warm pink, apart from each other and from the status tones -- */
   --asset-art: var(--info);
-  --asset-art-muted: var(--info-muted);
-  --asset-theme: oklch(75% 0.15 350);
-  --asset-theme-muted: oklch(from var(--asset-theme) l c h / 0.14);
-
-  /* -- Colors: Media server kinds, after each server's own brand: Plex's
-     amber, Jellyfin's purple and Emby's green -- */
-  --server-plex: oklch(78% 0.15 78);
-  --server-jellyfin: oklch(72% 0.15 310);
-  --server-emby: oklch(74% 0.17 145);
-  --server-plex-muted: oklch(from var(--server-plex) l c h / 0.14);
-  --server-jellyfin-muted: oklch(from var(--server-jellyfin) l c h / 0.14);
-  --server-emby-muted: oklch(from var(--server-emby) l c h / 0.14);
+  --asset-theme: light-dark(oklch(52% 0.19 350), oklch(75% 0.15 350));
 
   /* -- Typography -- */
   --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -161,25 +155,29 @@
   --radius-lg: 16px;
   --radius-full: 9999px;
 
-  --line-subtle: oklch(85% 0.03 262 / 0.1);
-  --line-muted: oklch(85% 0.03 262 / 0.17);
+  --line-subtle: light-dark(oklch(35% 0.03 84 / 0.11), oklch(85% 0.03 262 / 0.1));
+  --line-muted: light-dark(oklch(35% 0.03 84 / 0.2), oklch(85% 0.03 262 / 0.17));
   --border-subtle: 1px solid var(--line-subtle);
   --border-muted: 1px solid var(--line-muted);
-  --border-hover: oklch(85% 0.03 262 / 0.28);
-  --badge-muted-bg: oklch(85% 0.03 262 / 0.1);
+  --border-hover: light-dark(oklch(35% 0.03 84 / 0.32), oklch(85% 0.03 262 / 0.28));
+  --badge-muted-bg: light-dark(oklch(35% 0.03 84 / 0.08), oklch(85% 0.03 262 / 0.1));
 
   /* -- Shadows -- */
-  --shadow-sm: 0 1px 2px oklch(0% 0 0 / 0.3);
+  --shadow-sm: 0 1px 2px light-dark(oklch(30% 0.02 84 / 0.08), oklch(0% 0 0 / 0.3));
   /* A white single-colour logo, such as GitHub's, as the theme needs it. */
   --mono-logo-filter: none;
-  --shadow-md: 0 4px 14px oklch(0% 0 0 / 0.35), 0 1px 3px oklch(0% 0 0 / 0.25);
-  --shadow-lg: 0 14px 40px oklch(0% 0 0 / 0.45), 0 2px 8px oklch(0% 0 0 / 0.25);
+  --shadow-md:
+    0 4px 14px light-dark(oklch(30% 0.02 84 / 0.1), oklch(0% 0 0 / 0.35)),
+    0 1px 3px light-dark(oklch(30% 0.02 84 / 0.06), oklch(0% 0 0 / 0.25));
+  --shadow-lg:
+    0 14px 40px light-dark(oklch(30% 0.02 84 / 0.16), oklch(0% 0 0 / 0.45)),
+    0 2px 8px light-dark(oklch(30% 0.02 84 / 0.06), oklch(0% 0 0 / 0.25));
 
   /* -- Controls -- */
   --control-height: 36px;
 
   /* -- Scrollbars -- */
-  --scrollbar-thumb: oklch(85% 0.03 262 / 0.16);
+  --scrollbar-thumb: light-dark(oklch(35% 0.03 84 / 0.22), oklch(85% 0.03 262 / 0.16));
 
   /* -- Layout -- */
   --safe-area-top: env(safe-area-inset-top, 0px);
@@ -194,83 +192,23 @@
   --art-poster-width: 200px;
 
   /* -- Row alternating -- */
-  --row-alt-bg: oklch(85% 0.03 262 / 0.04);
+  --row-alt-bg: light-dark(oklch(35% 0.03 84 / 0.035), oklch(85% 0.03 262 / 0.04));
 }
 
-/* Light mode: the same roles on warm ivory. */
 :root[data-theme="light"] {
   color-scheme: light;
 
-  --bg-root: oklch(96.8% 0.006 84);
-  --bg-primary: oklch(98.6% 0.004 84);
-  --bg-secondary: oklch(100% 0 0);
-  --bg-tertiary: oklch(95% 0.008 84);
-  --bg-elevated: oklch(100% 0 0);
-  --bg-hover: oklch(93% 0.011 84);
-  --field-bg: oklch(100% 0 0);
-  --track-bg: var(--bg-tertiary);
-
-  --surface-glass-border: oklch(30% 0.02 84 / 0.1);
-  --surface-overlay: oklch(22% 0.01 84 / 0.45);
-
-  --text-primary: oklch(21% 0.006 285);
-  --text-secondary: oklch(40% 0.01 285);
-  --text-tertiary: oklch(49% 0.01 285);
-
-  --accent: oklch(from var(--accent-color) min(l, 0.5) min(c * 1.6, c + 0.04) h);
-  --accent-hover: oklch(from var(--accent) calc(l - 0.06) c h);
-  --accent-muted: oklch(from var(--accent) l c h / 0.12);
-  --focus-ring: 0 0 0 3px oklch(from var(--accent) l c h / 0.22);
-
-  /* WCAG AA as text on light surfaces: L at most ~0.55. */
-  --success: oklch(51% 0.1 180);
-  --warning: oklch(54% 0.15 52);
-  --danger: oklch(50% 0.19 18);
-  --info: oklch(49% 0.19 260);
-  --violet: oklch(49% 0.18 293);
-  --asset-theme: oklch(52% 0.19 350);
-  --success-muted: oklch(from var(--success) l c h / 0.11);
-  --warning-muted: oklch(from var(--warning) l c h / 0.11);
-  --danger-muted: oklch(from var(--danger) l c h / 0.11);
-  --info-muted: oklch(from var(--info) l c h / 0.11);
-  --asset-theme-muted: oklch(from var(--asset-theme) l c h / 0.11);
-  --server-plex: oklch(53% 0.13 70);
-  --server-jellyfin: oklch(50% 0.18 310);
-  --server-emby: oklch(50% 0.15 145);
-  --server-plex-muted: oklch(from var(--server-plex) l c h / 0.11);
-  --server-jellyfin-muted: oklch(from var(--server-jellyfin) l c h / 0.11);
-  --server-emby-muted: oklch(from var(--server-emby) l c h / 0.11);
-
-  --line-subtle: oklch(35% 0.03 84 / 0.11);
-  --line-muted: oklch(35% 0.03 84 / 0.2);
-  --border-hover: oklch(35% 0.03 84 / 0.32);
-  --badge-muted-bg: oklch(35% 0.03 84 / 0.08);
-
-  --shadow-sm: 0 1px 2px oklch(30% 0.02 84 / 0.08);
+  --tint: 0.11;
   --mono-logo-filter: invert(1);
-  --shadow-md: 0 4px 14px oklch(30% 0.02 84 / 0.1), 0 1px 3px oklch(30% 0.02 84 / 0.06);
-  --shadow-lg: 0 14px 40px oklch(30% 0.02 84 / 0.16), 0 2px 8px oklch(30% 0.02 84 / 0.06);
-
-  --scrollbar-thumb: oklch(35% 0.03 84 / 0.22);
-
-  --row-alt-bg: oklch(35% 0.03 84 / 0.035);
 }
 
 /* More contrast: secondary text and outlines move toward the primary text. */
 :root[data-contrast="more"] {
-  --text-secondary: oklch(88% 0.012 262);
-  --text-tertiary: oklch(80% 0.014 262);
-  --line-subtle: oklch(85% 0.03 262 / 0.2);
-  --line-muted: oklch(85% 0.03 262 / 0.32);
-  --border-hover: oklch(85% 0.03 262 / 0.45);
-}
-
-:root[data-theme="light"][data-contrast="more"] {
-  --text-secondary: oklch(30% 0.01 285);
-  --text-tertiary: oklch(38% 0.01 285);
-  --line-subtle: oklch(35% 0.03 84 / 0.22);
-  --line-muted: oklch(35% 0.03 84 / 0.38);
-  --border-hover: oklch(35% 0.03 84 / 0.5);
+  --text-secondary: light-dark(oklch(30% 0.01 285), oklch(88% 0.012 262));
+  --text-tertiary: light-dark(oklch(38% 0.01 285), oklch(80% 0.014 262));
+  --line-subtle: light-dark(oklch(35% 0.03 84 / 0.22), oklch(85% 0.03 262 / 0.2));
+  --line-muted: light-dark(oklch(35% 0.03 84 / 0.38), oklch(85% 0.03 262 / 0.32));
+  --border-hover: light-dark(oklch(35% 0.03 84 / 0.5), oklch(85% 0.03 262 / 0.45));
 }
 
 /* ==============================================================
@@ -323,7 +261,6 @@ body {
 
 #app {
   height: 100%;
-  min-height: 100svh;
   min-height: 100dvh;
 }
 
@@ -551,23 +488,65 @@ img {
   animation: spin 1s linear infinite;
 }
 
-/* Asset status tones (statusTone in sidebarDomain.ts): the sidebar badges and
-   the detail page's section icons draw their status in --tone. */
-[data-status="success"] {
+/* What says something by its colour names its tone in `data-tone` (Tone in
+   lib/utils/tone.ts), and is drawn in --tone, on --tone-bg. The media servers
+   follow their own brands: Plex's amber, Jellyfin's purple and Emby's green. */
+[data-tone] {
+  --tone-bg: oklch(from var(--tone) l c h / var(--tint));
+}
+
+[data-tone="accent"],
+[data-tone="downloading"] {
+  --tone: var(--accent);
+}
+
+[data-tone="downloading"] {
+  animation: pulse 2s ease-in-out infinite;
+}
+
+[data-tone="success"] {
   --tone: var(--success);
 }
 
-[data-status="warning"] {
+[data-tone="warning"] {
   --tone: var(--warning);
 }
 
-[data-status="danger"] {
+[data-tone="danger"] {
   --tone: var(--danger);
 }
 
-[data-status="downloading"] {
-  --tone: var(--accent);
-  animation: pulse 2s ease-in-out infinite;
+[data-tone="info"] {
+  --tone: var(--info);
+}
+
+[data-tone="violet"] {
+  --tone: light-dark(oklch(49% 0.18 293), oklch(76% 0.14 293));
+}
+
+[data-tone="muted"] {
+  --tone: var(--text-secondary);
+  --tone-bg: var(--badge-muted-bg);
+}
+
+[data-tone="art"] {
+  --tone: var(--asset-art);
+}
+
+[data-tone="theme"] {
+  --tone: var(--asset-theme);
+}
+
+[data-tone="plex"] {
+  --tone: light-dark(oklch(53% 0.13 70), oklch(78% 0.15 78));
+}
+
+[data-tone="jellyfin"] {
+  --tone: light-dark(oklch(50% 0.18 310), oklch(72% 0.15 310));
+}
+
+[data-tone="emby"] {
+  --tone: light-dark(oklch(50% 0.15 145), oklch(74% 0.17 145));
 }
 
 /* ==============================================================
@@ -675,62 +654,12 @@ img {
   gap: 3px;
   padding: 2px 7px;
   border-radius: var(--radius-full);
+  color: var(--tone);
+  background: var(--tone-bg);
   font-size: var(--text-xs);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 1.4;
-}
-
-.badge-accent {
-  background: var(--accent-muted);
-  color: var(--accent);
-}
-
-.badge-success {
-  background: var(--success-muted);
-  color: var(--success);
-}
-
-.badge-warning {
-  background: var(--warning-muted);
-  color: var(--warning);
-}
-
-.badge-danger {
-  background: var(--danger-muted);
-  color: var(--danger);
-}
-
-.badge-art {
-  background: var(--asset-art-muted);
-  color: var(--asset-art);
-}
-
-.badge-theme {
-  background: var(--asset-theme-muted);
-  color: var(--asset-theme);
-}
-
-.badge-muted {
-  background: var(--badge-muted-bg);
-  color: var(--text-secondary);
-}
-
-/* Anything about one kind of media server takes its colours from
-   `data-server`, as --server-colour and --server-bg. */
-[data-server="plex"] {
-  --server-colour: var(--server-plex);
-  --server-bg: var(--server-plex-muted);
-}
-
-[data-server="jellyfin"] {
-  --server-colour: var(--server-jellyfin);
-  --server-bg: var(--server-jellyfin-muted);
-}
-
-[data-server="emby"] {
-  --server-colour: var(--server-emby);
-  --server-bg: var(--server-emby-muted);
 }
 
 /* ==============================================================
@@ -888,11 +817,6 @@ img {
   margin-inline-end: auto;
 }
 
-.form-row.justify-between > :first-child {
-  flex: 1 1 6rem;
-  min-width: 0;
-}
-
 .checkbox-group {
   display: flex;
   align-items: center;
@@ -906,13 +830,12 @@ img {
   width: 80px;
   text-align: center;
   font-family: var(--font-mono);
-  -moz-appearance: textfield;
   appearance: textfield;
 }
 
 .number-input::-webkit-inner-spin-button,
 .number-input::-webkit-outer-spin-button {
-  -webkit-appearance: none;
+  appearance: none;
   margin: 0;
 }
 
@@ -938,7 +861,7 @@ img {
 }
 
 .hint code {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   background: var(--bg-tertiary);
   padding: 1px 5px;
   border-radius: 3px;
@@ -956,7 +879,7 @@ img {
 }
 
 .text-input-mono {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
 }
 
 /* Every list that floats over the page, whether a menu or a dropdown's
@@ -1106,10 +1029,6 @@ img {
 
 .flex {
   display: flex;
-}
-
-.justify-between {
-  justify-content: space-between;
 }
 
 .gap-2 {

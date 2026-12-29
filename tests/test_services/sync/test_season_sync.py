@@ -16,9 +16,9 @@ lazy from overture.repositories.copies import CopyRepository
 lazy from overture.services.sync import season_sync as module
 lazy from overture.utils.art_urls import PublicArtUrl
 lazy from tests.helpers.factories import (
-    MediaItemFactory,
-    SeasonFactory,
+    make_season,
 )
+lazy from tests.helpers.media_servers import make_item
 
 
 def _patch_apply_provider_art_url(
@@ -53,10 +53,9 @@ def _patch_apply_provider_art_url(
 
 async def test_creates_new_seasons_and_applies_art_urls_without_filesystem_io(
     db_session: AsyncSession,
-    media_item_factory: MediaItemFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    item = media_item_factory(
+    item = make_item(
         id=None,
         media_type=MediaType.SHOW,
         folder_path="/media/Show One",
@@ -118,12 +117,10 @@ async def test_creates_new_seasons_and_applies_art_urls_without_filesystem_io(
 @pytest.mark.parametrize("server_item_id", ["new-season-id", None])
 async def test_updates_existing_season_without_reprobing_when_path_still_relative(
     db_session: AsyncSession,
-    media_item_factory: MediaItemFactory,
-    season_factory: SeasonFactory,
     monkeypatch: pytest.MonkeyPatch,
     server_item_id: str | None,
 ) -> None:
-    item = media_item_factory(
+    item = make_item(
         id=None,
         media_type=MediaType.SHOW,
         folder_path="/media/Show Two",
@@ -133,7 +130,7 @@ async def test_updates_existing_season_without_reprobing_when_path_still_relativ
     db_session.add(item)
     await db_session.commit()
 
-    existing = season_factory(
+    existing = make_season(
         id=None,
         media_item_id=item.id,
         season_num=1,
@@ -170,11 +167,9 @@ async def test_updates_existing_season_without_reprobing_when_path_still_relativ
 
 async def test_leaves_folder_inspection_to_detached_refresh(
     db_session: AsyncSession,
-    media_item_factory: MediaItemFactory,
-    season_factory: SeasonFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    item = media_item_factory(
+    item = make_item(
         id=None,
         media_type=MediaType.SHOW,
         folder_path="/media/Show Three",
@@ -184,7 +179,7 @@ async def test_leaves_folder_inspection_to_detached_refresh(
     db_session.add(item)
     await db_session.commit()
 
-    existing = season_factory(
+    existing = make_season(
         id=None,
         media_item_id=item.id,
         season_num=1,
@@ -213,11 +208,9 @@ async def test_leaves_folder_inspection_to_detached_refresh(
 
 async def test_seasons_missing_from_new_data_are_zeroed_out(
     db_session: AsyncSession,
-    media_item_factory: MediaItemFactory,
-    season_factory: SeasonFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    item = media_item_factory(
+    item = make_item(
         id=None,
         media_type=MediaType.SHOW,
         folder_path="/media/Show Five",
@@ -227,7 +220,7 @@ async def test_seasons_missing_from_new_data_are_zeroed_out(
     db_session.add(item)
     await db_session.commit()
 
-    stale = season_factory(
+    stale = make_season(
         id=None,
         media_item_id=item.id,
         season_num=2,
@@ -257,12 +250,10 @@ async def test_seasons_missing_from_new_data_are_zeroed_out(
 
 async def test_another_server_adds_seasons_without_describing_the_leads(
     db_session: AsyncSession,
-    media_item_factory: MediaItemFactory,
-    season_factory: SeasonFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    db_session.add(media_item_factory(id=1, media_type=MediaType.SHOW))
-    db_session.add(season_factory(title="The First", episode_count=5))
+    db_session.add(make_item(id=1, media_type=MediaType.SHOW))
+    db_session.add(make_season(title="The First", episode_count=5))
     await db_session.commit()
     item = await db_session.get_one(MediaItem, 1)
     art_url_calls = _patch_apply_provider_art_url(monkeypatch)

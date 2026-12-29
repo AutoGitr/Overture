@@ -16,7 +16,6 @@ lazy from scripts.verify.common import (
     inventory,
     item_copy_id,
     item_details,
-    named,
 )
 lazy from scripts.verify.library import Library
 lazy from scripts.verify.media_browser import (
@@ -29,7 +28,6 @@ lazy from scripts.verify.plex import PlexServer
 async def verify_overture(
     url: str,
     api_key: str,
-    extra_sources: list[dict[str, Any]],
     direct: dict[str, PlexServer | MediaBrowserServer],
     *,
     verify: bool = True,
@@ -74,7 +72,6 @@ async def verify_overture(
                         server,
                         items=items,
                         everything=everything,
-                        extra_sources=extra_sources,
                         direct=paired,
                         listing=listing,
                         lead=servers[0],
@@ -84,58 +81,8 @@ async def verify_overture(
                 cases.append(
                     Case(server["title"], "", "server", "check", error=failure(exc))
                 )
-        cases.extend(await compare_servers(everything, servers, direct))
     finally:
         await overture.client.aclose()
-    return cases
-
-
-async def compare_servers(
-    everything: list[dict[str, Any]],
-    servers: list[dict[str, Any]],
-    direct: dict[str, PlexServer | MediaBrowserServer],
-) -> list[Case]:
-    """Read each managed collection's fields on every server given, side by side.
-
-    Every server copy must hold what Overture says its sync wrote, locked, and
-    leave unlocked what Overture has no value for, so the servers agree with
-    Overture and so with each other.
-    """
-    kinds = [server["type"] for server in servers]
-    given = {
-        server["id"]: (server["title"], paired)
-        for server in servers
-        if kinds.count(server["type"]) == 1
-        and (paired := direct.get(server["type"])) is not None
-    }
-    cases: list[Case] = []
-    for row in everything:
-        if not row["managed"] or row["withheld"] or row["unsynced"]:
-            continue
-        copies = [
-            (given[copy["server_id"]], str(copy["server_item_id"]))
-            for copy in row["copies"]
-            if copy["server_id"] in given and copy["server_item_id"]
-        ]
-        if not copies:
-            continue
-        case = Case("every server", "", "fields", row["title"])
-        problems: list[str] = []
-        for (title, server), collection_id in copies:
-            try:
-                held = await server.fields(collection_id)
-            except httpx2.HTTPError as exc:
-                problems.append(f"{title}: {failure(exc)}")
-                continue
-            problems.extend(
-                f"{title}: {problem}"
-                for problem in held.against(
-                    row["title"], row["sort_title"] or "", row["summary"] or ""
-                )
-            )
-        case.note = "compared on " + named({title for (title, _), _ in copies})
-        case.error = "; ".join(problems)
-        cases.append(case)
     return cases
 
 
@@ -145,7 +92,6 @@ async def verify_server(
     *,
     items: list[dict[str, Any]],
     everything: list[dict[str, Any]],
-    extra_sources: list[dict[str, Any]],
     direct: PlexServer | MediaBrowserServer | None,
     listing: Listing,
     lead: dict[str, Any],
@@ -214,14 +160,13 @@ async def verify_server(
                 ],
                 direct=direct,
                 listing=listing,
-                plex=direct if isinstance(direct, PlexServer) else None,
                 lead=server is lead,
             )
             for library in found
         }
         for library in libraries.values():
             print(f"Checking {title}: {library.name}...", flush=True)
-            await library.check(extra_sources)
+            await library.check()
         checked.append((libraries, collections))
     if isinstance(direct, MediaBrowserServer):
         found_cases, counts, shown = await check_media_browser_collections(
@@ -234,7 +179,8 @@ async def verify_server(
                 library.shown = shown
     for libraries, collections in checked:
         for collection in collections:
-            await check_collection(libraries, collection)
+            if collection["managed"]:
+                await check_collection(libraries, collection)
         for library in libraries.values():
             cases.extend(library.cases)
     return cases
@@ -243,21 +189,20 @@ async def verify_server(
 async def check_collection(
     libraries: dict[str, Library], collection: dict[str, Any]
 ) -> None:
-    """Check each of a collection's server collections, and its images once.
+    """Check each of a managed collection's server collections.
 
     Each server collection is checked in the first library it holds;
     Jellyfin's and Emby's span several.
     """
-    here = [lid for lid in collection["library_ids"] if lid in libraries]
     seen: set[str] = set()
-    for library_id in here:
+    for library_id in collection["library_ids"]:
+        if library_id not in libraries:
+            continue
         copy = collection_copy(collection, library_id)
         key = str(copy["server_item_id"]) if copy else library_id
         if key not in seen:
             seen.add(key)
             await libraries[library_id].check_collection(collection)
-    if here:
-        await libraries[here[0]].check_images(collection)
 
 
 def servers(

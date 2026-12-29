@@ -20,6 +20,7 @@ lazy from overture.collection_rules.fields import (
     PlexField,
     PlexFieldType,
     order_field,
+    plex_tests,
 )
 lazy from overture.domain import (
     SMART_CUSTOM_ORDER,
@@ -74,20 +75,32 @@ def plex_field(field: FilterField) -> PlexField:
     return plex
 
 
-def tag_keys(
-    criteria: FilterGroup, media_type: MediaType, labels: Mapping[str, str]
-) -> set[str]:
-    """The Plex tag fields whose keys the criteria need looked up.
+def labelled_conditions(
+    criteria: FilterGroup, media_type: MediaType
+) -> list[SourceCondition | FieldCondition]:
+    """The conditions Plex cannot test itself: every source, and fields it lacks.
 
-    Conditions in *labels* are tested through their label.
+    A smart collection tests the label Overture keeps on the items matching each.
     """
+    return [
+        *criteria.source_conditions(),
+        *(
+            condition
+            for condition in criteria.field_conditions()
+            if not plex_tests(condition.field, media_type)
+        ),
+    ]
+
+
+def tag_keys(criteria: FilterGroup, media_type: MediaType) -> set[str]:
+    """The Plex tag fields whose keys the criteria need looked up."""
     keys = {
         plex.key_for(media_type)
         for condition in criteria.field_conditions()
-        if condition.key not in labels
+        if plex_tests(condition.field, media_type)
         and (plex := plex_field(condition.field)).type == "tag"
     }
-    if labels:
+    if labelled_conditions(criteria, media_type):
         keys.add(plex_field(FilterField.LABEL).key)
     return keys
 
@@ -132,27 +145,8 @@ def _epoch(day: date) -> str:
     return str(int(datetime(day.year, day.month, day.day, tzinfo=UTC).timestamp()))
 
 
-def _decade(operator: FilterOperator, value: float) -> list[Pair]:
-    """Test a decade as a year range; Plex ignores ``decade!=``."""
-    start = int(value) // 10 * 10
-    end = start + 9
-    match operator:
-        case FilterOperator.IS:
-            return _nested(
-                [[_op("year", ">=", start)], [_op("year", "<=", end)]], "and"
-            )
-        case FilterOperator.IS_NOT:
-            return _nested(
-                [[_op("year", "<<=", start)], [_op("year", ">>=", end)]], "or"
-            )
-        case FilterOperator.GT:
-            return [_op("year", ">>=", end)]
-        case FilterOperator.GTE:
-            return [_op("year", ">=", start)]
-        case FilterOperator.LT:
-            return [_op("year", "<<=", start)]
-        case _:
-            return [_op("year", "<=", end)]
+#: Years in a decade.
+_DECADE = 10
 
 
 def _whole_units(
@@ -160,8 +154,9 @@ def _whole_units(
 ) -> list[Pair]:
     """Test a field Overture counts in whole units, such as minutes, as Plex's.
 
-    Overture's 5 minutes is any duration from 5:00 up to 6:00, so each
-    comparison becomes a bound in Plex's unit at the edge of that range.
+    Overture's 5 minutes is any duration from 5:00 up to 6:00, and its 1990s
+    the years from 1990 up to 2000, so each comparison becomes a bound in
+    Plex's unit at the edge of that range.
     """
     start, end = int(value) * scale, (int(value) + 1) * scale
     match operator:
@@ -253,7 +248,10 @@ def _field_pairs(
     condition: FieldCondition, media_type: MediaType, choices: PlexChoices
 ) -> list[Pair]:
     if condition.field is FilterField.DECADE:
-        return _decade(condition.operator, float(condition.value))
+        # Plex ignores ``decade!=``, but tests years.
+        return _whole_units(
+            "year", condition.operator, float(condition.value) // _DECADE, _DECADE
+        )
     plex = plex_field(condition.field)
     key = plex.key_for(media_type)
     operator, value = condition.operator, condition.value
@@ -277,13 +275,12 @@ def _condition_pairs(
     condition: FieldCondition | SourceCondition,
     media_type: MediaType,
     choices: PlexChoices,
-    labels: Mapping[str, str],
 ) -> list[Pair]:
     """A source's label holds its items; a field's holds the items matching it."""
     if isinstance(condition, SourceCondition):
-        return _label_pairs(labels[condition.key], condition.operator, choices)
-    if condition.key in labels:
-        return _label_pairs(labels[condition.key], FilterOperator.IS, choices)
+        return _label_pairs(condition.label, condition.operator, choices)
+    if not plex_tests(condition.field, media_type):
+        return _label_pairs(condition.label, FilterOperator.IS, choices)
     return _field_pairs(condition, media_type, choices)
 
 
@@ -291,41 +288,21 @@ def _group_pairs(
     group: FilterGroup,
     media_type: MediaType,
     choices: PlexChoices,
-    labels: Mapping[str, str],
 ) -> list[Pair]:
     terms: list[list[Pair]] = [
-        _condition_pairs(condition, media_type, choices, labels)
+        _condition_pairs(condition, media_type, choices)
         for condition in group.conditions
     ]
     terms.extend(
         [
             ("push", "1"),
-            *_group_pairs(nested, media_type, choices, labels),
+            *_group_pairs(nested, media_type, choices),
             ("pop", "1"),
         ]
         for nested in group.groups
         if not nested.is_empty()
     )
     return _group(terms, "and" if group.mode == "all" else "or")
-
-
-#: The operators written for each field type. A boolean's "is not" is written as
-#: "is" of the other value, so Plex's "!=" is covered as well.
-_OPERATORS: frozendict[PlexFieldType, frozenset[str]] = frozendict(
-    {
-        "string": frozenset(_STRING_OPERATORS.values()),
-        "integer": frozenset(_NUMBER_OPERATORS.values()),
-        "float": frozenset(_NUMBER_OPERATORS.values()),
-        "tag": frozenset({"=", "!="}),
-        "boolean": frozenset({"=", "!="}),
-        "date": frozenset({">>=", "<<="}),
-    }
-)
-
-
-def plex_operators(plex_type: PlexFieldType) -> frozenset[str]:
-    """The Plex operators Overture writes for a field type."""
-    return _OPERATORS[plex_type]
 
 
 def plex_sort(order: CollectionOrder) -> str:
@@ -347,17 +324,12 @@ def compile_plex_query(
     order: CollectionOrder,
     limit: int | None,
     choices: PlexChoices,
-    labels: Mapping[str, str],
 ) -> str:
-    """Compile criteria, sort and limit into a smart collection query string.
-
-    *labels* names the label Overture keeps on each source condition's items,
-    and on the items matching each field condition Plex cannot test.
-    """
+    """Compile criteria, sort and limit into a smart collection query string."""
     pairs: list[Pair] = [("sort", plex_sort(order))]
     if limit is not None:
         pairs.append(("limit", str(limit)))
-    pairs.extend(_group_pairs(criteria, media_type, choices, labels))
+    pairs.extend(_group_pairs(criteria, media_type, choices))
     return urllib.parse.urlencode(pairs, quote_via=urllib.parse.quote)
 
 
@@ -526,17 +498,6 @@ class _Decompiler:
         )
 
 
-#: The year ranges a decade compiles to, by group mode and their operators.
-_DECADES: frozendict[tuple[str, FilterOperator, FilterOperator], FilterOperator] = (
-    frozendict(
-        {
-            ("all", FilterOperator.GTE, FilterOperator.LTE): FilterOperator.IS,
-            ("any", FilterOperator.LT, FilterOperator.GT): FilterOperator.IS_NOT,
-        }
-    )
-)
-
-
 #: The ranges a whole-unit "is" and "is not" compile to, read back the same way.
 _UNIT_RANGES: frozendict[tuple[str, FilterOperator, FilterOperator], FilterOperator] = (
     frozendict(
@@ -560,19 +521,22 @@ def _collapse(group: FilterGroup) -> _Term:
     fields = {condition.field for condition in conditions}
     operators = [condition.operator for condition in conditions]
     values = [condition.value for condition in conditions]
-    if fields == {FilterField.YEAR} and len(conditions) == _RANGE_ENDS:
-        low, high = values
-        decade = _DECADES.get((group.mode, operators[0], operators[1]))
-        decade_start = isinstance(low, int) and low % 10 == 0 and high == low + 9
-        if decade is not None and decade_start:
-            return FieldCondition(field=FilterField.DECADE, operator=decade, value=low)
     (field, *others) = fields
     plex = plex_field(field)
-    if not others and plex.scale != 1 and len(conditions) == _RANGE_ENDS:
+    if not others and len(conditions) == _RANGE_ENDS:
         low, high = values
         unit = _UNIT_RANGES.get((group.mode, operators[0], operators[1]))
-        if unit is not None and isinstance(low, int) and high == low + 1:
-            return FieldCondition(field=field, operator=unit, value=low)
+        if unit is not None and isinstance(low, int):
+            if plex.scale != 1 and high == low + 1:
+                return FieldCondition(field=field, operator=unit, value=low)
+            if (
+                field is FilterField.YEAR
+                and low % _DECADE == 0
+                and high == low + _DECADE
+            ):
+                return FieldCondition(
+                    field=FilterField.DECADE, operator=unit, value=low
+                )
     if (
         not others
         and group.mode == "all"

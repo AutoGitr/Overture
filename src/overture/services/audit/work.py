@@ -36,31 +36,20 @@ lazy from overture.utils.threads import owned_thread
 
 @dataclass(slots=True, frozen=True)
 class AuditTarget:
-    """One local file an audit compares: an artwork slot, or the theme."""
+    """One asset an audit compares: a title's, a season's or a collection's."""
 
-    item_id: int
-    #: The artwork slot, or ``None`` for the item's theme.
-    art_type: ArtType | None = None
+    asset: ServerAsset
+    #: The title, or the show of the season; none for a collection.
+    item_id: int | None = None
     season_id: int | None = None
+    collection_id: int | None = None
 
     @property
-    def asset(self) -> ServerAsset:
-        """The media-server asset the target is compared with."""
-        return (
-            ServerAsset.THEME if self.art_type is None else self.art_type.server_asset
-        )
-
-
-@dataclass(slots=True, frozen=True)
-class CollectionAuditTarget:
-    """One asset Overture holds for a collection, which an audit compares."""
-
-    collection_id: int
-    asset: ServerAsset
-
-
-#: What an audit compares: an item's local file, or a collection's asset.
-type AuditWork = AuditTarget | CollectionAuditTarget
+    def owner(self) -> str:
+        """Name the asset's owner as far as its IDs tell."""
+        if self.collection_id is not None:
+            return f"collection {self.collection_id}"
+        return f"item {self.item_id}"
 
 
 def item_in_selected_roots(item: MediaItem, real_roots: Collection[Path]) -> bool:
@@ -84,14 +73,14 @@ def item_audit_work(
     item_id = stored_id(item)
     listing = FolderListing()
     work = [
-        AuditTarget(item_id, art_type)
+        AuditTarget(art_type.server_asset, item_id)
         for art_type in ITEM_ART_TYPES
         if art_type in art_types
         and asset_storage.find_local_art_path(art_type, item=item, listing=listing)
         is not None
     ]
     work.extend(
-        AuditTarget(item_id, ArtType.SEASON_POSTER, season.id)
+        AuditTarget(ServerAsset.SEASON_POSTER, item_id, season.id)
         for season in seasons
         if asset_storage.find_local_art_path(
             ArtType.SEASON_POSTER, item=item, season=season, listing=listing
@@ -102,7 +91,7 @@ def item_audit_work(
         check_themes
         and asset_storage.local_theme_path(item, listing=listing) is not None
     ):
-        work.append(AuditTarget(item_id))
+        work.append(AuditTarget(ServerAsset.THEME, item_id))
     return work
 
 
@@ -147,7 +136,6 @@ async def plan_audit(
     local_assets: LocalAssets,
     *,
     database: Database,
-    chunk: int = CHUNK_SIZE,
     read: Callable[[int], Awaitable[None]] | None = None,
 ) -> list[AuditTarget]:
     """Return every local asset the audit will compare, movies then shows by title.
@@ -168,7 +156,10 @@ async def plan_audit(
     while True:
         async with database.read_session() as session:
             items = await MediaItemRepository(session).list_with_folder_paths(
-                item_ids=params.item_ids, after_id=after_id, limit=chunk, monitored=True
+                item_ids=params.item_ids,
+                after_id=after_id,
+                limit=CHUNK_SIZE,
+                monitored=True,
             )
         selected = (
             items
@@ -177,20 +168,15 @@ async def plan_audit(
         )
         if params.check_themes and selected:
             await local_assets.reconcile(
-                item_ids=[item.id for item in selected if item.id is not None],
+                item_ids=[stored_id(item) for item in selected],
                 kinds={ServerAsset.THEME},
-                source="audit",
             )
         show_ids = [
-            item.id
-            for item in selected
-            if item.media_type is MediaType.SHOW and item.id is not None
+            stored_id(item) for item in selected if item.media_type is MediaType.SHOW
         ]
         async with database.read_session() as session:
             seasons = (
-                await SeasonRepository(session).list_tracked_for_items(
-                    show_ids, ordered=True
-                )
+                await SeasonRepository(session).of_items(show_ids, tracked=True)
                 if ArtType.SEASON_POSTER in params.art_types
                 else []
             )
@@ -200,30 +186,30 @@ async def plan_audit(
         planned.extend(inspected)
         if read is not None:
             await read(sum(len(targets) for _, targets in inspected))
-        if len(items) < chunk:
+        if len(items) < CHUNK_SIZE:
             return [target for _, targets in sorted(planned) for target in targets]
         after_id = max(stored_id(item) for item in items)
 
 
 async def plan_collection_audit(
     params: AuditRequest, *, database: Database, today: date
-) -> list[CollectionAuditTarget]:
+) -> list[AuditTarget]:
     """Return each collection image or theme Overture holds, by title.
 
     A collection out of season that no server holds is left out: its sync took
     it off the servers, and the one that puts it back sends its art and theme.
     """
     async with database.read_session() as session:
-        rows = await CollectionRepository(session).list_listed()
+        rows = await CollectionRepository(session).list_all()
         settings = await get_app_settings(session)
-    planned: list[CollectionAuditTarget] = []
+    planned: list[AuditTarget] = []
     for row in sorted(rows, key=lambda row: (row.title.casefold(), stored_id(row))):
         if not row.copies and out_of_season(
             resolve_policy(settings, row.group, row.rule), today
         ):
             continue
         planned.extend(
-            CollectionAuditTarget(stored_id(row), art_type.server_asset)
+            AuditTarget(art_type.server_asset, collection_id=stored_id(row))
             for art_type in ITEM_ART_TYPES
             if art_type in params.art_types
             and read_asset(row, art_type.server_asset).content_hash is not None
@@ -232,5 +218,5 @@ async def plan_collection_audit(
             params.check_themes
             and read_asset(row, ServerAsset.THEME).content_hash is not None
         ):
-            planned.append(CollectionAuditTarget(stored_id(row), ServerAsset.THEME))
+            planned.append(AuditTarget(ServerAsset.THEME, collection_id=stored_id(row)))
     return planned

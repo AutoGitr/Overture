@@ -3,10 +3,9 @@ import { isString } from "../../utils/guards";
 import { createQuery } from "@tanstack/svelte-query";
 import { SvelteSet } from "svelte/reactivity";
 import { getFolderRootsOptions } from "../../../generated/rest/@tanstack/svelte-query.gen";
-import type { ScanRequest } from "../../../generated/rest/types.gen";
+import type { FolderRootsResponse, ScanRequest } from "../../../generated/rest/types.gen";
 import { sidebarState } from "../../stores/sidebarState.svelte";
 import { persistedState } from "../../utils/persistedState.svelte";
-import { toggleSelectedValue } from "../../utils/popupSelection";
 
 export type FolderScope = ReturnType<typeof createFolderScope>;
 
@@ -43,11 +42,9 @@ export function createFolderScope(prefix: string, isActive: () => boolean) {
     get folders() {
       return folders;
     },
-    get movieFolders() {
-      return movieFolders;
-    },
-    get showFolders() {
-      return showFolders;
+    /** The chosen roots. */
+    get chosen(): FolderRootsResponse {
+      return { movies: movieFolders, shows: showFolders };
     },
     get useSidebarItems() {
       return stored.useSidebarItems;
@@ -69,18 +66,11 @@ export function createFolderScope(prefix: string, isActive: () => boolean) {
     get ready(): boolean {
       return stored.useSidebarItems || query.isSuccess;
     },
-    toggle(folder: string, type: "movie" | "show") {
+    /** Visit the chosen roots, in place of the sidebar's items. */
+    choose({ movies, shows }: FolderRootsResponse) {
       stored.useSidebarItems = false;
-      if (type === "movie") {
-        stored.selectedMovieFolders = toggleSelectedValue(movieFolders, folder);
-      } else {
-        stored.selectedShowFolders = toggleSelectedValue(showFolders, folder);
-      }
-    },
-    toggleAll(checked: boolean) {
-      stored.useSidebarItems = false;
-      stored.selectedMovieFolders = checked ? [...folders.movies] : [];
-      stored.selectedShowFolders = checked ? [...folders.shows] : [];
+      stored.selectedMovieFolders = movies;
+      stored.selectedShowFolders = shows;
     },
     /** The scope as a job request names it; remembers the choice. */
     request(): FolderScopeRequest {

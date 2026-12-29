@@ -3,7 +3,6 @@
 lazy from datetime import UTC, datetime
 lazy from io import BytesIO
 lazy from pathlib import Path
-lazy from typing import override
 lazy from zoneinfo import ZoneInfo
 
 lazy import httpx2
@@ -12,38 +11,20 @@ lazy from PIL import Image
 
 lazy from overture.config import Settings
 lazy from overture.db.ledger import read_asset, select_art
-lazy from overture.db.models.catalog import CatalogItem
-lazy from overture.db.models.download_job import DownloadJob
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.session import Database
-lazy from overture.dependencies import get_library
 lazy from overture.domain import ArtType, MediaType, ServerAsset, ServerType
-lazy from overture.integrations.proxy import ProxyClientManager
-lazy from overture.integrations.tmdb import TMDBClient
-lazy from overture.jobs.gate import LibraryGate
 lazy from overture.main import create_app
-lazy from overture.runtime_paths import image_cache_path, uploads_path
+lazy from overture.runtime_paths import uploads_path
 lazy from overture.schemas.art import ArtCandidate
-lazy from overture.schemas.common import MonitoredResponse
 lazy from overture.services.auth.credentials import CSRF_COOKIE, CSRF_HEADER
-lazy from overture.services.catalog.service import CatalogService
-lazy from overture.services.downloads.queue import DownloadQueue
-lazy from overture.services.image_workers import ImageWorkers
-lazy from overture.services.library import LibraryService
-lazy from overture.services.local_assets.service import LocalAssets
-lazy from overture.services.needs import AssetNeeds
-lazy from overture.services.schedules.scheduler import SchedulerService
-lazy from overture.services.servers.copies import ServerCopies
+lazy from overture.services.downloads.queue import JobTarget
+lazy from overture.services.servers.images import RemoteImages
 lazy from overture.services.storage.assets import AssetStorage
-lazy from overture.services.storage.image_cache import ImageCache
-lazy from overture.services.sync.engine import SyncEngine
-lazy from overture.services.sync.runner import CollectionGroupRunner
 lazy from overture.utils.art_urls import PublicArtUrl
 lazy from overture.utils.image_fetch import MAX_IMAGE_BYTES
-lazy from overture.utils.locks import KeyedLock
-lazy from overture.utils.time import utc_now
-lazy from tests.helpers.collection_helpers import stored_collection
-lazy from tests.helpers.factories import png_header
+lazy from tests.helpers.collection_helpers import managing_rule, stored_collection
+lazy from tests.helpers.factories import catalog_entry, png_header
 lazy from tests.helpers.media_servers import served_item
 lazy from tests.helpers.runtime_helpers import (
     NoopProviderRegistry,
@@ -78,24 +59,11 @@ async def test_http_services_use_bound_database_events_and_queue(
         events,
         provider_registry=registry,
         asset_storage=AssetStorage(app_config=app_config),
-        image_workers=unused(ImageWorkers),
-        image_clients=unused(ProxyClientManager),
+        images=unused(RemoteImages),
         youtube_resolver=NoopYoutube(),
         app_config=app_config,
         database=database,
     ).queue
-    catalog = CatalogService(
-        app_version="1.0.0",
-        scheduler=SchedulerService(app_config=app_config),
-        publisher=events,
-        app_config=app_config,
-        database=database,
-        config_dir=tmp_path,
-        needs=AssetNeeds(
-            database=database,
-            provider_registry=NoopProviderRegistry(),
-        ),
-    )
     runtime = make_runtime(
         config_dir=tmp_path,
         app_config=app_config,
@@ -103,7 +71,6 @@ async def test_http_services_use_bound_database_events_and_queue(
         events=events,
         provider_registry=registry,
         downloads=downloads,
-        catalog=catalog,
     )
     async with database.write_session() as session:
         item = served_item(
@@ -124,12 +91,15 @@ async def test_http_services_use_bound_database_events_and_queue(
                 server_item_id="collection-1",
                 media_type=MediaType.MOVIE,
                 title="Collection",
-                last_synced_at=utc_now(),
             )
         )
         session.add(
-            CatalogItem(
-                media_type=MediaType.MOVIE,
+            stored_collection(
+                id=2, title="Managed", rule=managing_rule(2), server_item_id="own"
+            )
+        )
+        session.add(
+            catalog_entry(
                 tmdb_id=42,
                 title="Curated movie",
                 poster_url="https://images.test/curated.jpg",
@@ -147,7 +117,7 @@ async def test_http_services_use_bound_database_events_and_queue(
             "overture_token",
             (await runtime.auth.new_session()).token.get_secret_value(),
         )
-        assert (await client.patch("/api/library/items/1/monitored")).status_code == 403
+        assert (await client.patch("/api/library/items")).status_code == 403
         client.cookies.set(CSRF_COOKIE, "test-csrf")
         client.headers[CSRF_HEADER] = "test-csrf"
         sources = await client.get("/api/library/items/1/art/poster/sources")
@@ -162,12 +132,15 @@ async def test_http_services_use_bound_database_events_and_queue(
         assert (
             await client.get("/api/library/items/1/art/banner/sources")
         ).status_code == 422
-        cleared = await client.delete("/api/library/items/1/art/poster")
-        assert cleared.json() == {"status": "cleared"}
-        monitored = await client.patch(
-            "/api/library/items/1/monitored", json={"monitored": False}
+        cleared = await client.post(
+            "/api/assets/removal",
+            json={"target": {"asset": "poster", "item_ids": [1]}, "removal": {}},
         )
-        assert monitored.json() == {"monitored": False}
+        assert cleared.json() == {"ids": [1], "errors": {}}
+        monitored = await client.patch(
+            "/api/library/items", json={"item_ids": [1, 9], "monitored": False}
+        )
+        assert monitored.json() == {"item_ids": [1], "monitored": False}
         queued = await client.put(
             "/api/library/items/1/theme", json={"youtube_id": "abcdefghijk"}
         )
@@ -187,80 +160,27 @@ async def test_http_services_use_bound_database_events_and_queue(
             json={"monitored": False},
         )
         assert collection.status_code == 409
-        record = await client.get("/api/catalog/items/1/record")
+        forgotten = await client.post(
+            "/api/assets/removal",
+            json={"target": {"asset": "theme", "collection_ids": [2]}, "removal": {}},
+        )
+        assert forgotten.json() == {"ids": [2], "errors": {}}
+        record = await client.get("/api/library/items/1/record")
         assert record.status_code == 200
-        assert record.json()["item"]["title"] == "Curated movie"
-        missing_sources = await client.get("/api/catalog/items/999/sources")
-        assert missing_sources.status_code == 200
-        assert missing_sources.json() == {
-            "found": False,
-            "item": None,
-            "seasons": [],
-        }
+        assert record.json()["catalog"]["title"] == "Curated movie"
 
     async with database.read_session() as session:
         saved = await session.get(MediaItem, 1)
         assert saved is not None
         assert saved.monitored is False
         assert read_asset(saved, ServerAsset.POSTER).url is None
-        job = await session.get(DownloadJob, queued_selection["job_id"])
-        assert job is not None
-        assert job.media_item_id == 1
-    updates = events.payloads("library.item.upserted")
-    assert [update["source"] for update in updates] == [
-        "art.remove",
-        "library.monitored",
-    ]
-    assert updates[-1]["item"]["monitored"] is False
-    assert updates[-1]["item"]["assets"]["poster"]["url"] is None
-    snapshots = await downloads.snapshot_events()
-    assert [event.job.id for event in snapshots] == [queued_selection["job_id"]]
-
-
-async def test_http_domain_dependency_can_be_substituted(
-    tmp_path: Path, app_config: Settings, database: Database
-) -> None:
-    class Substitute(LibraryService):
-        @override
-        async def set_monitored(
-            self, item_id: int, *, monitored: bool
-        ) -> MonitoredResponse:
-            assert (item_id, monitored) == (47, False)
-            return MonitoredResponse(monitored=True)
-
-    runtime = make_runtime(
-        config_dir=tmp_path, app_config=app_config, database=database
+    [cleared_event] = events.payloads("library.item.upserted")
+    assert cleared_event["item"]["assets"]["poster"]["url"] is None
+    [download] = downloads.active
+    assert download.id == queued_selection["job_id"]
+    assert download.target == JobTarget(
+        ServerAsset.THEME, "abcdefghijk", media_item_id=1
     )
-    substitute = Substitute(
-        downloads=runtime.downloads,
-        database=database,
-        publisher=RecordingPublisher(),
-        asset_storage=unused(AssetStorage),
-        image_cache=unused(ImageCache),
-        provider_registry=NoopProviderRegistry(),
-        proxy_clients=unused(ProxyClientManager),
-        art=runtime.art,
-        themes=runtime.themes,
-        remover=runtime.remover,
-    )
-    app = create_app(runtime)
-    app.dependency_overrides[get_library] = lambda: substitute
-    async with httpx2.AsyncClient(
-        transport=httpx2.ASGITransport(app=app),
-        base_url="http://test",
-        cookies={
-            "overture_token": (
-                await runtime.auth.new_session()
-            ).token.get_secret_value(),
-            CSRF_COOKIE: "test-csrf",
-        },
-        headers={CSRF_HEADER: "test-csrf"},
-    ) as client:
-        response = await client.patch(
-            "/api/library/items/47/monitored", json={"monitored": False}
-        )
-    assert response.status_code == 200
-    assert response.json() == {"monitored": True}
 
 
 @pytest.mark.parametrize("timezone", ["UTC", "Europe/Stockholm"])
@@ -281,27 +201,12 @@ async def test_sync_http_timezone_matches_scheduler_in_winter_and_summer(
             return datetime(2026, month, 15, tzinfo=UTC)
 
     monkeypatch.setattr("overture.utils.time.datetime", FrozenDateTime)
-    scheduler = SchedulerService(app_config=app_config)
-    engine = SyncEngine(
-        tmdb_client=unused(TMDBClient),
-        config_dir=tmp_path,
-        downloads=unused(DownloadQueue),
-        asset_locks=KeyedLock[int | str](),
-        provider_registry=NoopProviderRegistry(),
-        scheduler=scheduler,
-        publisher=RecordingPublisher(),
-        library_gate=LibraryGate(),
-        local_assets=unused(LocalAssets),
-        app_config=app_config,
-        database=database,
-        groups=unused(CollectionGroupRunner),
-        server_copies=unused(ServerCopies),
-    )
     runtime = make_runtime(
-        config_dir=tmp_path, app_config=app_config, database=database, sync=engine
+        config_dir=tmp_path, app_config=app_config, database=database
     )
     app = create_app(runtime)
     body = {
+        "kind": "sync",
         "name": "Nightly",
         "enabled": True,
         "cron_expression": "0 4 * * *",
@@ -318,13 +223,9 @@ async def test_sync_http_timezone_matches_scheduler_in_winter_and_summer(
         },
         headers={CSRF_HEADER: "test-csrf"},
     ) as client:
-        created = await client.post("/api/sync/schedules", json=body)
+        created = await client.post("/api/schedules", json=body)
         assert created.status_code == 201
-        info = scheduler.job_info(
-            f"saved_schedule:{created.json()['id']}", include_trigger=True
-        )
-        assert info.cron_expression == "0 4 * * *"
-        response = await client.get("/api/sync/schedules")
+        response = await client.get("/api/schedules")
         [listed] = response.json()
         displayed = datetime.fromisoformat(listed["next_run"]).astimezone(
             ZoneInfo(timezone)
@@ -375,9 +276,7 @@ async def test_art_uploads_take_the_image_file_as_the_body(
 
     assert kept.status_code == 200
     assert kept.json()["width"] == 20
-    assert ImageCache(
-        image_cache_path(tmp_path), uploads_path(tmp_path), workers=ImageWorkers(1)
-    ).has_original(kept.json()["upload_hash"])
+    assert list(uploads_path(tmp_path).rglob(f"{kept.json()['upload_hash']}*"))
     assert refused.status_code == 415
     assert too_many_pixels.status_code == 415
     assert too_large.status_code == 413

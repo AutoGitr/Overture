@@ -1,8 +1,7 @@
 """Media servers' copies of titles and seasons."""
 
-lazy from collections.abc import Collection, Sequence
+lazy from collections.abc import Collection, Mapping, Sequence
 lazy from datetime import datetime
-lazy from itertools import batched
 lazy from typing import Any, NamedTuple
 
 lazy from sqlalchemy import ColumnElement
@@ -15,7 +14,8 @@ lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.media_item_copy import MediaItemCopy, SeasonCopy
 lazy from overture.db.models.media_server import MediaServer
 lazy from overture.db.models.season import Season
-lazy from overture.db.session import CHUNK_SIZE
+lazy from overture.db.session import id_in
+lazy from overture.db.stored import stored_id
 lazy from overture.db.tables import select_columns
 lazy from overture.domain import CREDIT_KINDS, MediaType, TermKind
 lazy from overture.repositories.terms import TermRepository
@@ -29,6 +29,11 @@ class ServerItemFacts(NamedTuple):
     media_type: MediaType
     library_id: str
     tmdb_collection_id: int | None
+
+
+def not_removed() -> ColumnElement[bool]:
+    """Whether a title is still held: by a server, or as one chosen from TMDB alone."""
+    return col(MediaItem.server_removed_at).is_(None)
 
 
 def _live() -> ColumnElement[bool]:
@@ -91,7 +96,7 @@ def _on_configured_servers[T: Select[Any] | SelectOfScalar[Any]](
     return (
         stmt.join(MediaServer, col(MediaServer.id) == col(MediaItemCopy.server_id))
         .where(
-            col(MediaItemCopy.media_item_id).in_(item_ids),
+            id_in(MediaItemCopy.media_item_id, item_ids),
             _live(),
             col(MediaServer.position).is_not(None),
             *where,
@@ -111,12 +116,11 @@ class CopyRepository:
     ) -> dict[int, list[MediaItemCopy]]:
         """Return each title's copies, by title, in no particular order."""
         found: dict[int, list[MediaItemCopy]] = {item_id: [] for item_id in item_ids}
-        for batch in batched(item_ids, CHUNK_SIZE, strict=False):
-            rows = await self.session.exec(
-                select(MediaItemCopy).where(col(MediaItemCopy.media_item_id).in_(batch))
-            )
-            for copy in rows.all():
-                found[copy.media_item_id].append(copy)
+        rows = await self.session.exec(
+            select(MediaItemCopy).where(id_in(MediaItemCopy.media_item_id, item_ids))
+        )
+        for copy in rows.all():
+            found[copy.media_item_id].append(copy)
         return found
 
     async def listed_copies(
@@ -129,17 +133,16 @@ class CopyRepository:
         for views of many titles at once.
         """
         found: dict[int, list[ListedCopy]] = {}
-        for batch in batched(item_ids, CHUNK_SIZE, strict=False):
-            rows = await self.session.exec(
-                _on_configured_servers(
-                    select_columns(_LISTED_COPY_COLUMNS),
-                    batch,
-                    _in_listed_library(),
-                )
+        rows = await self.session.exec(
+            _on_configured_servers(
+                select_columns(_LISTED_COPY_COLUMNS),
+                item_ids,
+                _in_listed_library(),
             )
-            for row in rows.all():
-                copy = ListedCopy._make(row)
-                found.setdefault(copy.media_item_id, []).append(copy)
+        )
+        for row in rows.all():
+            copy = ListedCopy._make(row)
+            found.setdefault(copy.media_item_id, []).append(copy)
         return found
 
     async def _configured(
@@ -147,12 +150,11 @@ class CopyRepository:
     ) -> dict[int, list[MediaItemCopy]]:
         """Each title's live copies on configured servers, in MEDIA_SERVERS order."""
         found: dict[int, list[MediaItemCopy]] = {}
-        for batch in batched(item_ids, CHUNK_SIZE, strict=False):
-            rows = await self.session.exec(
-                _on_configured_servers(select(MediaItemCopy), batch)
-            )
-            for copy in rows.all():
-                found.setdefault(copy.media_item_id, []).append(copy)
+        rows = await self.session.exec(
+            _on_configured_servers(select(MediaItemCopy), item_ids)
+        )
+        for copy in rows.all():
+            found.setdefault(copy.media_item_id, []).append(copy)
         return found
 
     async def of_item(self, item_id: int) -> list[MediaItemCopy]:
@@ -208,7 +210,7 @@ class CopyRepository:
             .where(
                 col(MediaItemCopy.server_id) == server_id,
                 _live(),
-                col(MediaItem.server_removed_at).is_(None),
+                not_removed(),
             )
         )
         return {
@@ -221,30 +223,27 @@ class CopyRepository:
     ) -> dict[tuple[str, str], dict[TermKind, tuple[str, ...]]]:
         """Return stored credits keyed by a server's ID and credits Etag."""
         versions: dict[int, tuple[str, str]] = {}
-        for batch in batched(server_item_ids, CHUNK_SIZE, strict=False):
-            rows = await self.session.exec(
-                select(
-                    MediaItemCopy.media_item_id,
-                    MediaItemCopy.server_item_id,
-                    MediaItemCopy.credits_etag,
-                ).where(
-                    col(MediaItemCopy.server_id) == server_id,
-                    col(MediaItemCopy.server_item_id).in_(batch),
-                    col(MediaItemCopy.credits_etag).is_not(None),
-                )
+        rows = await self.session.exec(
+            select(
+                MediaItemCopy.media_item_id,
+                MediaItemCopy.server_item_id,
+                MediaItemCopy.credits_etag,
+            ).where(
+                col(MediaItemCopy.server_id) == server_id,
+                id_in(MediaItemCopy.server_item_id, server_item_ids),
+                col(MediaItemCopy.credits_etag).is_not(None),
             )
-            for item_id, server_item_id, etag in rows.all():
-                versions[item_id] = (
-                    server_item_id,
-                    present(etag, "The copy's credits version"),
-                )
-        terms = TermRepository(self.session)
-        stored = {
-            kind: await terms.values_by_item(versions, kind) for kind in CREDIT_KINDS
-        }
+        )
+        for item_id, server_item_id, etag in rows.all():
+            versions[item_id] = (
+                server_item_id,
+                present(etag, "The copy's credits version"),
+            )
+        held = await TermRepository(self.session).held(versions, CREDIT_KINDS)
         return {
             version: {
-                kind: tuple(values.get(item_id, ())) for kind, values in stored.items()
+                kind: tuple(held.get(item_id, {}).get(kind, ()))
+                for kind in CREDIT_KINDS
             }
             for item_id, version in versions.items()
         }
@@ -293,29 +292,30 @@ class CopyRepository:
         )
         return server_item_id
 
-    async def set_season_copy(
-        self,
-        season_id: int,
-        server_id: int,
-        server_item_id: str | None,
-        poster_version: str | None,
+    async def set_season_copies(
+        self, server_id: int, shown: Mapping[int, tuple[str, str | None] | None]
     ) -> None:
-        """Record a server's ID of a season and the poster it shows.
+        """Record a server's ID of each season and the version of the poster it shows.
 
-        A ``None`` ID forgets the server's copy of the season.
+        A season without them is one the server does not hold.
         """
-        current = await self.session.get(SeasonCopy, (season_id, server_id))
-        if server_item_id is None:
-            if current is not None:
-                await self.session.delete(current)
-            return
-        if current is None:
-            current = SeasonCopy(
-                season_id=season_id, server_id=server_id, server_item_id=server_item_id
-            )
-        current.server_item_id = server_item_id
-        current.poster_version = poster_version
-        self.session.add(current)
+        held = await self.season_copies_on(shown, server_id)
+        for season_id, facts in shown.items():
+            copy = held.get(season_id)
+            if facts is None:
+                if copy is not None:
+                    await self.session.delete(copy)
+                continue
+            server_item_id, poster_version = facts
+            if copy is None:
+                copy = SeasonCopy(
+                    season_id=season_id,
+                    server_id=server_id,
+                    server_item_id=server_item_id,
+                )
+            copy.server_item_id = server_item_id
+            copy.poster_version = poster_version
+            self.session.add(copy)
 
     async def relabel(
         self,
@@ -351,12 +351,12 @@ class CopyRepository:
         held = exists().where(col(MediaItemCopy.media_item_id) == col(MediaItem.id))
         await self.session.exec(
             update(MediaItem)
-            .where(col(MediaItem.server_removed_at).is_(None), held, ~listed)
+            .where(not_removed(), held, ~listed)
             .values(server_removed_at=now)
         )
         await self.session.exec(
             update(MediaItem)
-            .where(col(MediaItem.server_removed_at).is_not(None), listed)
+            .where(~not_removed(), listed)
             .values(server_removed_at=None)
         )
 
@@ -380,7 +380,7 @@ class CopyRepository:
                 await self.session.exec(
                     select(MediaItem.id).where(
                         col(MediaItem.id).in_(affected),
-                        col(MediaItem.server_removed_at).is_(None),
+                        not_removed(),
                         ~other,
                     )
                 )
@@ -394,9 +394,31 @@ class CopyRepository:
             )
         return [item_id for item_id in gone if item_id is not None]
 
-    async def leads(self, item_ids: Collection[int]) -> dict[int, MediaItemCopy]:
-        """Return each title's lead copy: listed, on the earliest configured server."""
-        return {
-            item_id: copies[0]
-            for item_id, copies in (await self._configured(item_ids)).items()
-        }
+    async def release(
+        self,
+        server_id: int,
+        server_item_id: str,
+        *,
+        media_type: MediaType,
+        keep: int,
+        now: datetime,
+    ) -> None:
+        """Take a server's item from the title that holds it, unless that is *keep*.
+
+        A server can turn one title into another under the same ID; the title
+        it was is hidden once no other server lists it.
+        """
+        held = (
+            await self.session.exec(
+                select(MediaItemCopy).where(
+                    col(MediaItemCopy.server_id) == server_id,
+                    col(MediaItemCopy.media_type) == media_type,
+                    col(MediaItemCopy.server_item_id) == server_item_id,
+                    col(MediaItemCopy.media_item_id) != keep,
+                )
+            )
+        ).one_or_none()
+        if held is not None:
+            await self.mark_removed([stored_id(held)], now)
+            await self.session.delete(held)
+            await self.session.flush()

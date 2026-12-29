@@ -71,15 +71,6 @@ def _by_id(titles: Titles) -> Rewrite:
     return rewrite
 
 
-def _by_title(titles: Titles) -> Rewrite:
-    def rewrite(condition: dict[str, Any]) -> dict[str, Any]:
-        value = str(condition["value"])
-        title = titles.get(int(value)) if value.isdecimal() else None
-        return {**condition, "value": title if title is not None else value}
-
-    return rewrite
-
-
 def _convert(by: Callable[[Titles], Rewrite]) -> None:
     connection = op.get_bind()
     titles: dict[int, str] = dict(
@@ -144,11 +135,3 @@ def _convert(by: Callable[[Titles], Rewrite]) -> None:
 
 def upgrade() -> None:
     _convert(_by_id)
-
-
-def downgrade() -> None:
-    """Name each collection by its title again; a missing one keeps its ID.
-
-    A group a shared title became stays a group, testing that title in each.
-    """
-    _convert(_by_title)

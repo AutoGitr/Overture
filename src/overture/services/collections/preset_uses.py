@@ -13,7 +13,6 @@ lazy from sqlalchemy import ColumnElement
 lazy from sqlmodel import col, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from overture.collection_rules.formats import literal_template
 lazy from overture.db.models.collection_group import CollectionGroup
 lazy from overture.db.models.preset_use import PresetUse
 lazy from overture.schemas.catalog import ContributionIssue
@@ -33,7 +32,7 @@ lazy from overture.schemas.collections import (
     CollectionGenerator,
     CollectionLibraryCriteria,
     CollectionRuleWrite,
-    CollectionUpdate,
+    CollectionWrite,
 )
 lazy from overture.services.catalog.issue import preset_issue
 lazy from overture.services.collections.access import CollectionAccess
@@ -52,19 +51,12 @@ _PARTS: Mapping[str, str] = {
     "smart": "smart",
     "limit": "limit",
     "order_type": "order",
-    "sort_title": "sort title",
     "sort_title_format": "sort title",
-    "summary": "summary",
     "summary_format": "summary",
     "tmdb_collection_id": "TMDB collection",
     "active_start_mmdd": "active dates",
     "active_end_mmdd": "active dates",
     "delete_when_inactive": "active dates",
-}
-#: A preset's sort title or summary as it is, by the template that keeps it.
-_LITERALS: Mapping[str, str] = {
-    "sort_title_format": "sort_title",
-    "summary_format": "summary",
 }
 #: A collection's rule fields a preset decides, beside its criteria.
 _RULE = frozenset(CollectionContentPolicy.model_fields) | {"smart", "limit"}
@@ -73,17 +65,11 @@ _RULE = frozenset(CollectionContentPolicy.model_fields) | {"smart", "limit"}
 def _rule_changes(item: PortableCollection, changed: list[str]) -> dict[str, Any]:
     """The item's *changed* parts as a collection's rule holds them."""
     keys = {key for key in changed if key in _RULE}
-    keys |= {template for template, text in _LITERALS.items() if text in changed}
     # Its dates go together, whichever of them changed.
     window = {"active_start_mmdd", "active_end_mmdd"}
     if keys & window:
         keys |= window
-    rule = item.model_dump(include=keys)
-    for template in keys & _LITERALS.keys():
-        text = getattr(item, _LITERALS[template])
-        if not rule[template]:
-            rule[template] = literal_template(text) if text else None
-    return rule
+    return item.model_dump(include=keys)
 
 
 def _changed(before: Mapping[str, Any], after: Mapping[str, Any]) -> list[str]:
@@ -104,7 +90,7 @@ def _item(
     listing: PresetListing | None, name: str, *, group: bool
 ) -> PortableCollection | PortableGroup | None:
     """The preset's set (a *group*) or collection of *name*, if OvertureDB has it."""
-    if listing is None or listing.file is None:
+    if listing is None:
         return None
     if group:
         return next((row for row in listing.file.groups if row.name == name), None)
@@ -267,7 +253,7 @@ class PresetUseTracker:
                 )
                 for library in saved.libraries
             ]
-        body = CollectionUpdate(
+        body = CollectionWrite(
             title=row.title,
             collection_group=row.group_name,
             rule=CollectionRuleWrite(

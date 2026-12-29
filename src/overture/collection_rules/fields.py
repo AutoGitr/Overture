@@ -78,12 +78,18 @@ def _media(
     key: str,
     kind: PlexFieldType,
     *,
+    scale: int = 1,
     negatable: frozenset[MediaType] = _ALL_MEDIA,
     keyed: bool = False,
 ) -> PlexField:
     """A field of the media files, which show sections test on their episodes."""
     return PlexField(
-        key, kind, show_key=f"episode.{key}", negatable=negatable, keyed=keyed
+        key,
+        kind,
+        scale=scale,
+        show_key=f"episode.{key}",
+        negatable=negatable,
+        keyed=keyed,
     )
 
 
@@ -101,13 +107,12 @@ _ART_SOURCES: tuple[Choice, ...] = tuple(
     for source in ArtSource
     if source is not ArtSource.OVERTUREDB
 )
-_THEME_SOURCES: dict[ThemeIdSource, str] = {
-    ThemeIdSource.DOWNLOAD: "Downloaded",
-    ThemeIdSource.EMBEDDED_ID: "ID in the file",
-    ThemeIdSource.SOURCE_URL: "Source link",
-    ThemeIdSource.METADATA_URL: "Metadata link",
-    ThemeIdSource.SELECTION: "Chosen without a file",
-}
+_THEME_SOURCES: tuple[Choice, ...] = tuple(
+    (source.value, source.label) for source in ThemeIdSource
+)
+_METADATA_ISSUES: tuple[Choice, ...] = tuple(
+    (issue.value, issue.label) for issue in MetadataIssue
+)
 #: The statuses TMDB gives shows.
 _SHOW_STATUSES: tuple[Choice, ...] = tuple(
     (status, status)
@@ -121,120 +126,6 @@ _SHOW_STATUSES: tuple[Choice, ...] = tuple(
     )
 )
 
-#: Each library status field: its label, value kind, media types and choices.
-_LIBRARY_STATUS: dict[
-    FilterField, tuple[str, FieldKind, frozenset[MediaType], tuple[Choice, ...]]
-] = {
-    FilterField.MONITORED: ("Monitored", FieldKind.BOOLEAN, _ALL_MEDIA, ()),
-    FilterField.ART_STATUS: ("Art status", FieldKind.TAG, _ALL_MEDIA, _STATUSES),
-    FilterField.POSTER_STATUS: ("Poster status", FieldKind.TAG, _ALL_MEDIA, _STATUSES),
-    FilterField.BACKGROUND_STATUS: (
-        "Background status",
-        FieldKind.TAG,
-        _ALL_MEDIA,
-        _STATUSES,
-    ),
-    FilterField.SEASON_POSTERS_STATUS: (
-        "Season posters status",
-        FieldKind.TAG,
-        _SHOWS,
-        _STATUSES,
-    ),
-    FilterField.POSTER_SOURCE: (
-        "Poster source",
-        FieldKind.TAG,
-        _ALL_MEDIA,
-        _ART_SOURCES,
-    ),
-    FilterField.BACKGROUND_SOURCE: (
-        "Background source",
-        FieldKind.TAG,
-        _ALL_MEDIA,
-        _ART_SOURCES,
-    ),
-    FilterField.SEASON_POSTERS_SOURCE: (
-        "Season posters source",
-        FieldKind.TAG,
-        _SHOWS,
-        _ART_SOURCES,
-    ),
-    FilterField.POSTER_WIDTH: ("Poster width", FieldKind.NUMBER, _ALL_MEDIA, ()),
-    FilterField.BACKGROUND_WIDTH: (
-        "Background width",
-        FieldKind.NUMBER,
-        _ALL_MEDIA,
-        (),
-    ),
-    # The narrowest bounds them all: any narrower, or every one at least as wide.
-    FilterField.SEASON_POSTERS_WIDTH: (
-        "Season posters width",
-        FieldKind.NUMBER,
-        _SHOWS,
-        (),
-    ),
-    FilterField.INCORRECT_ASPECT_RATIO: (
-        "Incorrect aspect ratio",
-        FieldKind.BOOLEAN,
-        _ALL_MEDIA,
-        (),
-    ),
-    FilterField.THEME_STATUS: ("Theme status", FieldKind.TAG, _ALL_MEDIA, _STATUSES),
-    FilterField.THEME_SOURCE: (
-        "Theme source",
-        FieldKind.TAG,
-        _ALL_MEDIA,
-        tuple(_THEME_SOURCES.items()),
-    ),
-    FilterField.THEME_LENGTH: (
-        "Theme length (seconds)",
-        FieldKind.NUMBER,
-        _ALL_MEDIA,
-        (),
-    ),
-    FilterField.METADATA_ISSUE: (
-        "Metadata issue",
-        FieldKind.TAG,
-        _ALL_MEDIA,
-        tuple((issue.value, issue.label) for issue in MetadataIssue),
-    ),
-    FilterField.OVERTUREDB_COMPLETE: (
-        "OvertureDB complete",
-        FieldKind.BOOLEAN,
-        _ALL_MEDIA,
-        (),
-    ),
-    FilterField.THEMERRDB_THEME: (
-        "ThemerrDB has a theme",
-        FieldKind.BOOLEAN,
-        _ALL_MEDIA,
-        (),
-    ),
-    FilterField.OVERTUREDB_POSTER: (
-        "OvertureDB poster",
-        FieldKind.TAG,
-        _ALL_MEDIA,
-        _AGREEMENTS,
-    ),
-    FilterField.OVERTUREDB_BACKGROUND: (
-        "OvertureDB background",
-        FieldKind.TAG,
-        _ALL_MEDIA,
-        _AGREEMENTS,
-    ),
-    FilterField.OVERTUREDB_SEASON_POSTERS: (
-        "OvertureDB season posters",
-        FieldKind.TAG,
-        _SHOWS,
-        _AGREEMENTS,
-    ),
-    FilterField.OVERTUREDB_THEME: (
-        "OvertureDB theme",
-        FieldKind.TAG,
-        _ALL_MEDIA,
-        _AGREEMENTS,
-    ),
-}
-
 
 @dataclass(slots=True, frozen=True)
 class FieldSpec:
@@ -242,12 +133,10 @@ class FieldSpec:
 
     label: str
     kind: FieldKind
-    media_types: frozenset[MediaType]
+    plex: PlexField | None = None
+    media_types: frozenset[MediaType] = _ALL_MEDIA
     #: Servers whose synced metadata lets Overture evaluate the field.
-    local: frozenset[ServerType]
-    plex: PlexField | None
-    #: Whole numbers, which Plex compares without a fractional margin.
-    integer: bool = False
+    local: frozenset[ServerType] = _EVERY_SERVER
     #: TMDB enrichment stores the value, which needs ``TMDB_READ_ACCESS_TOKEN``.
     tmdb: bool = False
     #: The library's own status of a title, which library filters test and
@@ -269,408 +158,281 @@ class FieldSpec:
         return not (self.by_id or self.library_only or self.local_values)
 
 
+def _status(
+    label: str,
+    kind: FieldKind = FieldKind.TAG,
+    *,
+    media_types: frozenset[MediaType] = _ALL_MEDIA,
+    choices: tuple[Choice, ...] = (),
+) -> FieldSpec:
+    """The library's own status of a title."""
+    return FieldSpec(
+        label,
+        kind,
+        media_types=media_types,
+        local=_NO_SERVER,
+        library_only=True,
+        choices=choices,
+    )
+
+
 FIELDS: frozendict[FilterField, FieldSpec] = frozendict(
     {
         FilterField.TITLE: FieldSpec(
-            "Title",
-            FieldKind.TEXT,
-            _ALL_MEDIA,
-            _EVERY_SERVER,
-            PlexField("title", "string"),
+            "Title", FieldKind.TEXT, PlexField("title", "string")
         ),
-        FilterField.TMDB_ID: FieldSpec(
-            "TMDB ID", FieldKind.TAG, _ALL_MEDIA, _EVERY_SERVER, None, free=True
-        ),
-        FilterField.TVDB_ID: FieldSpec(
-            "TVDB ID", FieldKind.TAG, _ALL_MEDIA, _EVERY_SERVER, None, free=True
-        ),
-        FilterField.IMDB_ID: FieldSpec(
-            "IMDb ID", FieldKind.TAG, _ALL_MEDIA, _EVERY_SERVER, None, free=True
-        ),
+        FilterField.TMDB_ID: FieldSpec("TMDB ID", FieldKind.TAG, free=True),
+        FilterField.TVDB_ID: FieldSpec("TVDB ID", FieldKind.TAG, free=True),
+        FilterField.IMDB_ID: FieldSpec("IMDb ID", FieldKind.TAG, free=True),
         FilterField.STUDIO: FieldSpec(
-            "Studio",
-            FieldKind.TEXT,
-            _ALL_MEDIA,
-            _EVERY_SERVER,
-            PlexField("studio", "string"),
+            "Studio", FieldKind.TEXT, PlexField("studio", "string")
         ),
         FilterField.EDITION: FieldSpec(
             "Edition",
             FieldKind.TEXT,
-            _MOVIES,
-            _PLEX,
             PlexField("editionTitle", "string"),
+            media_types=_MOVIES,
+            local=_PLEX,
         ),
-        FilterField.GENRE: FieldSpec(
-            "Genre", FieldKind.TAG, _ALL_MEDIA, _EVERY_SERVER, PlexField("genre", "tag")
-        ),
-        FilterField.ACTOR: FieldSpec(
-            "Actor", FieldKind.TAG, _ALL_MEDIA, _EVERY_SERVER, PlexField("actor", "tag")
-        ),
+        FilterField.GENRE: FieldSpec("Genre", FieldKind.TAG, PlexField("genre", "tag")),
+        FilterField.ACTOR: FieldSpec("Actor", FieldKind.TAG, PlexField("actor", "tag")),
         FilterField.DIRECTOR: FieldSpec(
-            "Director",
-            FieldKind.TAG,
-            _MOVIES,
-            _EVERY_SERVER,
-            PlexField("director", "tag"),
+            "Director", FieldKind.TAG, PlexField("director", "tag"), media_types=_MOVIES
         ),
         FilterField.WRITER: FieldSpec(
-            "Writer", FieldKind.TAG, _MOVIES, _EVERY_SERVER, PlexField("writer", "tag")
+            "Writer", FieldKind.TAG, PlexField("writer", "tag"), media_types=_MOVIES
         ),
         FilterField.PRODUCER: FieldSpec(
-            "Producer",
-            FieldKind.TAG,
-            _MOVIES,
-            _EVERY_SERVER,
-            PlexField("producer", "tag"),
+            "Producer", FieldKind.TAG, PlexField("producer", "tag"), media_types=_MOVIES
         ),
         FilterField.COUNTRY: FieldSpec(
-            "Country",
-            FieldKind.TAG,
-            _ALL_MEDIA,
-            _EVERY_SERVER,
-            PlexField("country", "tag"),
+            "Country", FieldKind.TAG, PlexField("country", "tag")
         ),
         FilterField.LABEL: FieldSpec(
-            "Label",
-            FieldKind.TAG,
-            _ALL_MEDIA,
-            _EVERY_SERVER,
-            PlexField("label", "tag"),
-            free=True,
+            "Label", FieldKind.TAG, PlexField("label", "tag"), free=True
         ),
         FilterField.COLLECTION: FieldSpec(
             "Collection",
             FieldKind.TAG,
-            _ALL_MEDIA,
-            _EVERY_SERVER,
             PlexField(PLEX_COLLECTION_KEY, "tag"),
             by_id=True,
         ),
         # Overture knows every collection's members, so Plex tests it by label.
-        FilterField.IN_COLLECTION: FieldSpec(
-            "In a collection", FieldKind.BOOLEAN, _ALL_MEDIA, _EVERY_SERVER, None
-        ),
+        FilterField.IN_COLLECTION: FieldSpec("In a collection", FieldKind.BOOLEAN),
         FilterField.CONTENT_RATING: FieldSpec(
-            "Content rating",
-            FieldKind.TAG,
-            _ALL_MEDIA,
-            _EVERY_SERVER,
-            PlexField("contentRating", "tag"),
+            "Content rating", FieldKind.TAG, PlexField("contentRating", "tag")
         ),
         FilterField.NETWORK: FieldSpec(
             "Network",
             FieldKind.TAG,
-            _SHOWS,
-            _EVERY_SERVER,
             PlexField("network", "tag"),
+            media_types=_SHOWS,
             tmdb=True,
         ),
         FilterField.RESOLUTION: FieldSpec(
             "Resolution",
             FieldKind.TAG,
-            _ALL_MEDIA,
-            _EVERY_SERVER,
             _media("resolution", "tag", negatable=frozenset(), keyed=True),
         ),
         FilterField.AUDIO_LANGUAGE: FieldSpec(
-            "Audio language",
-            FieldKind.TAG,
-            _ALL_MEDIA,
-            _EVERY_SERVER,
-            _media("audioLanguage", "tag"),
+            "Audio language", FieldKind.TAG, _media("audioLanguage", "tag")
         ),
         FilterField.SUBTITLE_LANGUAGE: FieldSpec(
-            "Subtitle language",
-            FieldKind.TAG,
-            _ALL_MEDIA,
-            _EVERY_SERVER,
-            _media("subtitleLanguage", "tag"),
+            "Subtitle language", FieldKind.TAG, _media("subtitleLanguage", "tag")
         ),
         FilterField.VIDEO_CODEC: FieldSpec(
-            "Video codec",
-            FieldKind.TAG,
-            _ALL_MEDIA,
-            _EVERY_SERVER,
-            _media("videoCodec", "tag"),
+            "Video codec", FieldKind.TAG, _media("videoCodec", "tag")
         ),
         FilterField.AUDIO_CODEC: FieldSpec(
-            "Audio codec",
-            FieldKind.TAG,
-            _ALL_MEDIA,
-            _EVERY_SERVER,
-            _media("audioCodec", "tag"),
+            "Audio codec", FieldKind.TAG, _media("audioCodec", "tag")
         ),
         FilterField.SUBTITLE_CODEC: FieldSpec(
-            "Subtitle codec",
-            FieldKind.TAG,
-            _ALL_MEDIA,
-            _EVERY_SERVER,
-            _media("subtitleCodec", "tag"),
+            "Subtitle codec", FieldKind.TAG, _media("subtitleCodec", "tag")
         ),
         # Plex filters sizes in bytes and bitrates in bits per second.
         FilterField.FILE_SIZE: FieldSpec(
             "File size (GB)",
             FieldKind.NUMBER,
-            _MOVIES,
-            _EVERY_SERVER,
-            PlexField(
-                "mediaSize",
-                "integer",
-                scale=1_000_000_000,
-                show_key="episode.mediaSize",
-            ),
-            integer=True,
+            _media("mediaSize", "integer", scale=1_000_000_000),
+            media_types=_MOVIES,
         ),
         FilterField.BITRATE: FieldSpec(
             "Bitrate (Mbps)",
             FieldKind.NUMBER,
-            _MOVIES,
-            _EVERY_SERVER,
-            PlexField(
-                "mediaBitrate",
-                "integer",
-                scale=1_000_000,
-                show_key="episode.mediaBitrate",
-            ),
-            integer=True,
+            _media("mediaBitrate", "integer", scale=1_000_000),
+            media_types=_MOVIES,
         ),
         FilterField.AUDIO_LAYOUT: FieldSpec(
-            "Audio channels",
-            FieldKind.TAG,
-            _ALL_MEDIA,
-            _EVERY_SERVER,
-            _media("audioLayout", "tag"),
+            "Audio channels", FieldKind.TAG, _media("audioLayout", "tag")
         ),
         FilterField.HDR: FieldSpec(
-            "HDR",
-            FieldKind.BOOLEAN,
-            _ALL_MEDIA,
-            _EVERY_SERVER,
-            _media("hdr", "boolean", negatable=_MOVIES),
+            "HDR", FieldKind.BOOLEAN, _media("hdr", "boolean", negatable=_MOVIES)
         ),
         FilterField.DOLBY_VISION: FieldSpec(
-            "Dolby Vision",
-            FieldKind.BOOLEAN,
-            _ALL_MEDIA,
-            _EVERY_SERVER,
-            _media("dovi", "boolean"),
+            "Dolby Vision", FieldKind.BOOLEAN, _media("dovi", "boolean")
         ),
         FilterField.HDR10_PLUS: FieldSpec(
-            "HDR10+",
-            FieldKind.BOOLEAN,
-            _ALL_MEDIA,
-            _EVERY_SERVER,
-            _media("hdr10plus", "boolean"),
+            "HDR10+", FieldKind.BOOLEAN, _media("hdr10plus", "boolean")
         ),
         FilterField.ATMOS: FieldSpec(
-            "Dolby Atmos",
-            FieldKind.BOOLEAN,
-            _ALL_MEDIA,
-            _EVERY_SERVER,
-            _media("atmos", "boolean"),
+            "Dolby Atmos", FieldKind.BOOLEAN, _media("atmos", "boolean")
         ),
         FilterField.YEAR: FieldSpec(
-            "Year",
-            FieldKind.NUMBER,
-            _ALL_MEDIA,
-            _EVERY_SERVER,
-            PlexField("year", "integer"),
-            integer=True,
+            "Year", FieldKind.NUMBER, PlexField("year", "integer")
         ),
         FilterField.DECADE: FieldSpec(
-            "Decade",
-            FieldKind.NUMBER,
-            _ALL_MEDIA,
-            _EVERY_SERVER,
-            PlexField("decade", "integer"),
-            integer=True,
+            "Decade", FieldKind.NUMBER, PlexField("decade", "integer")
         ),
         FilterField.CRITIC_RATING: FieldSpec(
             "Critic rating",
             FieldKind.NUMBER,
-            _ALL_MEDIA,
-            _EVERY_SERVER,
             PlexField("rating", "float", filterable=False),
         ),
         FilterField.AUDIENCE_RATING: FieldSpec(
             "Audience rating",
             FieldKind.NUMBER,
-            _ALL_MEDIA,
-            _EVERY_SERVER,
             PlexField("audienceRating", "float", filterable=False),
         ),
         FilterField.USER_RATING: FieldSpec(
             "User rating",
             FieldKind.NUMBER,
-            _ALL_MEDIA,
-            _PLEX,
             PlexField("userRating", "float"),
+            local=_PLEX,
         ),
         FilterField.AGE_RATING: FieldSpec(
             "Minimum age",
             FieldKind.NUMBER,
-            _ALL_MEDIA,
-            _NO_SERVER,
             PlexField("contentRatingAge", "integer"),
-            integer=True,
+            local=_NO_SERVER,
         ),
         FilterField.DURATION: FieldSpec(
             "Duration (minutes)",
             FieldKind.NUMBER,
-            _MOVIES,
-            _EVERY_SERVER,
             PlexField("duration", "integer", scale=60_000),
-            integer=True,
+            media_types=_MOVIES,
         ),
         FilterField.PLAYS: FieldSpec(
             "Plays",
             FieldKind.NUMBER,
-            _MOVIES,
-            _PLEX,
             PlexField("viewCount", "integer"),
-            integer=True,
+            media_types=_MOVIES,
+            local=_PLEX,
         ),
         FilterField.ADDED: FieldSpec(
-            "Date added",
-            FieldKind.DATE,
-            _ALL_MEDIA,
-            _EVERY_SERVER,
-            PlexField("addedAt", "date"),
+            "Date added", FieldKind.DATE, PlexField("addedAt", "date")
         ),
         FilterField.RELEASED: FieldSpec(
-            "Release date",
-            FieldKind.DATE,
-            _ALL_MEDIA,
-            _EVERY_SERVER,
-            PlexField("originallyAvailableAt", "date"),
+            "Release date", FieldKind.DATE, PlexField("originallyAvailableAt", "date")
         ),
         FilterField.LAST_PLAYED: FieldSpec(
             "Last played",
             FieldKind.DATE,
-            _ALL_MEDIA,
-            _PLEX,
             PlexField("lastViewedAt", "date"),
+            local=_PLEX,
         ),
         FilterField.EPISODE_ADDED: FieldSpec(
             "Episode added",
             FieldKind.DATE,
-            _SHOWS,
-            _NO_SERVER,
             PlexField("episode.addedAt", "date"),
+            media_types=_SHOWS,
+            local=_NO_SERVER,
         ),
         FilterField.EPISODE_LAST_PLAYED: FieldSpec(
             "Episode last played",
             FieldKind.DATE,
-            _SHOWS,
-            _NO_SERVER,
             PlexField("episode.lastViewedAt", "date"),
+            media_types=_SHOWS,
+            local=_NO_SERVER,
         ),
         FilterField.UNPLAYED_EPISODES: FieldSpec(
             "Unplayed episodes",
             FieldKind.NUMBER,
-            _SHOWS,
-            _NO_SERVER,
             PlexField("unviewedLeafCount", "integer", filterable=False),
-            integer=True,
+            media_types=_SHOWS,
+            local=_NO_SERVER,
         ),
         FilterField.UNPLAYED: FieldSpec(
             "Unplayed",
             FieldKind.BOOLEAN,
-            _ALL_MEDIA,
-            _PLEX,
             PlexField("unwatched", "boolean", show_key="unwatchedLeaves"),
+            local=_PLEX,
         ),
         FilterField.IN_PROGRESS: FieldSpec(
             "In progress",
             FieldKind.BOOLEAN,
-            _ALL_MEDIA,
-            _PLEX,
-            PlexField(
-                "inProgress",
-                "boolean",
-                show_key="episode.inProgress",
-                negatable=_MOVIES,
-            ),
+            _media("inProgress", "boolean", negatable=_MOVIES),
+            local=_PLEX,
         ),
         FilterField.VERSIONS: FieldSpec(
-            "Versions", FieldKind.NUMBER, _MOVIES, _PLEX, None, integer=True
+            "Versions", FieldKind.NUMBER, media_types=_MOVIES, local=_PLEX
         ),
-        FilterField.FOLDER: FieldSpec(
-            "Folder",
-            FieldKind.TEXT,
-            _ALL_MEDIA,
-            _EVERY_SERVER,
-            None,
-            local_values=True,
-        ),
+        FilterField.FOLDER: FieldSpec("Folder", FieldKind.TEXT, local_values=True),
         FilterField.ORIGINAL_LANGUAGE: FieldSpec(
-            "Original language",
-            FieldKind.TAG,
-            _ALL_MEDIA,
-            _EVERY_SERVER,
-            None,
-            tmdb=True,
+            "Original language", FieldKind.TAG, tmdb=True
         ),
         FilterField.ORIGIN_COUNTRY: FieldSpec(
-            "Origin country", FieldKind.TAG, _ALL_MEDIA, _EVERY_SERVER, None, tmdb=True
+            "Origin country", FieldKind.TAG, tmdb=True
         ),
-        FilterField.TMDB_RATING: FieldSpec(
-            "TMDB rating", FieldKind.NUMBER, _ALL_MEDIA, _EVERY_SERVER, None, tmdb=True
-        ),
-        FilterField.TMDB_VOTES: FieldSpec(
-            "TMDB votes",
-            FieldKind.NUMBER,
-            _ALL_MEDIA,
-            _EVERY_SERVER,
-            None,
-            integer=True,
-            tmdb=True,
-        ),
+        FilterField.TMDB_RATING: FieldSpec("TMDB rating", FieldKind.NUMBER, tmdb=True),
+        FilterField.TMDB_VOTES: FieldSpec("TMDB votes", FieldKind.NUMBER, tmdb=True),
         FilterField.TMDB_KEYWORD: FieldSpec(
-            "TMDB keyword",
-            FieldKind.TAG,
-            _ALL_MEDIA,
-            _EVERY_SERVER,
-            None,
-            tmdb=True,
-            free=True,
+            "TMDB keyword", FieldKind.TAG, tmdb=True, free=True
         ),
-        FilterField.COMPANY: FieldSpec(
-            "Production company",
-            FieldKind.TAG,
-            _ALL_MEDIA,
-            _EVERY_SERVER,
-            None,
-            tmdb=True,
-        ),
-        FilterField.STREAMING: FieldSpec(
-            "Streaming on", FieldKind.TAG, _ALL_MEDIA, _EVERY_SERVER, None, tmdb=True
-        ),
+        FilterField.COMPANY: FieldSpec("Production company", FieldKind.TAG, tmdb=True),
+        FilterField.STREAMING: FieldSpec("Streaming on", FieldKind.TAG, tmdb=True),
         FilterField.SHOW_STATUS: FieldSpec(
             "Show status",
             FieldKind.TAG,
-            _SHOWS,
-            _EVERY_SERVER,
-            None,
+            media_types=_SHOWS,
             tmdb=True,
             choices=_SHOW_STATUSES,
         ),
         FilterField.LAST_AIRED: FieldSpec(
-            "Last aired", FieldKind.DATE, _SHOWS, _EVERY_SERVER, None, tmdb=True
+            "Last aired", FieldKind.DATE, media_types=_SHOWS, tmdb=True
         ),
-        **{
-            field: FieldSpec(
-                label,
-                kind,
-                media,
-                _NO_SERVER,
-                None,
-                library_only=True,
-                choices=choices,
-            )
-            for field, (label, kind, media, choices) in _LIBRARY_STATUS.items()
-        },
+        FilterField.MONITORED: _status("Monitored", FieldKind.BOOLEAN),
+        FilterField.ART_STATUS: _status("Art status", choices=_STATUSES),
+        FilterField.POSTER_STATUS: _status("Poster status", choices=_STATUSES),
+        FilterField.BACKGROUND_STATUS: _status("Background status", choices=_STATUSES),
+        FilterField.SEASON_POSTERS_STATUS: _status(
+            "Season posters status", choices=_STATUSES, media_types=_SHOWS
+        ),
+        FilterField.POSTER_SOURCE: _status("Poster source", choices=_ART_SOURCES),
+        FilterField.BACKGROUND_SOURCE: _status(
+            "Background source", choices=_ART_SOURCES
+        ),
+        FilterField.SEASON_POSTERS_SOURCE: _status(
+            "Season posters source", choices=_ART_SOURCES, media_types=_SHOWS
+        ),
+        FilterField.POSTER_WIDTH: _status("Poster width", FieldKind.NUMBER),
+        FilterField.BACKGROUND_WIDTH: _status("Background width", FieldKind.NUMBER),
+        # The narrowest bounds them all: any narrower, or every one at least as wide.
+        FilterField.SEASON_POSTERS_WIDTH: _status(
+            "Season posters width", FieldKind.NUMBER, media_types=_SHOWS
+        ),
+        FilterField.INCORRECT_ASPECT_RATIO: _status(
+            "Incorrect aspect ratio", FieldKind.BOOLEAN
+        ),
+        FilterField.THEME_STATUS: _status("Theme status", choices=_STATUSES),
+        FilterField.THEME_SOURCE: _status("Theme source", choices=_THEME_SOURCES),
+        FilterField.THEME_LENGTH: _status("Theme length (seconds)", FieldKind.NUMBER),
+        FilterField.METADATA_ISSUE: _status("Metadata issue", choices=_METADATA_ISSUES),
+        FilterField.OVERTUREDB_COMPLETE: _status(
+            "OvertureDB complete", FieldKind.BOOLEAN
+        ),
+        FilterField.THEMERRDB_THEME: _status(
+            "ThemerrDB has a theme", FieldKind.BOOLEAN
+        ),
+        FilterField.OVERTUREDB_POSTER: _status(
+            "OvertureDB poster", choices=_AGREEMENTS
+        ),
+        FilterField.OVERTUREDB_BACKGROUND: _status(
+            "OvertureDB background", choices=_AGREEMENTS
+        ),
+        FilterField.OVERTUREDB_SEASON_POSTERS: _status(
+            "OvertureDB season posters", choices=_AGREEMENTS, media_types=_SHOWS
+        ),
+        FilterField.OVERTUREDB_THEME: _status("OvertureDB theme", choices=_AGREEMENTS),
     }
 )
 
@@ -715,18 +477,11 @@ def field_operators(
     return operators
 
 
-#: Jellyfin and Emby call Plex's labels tags.
-_SERVER_LABELS: frozendict[tuple[ServerType, FilterField], str] = frozendict(
-    {
-        (ServerType.JELLYFIN, FilterField.LABEL): "Tag",
-        (ServerType.EMBY, FilterField.LABEL): "Tag",
-    }
-)
-
-
 def field_label(field: FilterField, server: ServerType) -> str:
-    """Name a field as the media server names it."""
-    return _SERVER_LABELS.get((server, field), FIELDS[field].label)
+    """Name a field as the media server does: only Plex's labels are not tags."""
+    if field is FilterField.LABEL and server is not ServerType.PLEX:
+        return "Tag"
+    return FIELDS[field].label
 
 
 def plex_tests(field: FilterField, media_type: MediaType) -> bool:
@@ -775,25 +530,12 @@ def library_field_available(
     return field_available(field, server, media_type, smart=False)
 
 
-def labelled_field(
-    field: FilterField, server: ServerType, media_type: MediaType
-) -> bool:
-    """Whether smart collections test the field through Overture's labels."""
-    return field_available(field, server, media_type, smart=True) and not plex_tests(
-        field, media_type
-    )
-
-
 @dataclass(slots=True, frozen=True)
 class DimensionSpec:
     """What a collection set enumerates, and how it titles each collection."""
 
     label: str
-    #: The field each collection tests; franchises test a TMDB source instead.
-    field: FilterField | None
     title_format: str = "{value}"
-    #: Order values as numbers, newest first, rather than alphabetically.
-    numeric: bool = False
     #: What a new set starts with: the text each value's name drops, and the
     #: order its collections default to.
     strip_prefix: str = ""
@@ -803,114 +545,80 @@ class DimensionSpec:
 
 DIMENSIONS: frozendict[SetDimension, DimensionSpec] = frozendict(
     {
-        SetDimension.DECADE: DimensionSpec(
-            "Decades", FilterField.DECADE, "{value}s", numeric=True
-        ),
-        SetDimension.YEAR: DimensionSpec("Years", FilterField.YEAR, numeric=True),
-        SetDimension.GENRE: DimensionSpec("Genres", FilterField.GENRE),
-        SetDimension.STUDIO: DimensionSpec("Studios", FilterField.STUDIO),
-        SetDimension.COUNTRY: DimensionSpec("Countries", FilterField.COUNTRY),
-        SetDimension.CONTENT_RATING: DimensionSpec(
-            "Content ratings", FilterField.CONTENT_RATING
-        ),
-        SetDimension.RESOLUTION: DimensionSpec("Resolutions", FilterField.RESOLUTION),
-        SetDimension.LABEL: DimensionSpec("Labels", FilterField.LABEL),
-        SetDimension.ACTOR: DimensionSpec("Actors", FilterField.ACTOR),
-        SetDimension.DIRECTOR: DimensionSpec("Directors", FilterField.DIRECTOR),
-        SetDimension.WRITER: DimensionSpec("Writers", FilterField.WRITER),
-        SetDimension.PRODUCER: DimensionSpec("Producers", FilterField.PRODUCER),
+        SetDimension.DECADE: DimensionSpec("Decades", "{value}s"),
+        SetDimension.YEAR: DimensionSpec("Years"),
+        SetDimension.GENRE: DimensionSpec("Genres"),
+        SetDimension.STUDIO: DimensionSpec("Studios"),
+        SetDimension.COUNTRY: DimensionSpec("Countries"),
+        SetDimension.CONTENT_RATING: DimensionSpec("Content ratings"),
+        SetDimension.RESOLUTION: DimensionSpec("Resolutions"),
+        SetDimension.LABEL: DimensionSpec("Labels"),
+        SetDimension.ACTOR: DimensionSpec("Actors"),
+        SetDimension.DIRECTOR: DimensionSpec("Directors"),
+        SetDimension.WRITER: DimensionSpec("Writers"),
+        SetDimension.PRODUCER: DimensionSpec("Producers"),
         SetDimension.FRANCHISE: DimensionSpec(
             "TMDB franchises",
-            None,
             strip_prefix="The ",
             strip_suffix=" Collection",
             order_type=CollectionOrder.RELEASE_ASC,
         ),
-        SetDimension.EDITION: DimensionSpec("Editions", FilterField.EDITION),
-        SetDimension.NETWORK: DimensionSpec("Networks", FilterField.NETWORK),
-        SetDimension.ORIGINAL_LANGUAGE: DimensionSpec(
-            "Original languages", FilterField.ORIGINAL_LANGUAGE
-        ),
-        SetDimension.ORIGIN_COUNTRY: DimensionSpec(
-            "Origin countries", FilterField.ORIGIN_COUNTRY
-        ),
-        SetDimension.STREAMING: DimensionSpec(
-            "Streaming services", FilterField.STREAMING
-        ),
-        SetDimension.AUDIO_LANGUAGE: DimensionSpec(
-            "Audio languages", FilterField.AUDIO_LANGUAGE
-        ),
-        SetDimension.SUBTITLE_LANGUAGE: DimensionSpec(
-            "Subtitle languages", FilterField.SUBTITLE_LANGUAGE
-        ),
-        SetDimension.VIDEO_CODEC: DimensionSpec(
-            "Video codecs", FilterField.VIDEO_CODEC
-        ),
-        SetDimension.AUDIO_CODEC: DimensionSpec(
-            "Audio codecs", FilterField.AUDIO_CODEC
-        ),
-        SetDimension.AUDIO_LAYOUT: DimensionSpec(
-            "Audio channels", FilterField.AUDIO_LAYOUT
-        ),
-        SetDimension.COMPANY: DimensionSpec(
-            "Production companies", FilterField.COMPANY
-        ),
-        SetDimension.TMDB_KEYWORD: DimensionSpec(
-            "TMDB keywords", FilterField.TMDB_KEYWORD
-        ),
-        SetDimension.SHOW_STATUS: DimensionSpec(
-            "Show statuses", FilterField.SHOW_STATUS
-        ),
-        SetDimension.CUSTOM: DimensionSpec("Custom", None),
+        SetDimension.EDITION: DimensionSpec("Editions"),
+        SetDimension.NETWORK: DimensionSpec("Networks"),
+        SetDimension.ORIGINAL_LANGUAGE: DimensionSpec("Original languages"),
+        SetDimension.ORIGIN_COUNTRY: DimensionSpec("Origin countries"),
+        SetDimension.STREAMING: DimensionSpec("Streaming services"),
+        SetDimension.AUDIO_LANGUAGE: DimensionSpec("Audio languages"),
+        SetDimension.SUBTITLE_LANGUAGE: DimensionSpec("Subtitle languages"),
+        SetDimension.VIDEO_CODEC: DimensionSpec("Video codecs"),
+        SetDimension.AUDIO_CODEC: DimensionSpec("Audio codecs"),
+        SetDimension.AUDIO_LAYOUT: DimensionSpec("Audio channels"),
+        SetDimension.COMPANY: DimensionSpec("Production companies"),
+        SetDimension.TMDB_KEYWORD: DimensionSpec("TMDB keywords"),
+        SetDimension.SHOW_STATUS: DimensionSpec("Show statuses"),
+        SetDimension.CUSTOM: DimensionSpec("Custom"),
     }
 )
+
+
+def dimension_field(dimension: SetDimension) -> FilterField | None:
+    """The field each of the set's collections tests, named as the dimension is.
+
+    Franchises test a TMDB source instead, and custom sets their own conditions.
+    """
+    if dimension in {SetDimension.FRANCHISE, SetDimension.CUSTOM}:
+        return None
+    return FilterField(dimension.value)
+
+
+def dimension_needs_tmdb(dimension: SetDimension) -> bool:
+    """Whether the values a set enumerates are facts only TMDB gives."""
+    field = dimension_field(dimension)
+    return dimension is SetDimension.FRANCHISE or (
+        field is not None and FIELDS[field].tmdb
+    )
 
 
 def dimension_available(
     dimension: SetDimension, server: ServerType, media_type: MediaType
 ) -> bool:
     """Whether a set can enumerate the dimension's values in synced metadata."""
-    if dimension is SetDimension.CUSTOM:
-        return True
-    field = DIMENSIONS[dimension].field
-    if field is None:
+    if dimension is SetDimension.FRANCHISE:
         return media_type is MediaType.MOVIE
-    return field_available(field, server, media_type, smart=False)
+    field = dimension_field(dimension)
+    return field is None or field_available(field, server, media_type, smart=False)
 
-
-#: Orders Overture computes from synced metadata for regular collections.
-_LOCAL_ORDER_FIELDS: frozendict[str, FilterField] = frozendict(
-    {
-        "release": FilterField.RELEASED,
-        "title": FilterField.TITLE,
-        "added": FilterField.ADDED,
-        "critic_rating": FilterField.CRITIC_RATING,
-        "audience_rating": FilterField.AUDIENCE_RATING,
-        "user_rating": FilterField.USER_RATING,
-        "duration": FilterField.DURATION,
-        "plays": FilterField.PLAYS,
-        "last_played": FilterField.LAST_PLAYED,
-        "episode_added": FilterField.EPISODE_ADDED,
-        "unplayed_episodes": FilterField.UNPLAYED_EPISODES,
-    }
-)
 
 #: The orders Jellyfin and Emby store on a collection, as their DisplayOrder.
-SERVER_NATIVE_ORDERS: frozendict[ServerType, frozenset[CollectionOrder]] = frozendict(
-    {
-        ServerType.JELLYFIN: frozenset(
-            {CollectionOrder.RELEASE_ASC, CollectionOrder.TITLE_ASC}
-        ),
-        ServerType.EMBY: frozenset(
-            {CollectionOrder.RELEASE_ASC, CollectionOrder.TITLE_ASC}
-        ),
-    }
-)
+_SERVER_NATIVE_ORDERS = (CollectionOrder.RELEASE_ASC, CollectionOrder.TITLE_ASC)
 
 
 def order_field(order: CollectionOrder) -> FilterField | None:
     """The field an order sorts by; ``None`` for custom and random orders."""
-    return _LOCAL_ORDER_FIELDS.get(order.value.partition(".")[0])
+    if order in {CollectionOrder.CUSTOM, CollectionOrder.RANDOM}:
+        return None
+    name = order.value.partition(".")[0]
+    return FilterField.RELEASED if name == "release" else FilterField(name)
 
 
 def available_orders(
@@ -921,10 +629,8 @@ def available_orders(
     Plex keeps any order Overture computes as a custom order and sorts smart
     collections itself; Jellyfin and Emby offer only their display orders.
     """
-    if server in SERVER_NATIVE_ORDERS:
-        return [
-            order for order in CollectionOrder if order in SERVER_NATIVE_ORDERS[server]
-        ]
+    if server is not ServerType.PLEX:
+        return [order for order in CollectionOrder if order in _SERVER_NATIVE_ORDERS]
 
     def keeps(order: CollectionOrder) -> bool:
         if order is CollectionOrder.CUSTOM:

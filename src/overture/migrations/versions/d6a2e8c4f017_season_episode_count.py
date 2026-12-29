@@ -34,7 +34,3 @@ def _rename(column: str, to: str, *, indexed: str, as_: str) -> None:
 
 def upgrade() -> None:
     _rename("file_count", "episode_count", indexed="files", as_="episodes")
-
-
-def downgrade() -> None:
-    _rename("episode_count", "file_count", indexed="episodes", as_="files")

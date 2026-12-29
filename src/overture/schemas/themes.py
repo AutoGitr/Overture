@@ -35,8 +35,6 @@ class ThemeSearchResult(StrictBaseModel):
     title: str
     channel: str | None = None
     duration: int | None = None
-    thumbnail: str | None = None
-    url: str | None = None
 
 
 class ThemeSearchResponse(StrictBaseModel):

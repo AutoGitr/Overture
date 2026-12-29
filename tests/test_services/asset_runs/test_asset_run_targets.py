@@ -4,29 +4,26 @@ lazy from dataclasses import replace
 lazy from datetime import timedelta
 
 lazy from overture.db.models.asset import Asset
-lazy from overture.db.models.catalog import CatalogCollection
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.domain import MediaType, ServerAsset
-lazy from overture.schemas.art import ArtMatchResponse
-lazy from overture.services.asset_runs.plan import Target, not_needed
-lazy from overture.services.asset_runs.sources import (
-    REJECTED_CANDIDATES,
-    no_match_reason,
-)
+lazy from overture.services.asset_runs.plan import not_needed
 lazy from overture.services.catalog.index import (
     NO_THEME,
     THEME_NOT_NEEDED,
     CatalogIndex,
 )
+lazy from overture.services.downloads.targets import Target
 lazy from overture.utils.time import utc_now
 lazy from tests.helpers.collection_helpers import stored_collection
-lazy from tests.helpers.factories import MediaItemFactory, SeasonFactory
+lazy from tests.helpers.factories import (
+    entry_of,
+    make_season,
+)
+lazy from tests.helpers.media_servers import make_item
 
 
-def test_a_target_reads_the_asset_of_its_owner(
-    media_item_factory: MediaItemFactory, season_factory: SeasonFactory
-) -> None:
-    item = media_item_factory(
+def test_a_target_reads_the_asset_of_its_owner() -> None:
+    item = make_item(
         id=1,
         media_type=MediaType.SHOW,
         title="Show",
@@ -35,7 +32,7 @@ def test_a_target_reads_the_asset_of_its_owner(
             "background": {"url": "https://x/bg.jpg"},
         },
     )
-    season = season_factory(
+    season = make_season(
         season_num=2, art={"season_poster": {"url": "https://x/season.jpg"}}
     )
 
@@ -52,13 +49,11 @@ def test_a_target_reads_the_asset_of_its_owner(
     assert saga.label == "Saga (collection theme)"
 
 
-def test_a_season_poster_is_checked_when_its_season_was(
-    media_item_factory: MediaItemFactory, season_factory: SeasonFactory
-) -> None:
+def test_a_season_poster_is_checked_when_its_season_was() -> None:
     item_checked = utc_now()
     season_checked = item_checked - timedelta(days=1)
-    item = media_item_factory(id=1, last_matched_at=item_checked)
-    season = season_factory(last_matched_at=season_checked)
+    item = make_item(id=1, last_matched_at=item_checked)
+    season = make_season(last_matched_at=season_checked)
 
     assert Target(item, ServerAsset.POSTER).last_checked == item_checked
     assert (
@@ -77,7 +72,7 @@ def test_what_needs_no_asset_says_why() -> None:
         owner.assets.append(Asset(kind=kind, needed=False))
 
     def catalog(*, no_theme: bool) -> CatalogIndex:
-        entry = CatalogCollection(tmdb_id=10, title="Saga", no_theme=no_theme)
+        entry = entry_of("collection", tmdb_id=10, no_theme=no_theme)
         return replace(CatalogIndex.empty(), collections={10: entry})
 
     theme = Target(saga, ServerAsset.THEME)
@@ -89,9 +84,3 @@ def test_what_needs_no_asset_says_why() -> None:
     )
     assert not_needed(theme, catalog(no_theme=False)) == THEME_NOT_NEEDED
     assert not_needed(theme, catalog(no_theme=True)) == NO_THEME
-
-
-def test_one_rejected_candidate_is_named_in_the_singular() -> None:
-    assert no_match_reason(ArtMatchResponse(prefiltered=1), 5) == (
-        f"1 candidate {REJECTED_CANDIDATES}"
-    )

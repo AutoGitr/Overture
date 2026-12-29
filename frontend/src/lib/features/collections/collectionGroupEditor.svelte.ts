@@ -1,31 +1,42 @@
 import { createMutation, createQuery } from "@tanstack/svelte-query";
 import {
   bulkOperateCollectionsMutation,
+  deleteCollectionGroupMutation,
   getCollectionGroupPolicyOptions,
   listCollectionGroupsOptions,
   listCollectionsOptions,
+  renameCollectionGroupMutation,
 } from "../../../generated/rest/@tanstack/svelte-query.gen";
-import type { CollectionRead, LibrarySectionRead } from "../../../generated/rest/types.gen";
+import type {
+  CollectionGroupDelete,
+  CollectionRead,
+  LibrarySectionRead,
+} from "../../../generated/rest/types.gen";
 import { queryClient } from "../../rest/queryClient";
 import { goToCollectionsList, goToGroup } from "../../router/routes";
-import { confirmAction, createNotifier } from "../../stores/notificationState.svelte";
+import { chooseAction, confirmAction, createNotifier } from "../../stores/notificationState.svelte";
+import { settingsState } from "../../stores/settingsState.svelte";
+import { syncSelection } from "../../stores/syncSelection.svelte";
+import { errorMessage } from "../../utils/errors";
+import { renameAssetsGroup } from "../operations/assetsForm.svelte";
 import { CollectionExport } from "./collectionExport.svelte";
 import { CollectionGroupForm } from "./collectionGroupForm.svelte";
-import { CollectionGroupActions } from "./collectionGroups.svelte";
-import { reportBulk, runBulkCollections } from "../bulkOperations";
+import { describeFailures, reportOutcome, runBulkCollections } from "../bulkOperations";
 import { countOf } from "../../utils/plural";
 import { openSync } from "./syncShortcut";
 
 /** A group's page: its defaults, its set, its collections, and what can be done to it. */
 export class CollectionGroupEditor {
-  readonly creating = false;
   readonly form: CollectionGroupForm;
-  readonly actions: CollectionGroupActions;
+  /** The name it is renamed to, starting as its own. */
+  newName = $derived.by(() => this.name);
   readonly exporter = new CollectionExport();
   /** The saved group, which the form starts from. */
   readonly saved;
   private readonly collections = createQuery(() => listCollectionsOptions());
   private readonly groups = createQuery(() => listCollectionGroupsOptions());
+  private readonly renameRequest = createMutation(() => renameCollectionGroupMutation());
+  private readonly deleteRequest = createMutation(() => deleteCollectionGroupMutation());
   private readonly assign = createMutation(() => bulkOperateCollectionsMutation());
   private readonly feedback = createNotifier();
 
@@ -38,11 +49,6 @@ export class CollectionGroupEditor {
       libraries,
       () => this.members.flatMap((row) => row.media_types),
       () => this.saved.data,
-    );
-    this.actions = new CollectionGroupActions(
-      group,
-      () => (this.groups.data ?? []).map((each) => each.name).filter((name) => name !== this.name),
-      () => (this.collections.data ? this.members : null),
     );
   }
 
@@ -68,14 +74,14 @@ export class CollectionGroupEditor {
         row.collection_group !== this.name,
     );
   }
-  get defaults() {
-    return this.form.defaults;
-  }
-  get capabilities() {
-    return this.form.options.for(this.form.mediaTypes.includes("movie") ? "movie" : "show");
-  }
   get busy() {
-    return this.form.busy || this.actions.busy || this.exporter.busy || this.assign.isPending;
+    return (
+      this.form.busy ||
+      this.renameRequest.isPending ||
+      this.deleteRequest.isPending ||
+      this.exporter.busy ||
+      this.assign.isPending
+    );
   }
   /** Nothing keeps a group from being saved. */
   readonly blocker = null;
@@ -88,17 +94,22 @@ export class CollectionGroupEditor {
   async addMembers(ids: readonly number[]) {
     const name = this.name;
     let failed = [...ids];
-    await reportBulk(this.feedback, this.candidates, "Could not add the collections", async () => {
-      const result = await runBulkCollections(
-        { collection_ids: [...ids], operation: "set_group", collection_group: name },
-        async (body) => this.assign.mutateAsync({ body }),
-      );
-      failed = Object.keys(result.errors).map(Number);
-      return {
-        done: `Added ${countOf(result.collection_ids.length, "collection")} to "${name}". They get its settings with their next sync.`,
-        errors: result.errors,
-      };
-    });
+    await reportOutcome(
+      this.feedback,
+      this.candidates,
+      "Could not add the collections",
+      async () => {
+        const result = await runBulkCollections(
+          { collection_ids: [...ids], operation: "set_group", collection_group: name },
+          async (body) => this.assign.mutateAsync({ body }),
+        );
+        failed = Object.keys(result.errors).map(Number);
+        return {
+          done: `Added ${countOf(result.collection_ids.length, "collection")} to "${name}". They get its settings with their next sync.`,
+          errors: result.errors,
+        };
+      },
+    );
     return failed;
   }
 
@@ -144,12 +155,83 @@ export class CollectionGroupEditor {
   }
 
   async rename() {
-    const name = await this.actions.rename();
-    if (name) goToGroup(name);
+    const name = this.newName.trim();
+    if (
+      !(await this.feedback.attempt("Could not rename group", async () =>
+        this.renameRequest.mutateAsync({ path: { name: this.name }, body: { name } }),
+      ))
+    ) {
+      return;
+    }
+    syncSelection.renameGroup(this.name, name);
+    renameAssetsGroup(this.name, name);
+    this.feedback.success("Group renamed.");
+    goToGroup(name);
   }
 
+  /** Ask what happens to its collections, if it has any, then delete the group. */
   async delete() {
-    if (await this.actions.delete()) goToCollectionsList();
+    // Until its collections are known, it may hold some.
+    const empty = this.collections.data !== undefined && this.members.length === 0;
+    const body = empty ? await this.confirmEmpty() : await this.chooseScope();
+    if (!body) return;
+    try {
+      const result = await this.deleteRequest.mutateAsync({ path: { name: this.name }, body });
+      const failed = Object.keys(result.errors).length;
+      if (failed > 0) {
+        this.feedback.error(
+          `The group was kept, as ${countOf(failed, "collection")} failed: ${describeFailures(result.errors, this.members)}`,
+        );
+        return;
+      }
+    } catch (error) {
+      this.feedback.error(errorMessage(error, "Could not delete group"));
+      return;
+    }
+    this.feedback.success("Group deleted.");
+    goToCollectionsList();
+  }
+
+  /** An empty group has no collections to decide about. */
+  private async confirmEmpty(): Promise<CollectionGroupDelete | null> {
+    const confirmed = await confirmAction({
+      title: `Delete group "${this.name}"?`,
+      message: "It holds no collections; only its defaults are removed.",
+      confirmLabel: "Delete group",
+      destructive: true,
+    });
+    return confirmed ? {} : null;
+  }
+
+  private async chooseScope(): Promise<CollectionGroupDelete | null> {
+    const others = (this.groups.data ?? []).filter((group) => group.name !== this.name);
+    const options: { body: CollectionGroupDelete; label: string; description?: string }[] = [
+      ...others.map(({ name }) => ({
+        body: { collections: "move" as const, group: name },
+        label: `Move them to ${name}`,
+      })),
+      {
+        body: { collections: "orphan" },
+        label: "Orphan them",
+        description: "Overture stops managing them; the server keeps them, listed under Unmanaged.",
+      },
+      {
+        body: { collections: "both" },
+        label: `Remove them from Overture and ${settingsState.media_server_name}`,
+      },
+    ];
+    const chosen = await chooseAction({
+      title: `Delete group "${this.name}"?`,
+      message: "Choose what happens to its collections. Media files are always kept.",
+      confirmLabel: "Delete group",
+      destructive: true,
+      choices: options.map(({ label, description }, index) => ({
+        value: String(index),
+        label,
+        description,
+      })),
+    });
+    return options.find((_, index) => String(index) === chosen)?.body ?? null;
   }
 
   /** Download the group, its set and the collections it holds as a portable file. */

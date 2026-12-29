@@ -24,7 +24,7 @@ lazy from starlette.routing import Route
 lazy from starlette.testclient import TestClient
 
 lazy from overture.config import Settings
-lazy from overture.db.models.catalog import CatalogItem, CatalogItemSeason
+lazy from overture.db.models.catalog import StoredEntry
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.domain import JobOutcome
 lazy from tests.helpers import scenarios
@@ -79,20 +79,14 @@ async def test_first_sync_stays_within_time_and_memory_budgets(
         await scenario.close()
 
 
-async def test_catalog_import_stays_bounded_and_deduplicates_dns(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, app_config: Settings
-) -> None:
+async def test_catalog_import_stays_bounded(tmp_path: Path) -> None:
     entry_count = _count("OVERTURE_CATALOG_CAPACITY_ITEMS", 3_000)
     time_budget = float(os.environ.get("OVERTURE_CATALOG_BUDGET_SECONDS", "20"))
     memory_budget = 256 * 1024 * 1024
-    scenario, resolved = await scenarios.catalog_import(
-        tmp_path, app_config, monkeypatch, entry_count
-    )
+    scenario = await scenarios.catalog_import(tmp_path, entry_count)
     try:
         _, elapsed, peak = await _measured(scenario.run)
-        assert 1 <= len(resolved) <= (entry_count + 99) // 100
-        assert await _stored(scenario.engine, CatalogItem) == entry_count
-        assert await _stored(scenario.engine, CatalogItemSeason) == entry_count // 2
+        assert await _stored(scenario.engine, StoredEntry) == entry_count
         assert elapsed <= time_budget, (elapsed, time_budget, entry_count)
         assert peak <= memory_budget, (peak, memory_budget, entry_count)
     finally:

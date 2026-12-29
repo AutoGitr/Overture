@@ -16,8 +16,7 @@
 
   /** Each set and collection of a listing, sets first, in the file's order. */
   function items(listing: PresetListing): PresetItem[] {
-    const file = listing.file;
-    if (!file) return [];
+    const { file } = listing;
     return [
       ...file.groups
         .filter((group) => group.generator)

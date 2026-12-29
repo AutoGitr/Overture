@@ -5,7 +5,6 @@
 .github
 .githooks
 .dockerignore
-.dive-ci
 .editorconfig
 .env
 .env.*

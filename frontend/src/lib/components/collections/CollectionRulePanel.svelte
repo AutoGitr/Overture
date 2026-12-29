@@ -1,12 +1,16 @@
 <script lang="ts">
   import { inPlace } from "../../utils/draft.svelte";
+  import { createMutation, createQuery, keepPreviousData } from "@tanstack/svelte-query";
+  import {
+    previewCollectionMutation,
+    recommendCollectionKindOptions,
+  } from "../../../generated/rest/@tanstack/svelte-query.gen";
   import type { LibrarySectionRead } from "../../../generated/rest/types.gen";
   import { countOf } from "../../utils/plural";
   import type { CollectionDraft } from "../../features/collections/collectionDraft.svelte";
   import type { CollectionEditor } from "../../features/collections/collectionEditor.svelte";
-  import { switchKind } from "../../features/collections/collectionFormShared.svelte";
   import { errorMessage } from "../../utils/errors";
-  import { inLibraryOrder, libraryScope } from "../../features/libraries.svelte";
+  import { inLibraryOrder } from "../../features/libraries.svelte";
   import DetailForm from "../detail/DetailForm.svelte";
   import CollectionKindField from "./CollectionKindField.svelte";
   import LibraryName from "./LibraryName.svelte";
@@ -20,31 +24,45 @@
     libraries,
   }: { editor: CollectionEditor | CollectionDraft; libraries: LibrarySectionRead[] } = $props();
 
-  let capabilities = $derived(editor.capabilities.data);
   let rule = $derived(editor.rule);
-
-  function scopeOf(id: string) {
-    const library = libraries.find((each) => each.id === id);
-    return library ? libraryScope(library) : id;
-  }
 
   function libraryName(id: string) {
     const library = libraries.find((each) => each.id === id);
     return library ? settingsState.libraryLabel(library) : id;
   }
   let entries = $derived(inLibraryOrder(libraries, rule.libraries, (entry) => entry.library_id));
-  let recommendation = $derived(editor.preview.recommendation);
-  /** A kind the criteria need that the collection is not, which the preview found;
+
+  const preview = createMutation(() => previewCollectionMutation());
+  /** What the preview is asked for: the criteria as the form holds them now. */
+  let request = $derived({
+    rule: $state.snapshot(rule),
+    // A saved collection never counts as another one holding a title.
+    collection_id: editor.collectionId,
+  });
+  /** The last preview answers the criteria as they are, not as they were before an edit. */
+  let previewed = $derived(JSON.stringify(preview.variables?.body) === JSON.stringify(request));
+
+  /** The kind the criteria suit, asked as they are edited where there are smart collections. */
+  const recommended = createQuery(() => ({
+    ...recommendCollectionKindOptions({ body: { rule: request.rule } }),
+    enabled:
+      editor.plex &&
+      rule.libraries.length > 0 &&
+      rule.libraries.every(
+        ({ criteria }) => criteria.conditions.length + criteria.groups.length > 0,
+      ),
+    // An unfinished condition is refused; the last advice stands until it is complete.
+    placeholderData: keepPreviousData,
+  }));
+  /** A kind the criteria need that the collection is not;
    * a generated collection's set decides its kind, so none is suggested for it. */
   let suggested = $derived.by(() => {
-    if (editor.generated || !recommendation) return null;
-    const recommendsSmart = recommendation.kind === "smart";
-    return recommendsSmart === editor.rule.smart ? null : recommendation;
+    if (editor.generated || !recommended.data) return null;
+    return (recommended.data.kind === "smart") === editor.smart ? null : recommended.data;
   });
 </script>
 
 <DetailForm
-  collapsible
   title="Content"
   description={editor.generated
     ? "Its group's set decides the criteria."
@@ -54,13 +72,11 @@
   busy={editor.busy}
   disabled={editor.libraryIds.length === 0}
 >
-  {#if capabilities?.smart}
+  {#if editor.plex}
     <CollectionKindField
-      bind:smart={() => editor.rule.smart, (smart) => switchKind(editor, smart)}
-      mixedServers={capabilities.server_types.some((server) => server !== "plex")}
-      decidedBy={editor.generated
-        ? "Its group's set decides whether its collections are smart."
-        : null}
+      bind:smart={() => editor.rule.smart, (smart) => editor.switchKind(smart)}
+      mixedServers={editor.mixedServers}
+      setDecides={editor.generated}
     />
     {#if suggested}
       {const smart = $derived(suggested.kind === "smart")}
@@ -72,7 +88,7 @@
         message={suggested.reason}
         action={{
           label: smart ? "Switch to smart" : "Switch to regular",
-          run: () => switchKind(editor, smart),
+          run: () => editor.switchKind(smart),
         }}
       />
     {/if}
@@ -81,14 +97,15 @@
     <p class="hint">Choose a library in Setup, then what the collection holds from it.</p>
   {/if}
   {#each entries as entry (entry.library_id)}
-    {const mediaType = $derived(editor.typeOf(entry.library_id))}
-    {const result = $derived(editor.preview.resultFor(entry.library_id))}
+    {const result = $derived(
+      previewed && preview.data?.libraries.find((each) => each.library_id === entry.library_id),
+    )}
     {const name = $derived(libraryName(entry.library_id))}
     {const library = $derived(libraries.find((each) => each.id === entry.library_id))}
     <fieldset
       class="control-box criteria"
       disabled={editor.generated}
-      data-server={settingsState.multipleServers && library
+      data-tone={settingsState.multipleServers && library
         ? settingsState.server(library.server_id)?.type
         : undefined}
     >
@@ -97,11 +114,7 @@
       </legend>
       <CriteriaEditor
         group={inPlace(() => entry.criteria)}
-        fields={editor.fieldsFor(entry.library_id)}
-        sources={editor.options.forLibrary(entry.library_id, mediaType)?.sources ?? []}
-        {mediaType}
-        libraryId={entry.library_id}
-        scope={scopeOf(entry.library_id)}
+        target={editor.targetOf(entry.library_id)}
         label={rule.libraries.length > 1 ? `${name} criteria` : "Criteria"}
       />
       {#if result}
@@ -124,14 +137,14 @@
       <PendingButton
         type="button"
         class="btn btn-secondary"
-        pending={editor.preview.pending}
+        pending={preview.isPending}
         pendingLabel="Previewing..."
         disabled={editor.libraryIds.length === 0}
-        onclick={() => editor.preview.run()}>Preview members</PendingButton
+        onclick={() => preview.mutate({ body: request })}>Preview members</PendingButton
       >
     </div>
-    {#if editor.preview.error}
-      <p role="alert">{errorMessage(editor.preview.error, "Could not preview the members")}</p>
+    {#if previewed && preview.error}
+      <p role="alert">{errorMessage(preview.error, "Could not preview the members")}</p>
     {/if}
   </div>
 </DetailForm>
@@ -145,7 +158,7 @@
   }
 
   .criteria {
-    border-inline-start: 3px solid var(--server-colour, transparent);
+    border-inline-start: 3px solid var(--tone, transparent);
   }
 
   .criteria legend {

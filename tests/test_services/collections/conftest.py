@@ -14,7 +14,6 @@ lazy from overture.utils.time import utc_now
 lazy from tests.helpers.collection_fakes import (
     Art,
     FakeArrClient,
-    FakeDownloads,
     Lists,
     Manager,
     Provider,
@@ -26,7 +25,7 @@ lazy from tests.helpers.media_servers import (
     TEST_SERVER_ID,
     served_item,
 )
-lazy from tests.helpers.runtime_helpers import RecordingPublisher
+lazy from tests.helpers.runtime_helpers import RecordingPublisher, idle_downloads
 lazy from tests.helpers.term_helpers import assign
 
 
@@ -48,15 +47,15 @@ async def manager(database: Database, keyed_config: Settings) -> Manager:
     tmdb = Tmdb()
     publisher = RecordingPublisher()
     art = Art()
-    downloads = FakeDownloads()
+    downloads = idle_downloads()
     radarr = FakeArrClient(1, "4k")
+    sonarr = FakeArrClient(2, "anime")
     asset_locks = KeyedLock[int | str]()
     async with database.write_session() as session:
         # A sync records the server's libraries before anything else.
         await LibraryRepository(session).record(
             TEST_SERVER_ID, await provider.get_sections(), utc_now()
         )
-        # Groups are optional here; the tests about requiring one turn it on.
         await session.merge(settings_row())
         items = [
             served_item(
@@ -100,6 +99,7 @@ async def manager(database: Database, keyed_config: Settings) -> Manager:
         mdblist=lists,
         art=art,
         radarr=radarr,
+        sonarr=sonarr,
     )
     return Manager(
         service,
@@ -111,6 +111,7 @@ async def manager(database: Database, keyed_config: Settings) -> Manager:
         downloads,
         asset_locks,
         radarr,
+        sonarr,
         database,
         ids,
     )

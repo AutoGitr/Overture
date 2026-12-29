@@ -41,10 +41,6 @@ _NEW_KINDS = (
 )
 _ALL_KINDS = (*_BEFORE_KINDS, *_NEW_KINDS)
 
-_BEFORE_MOVIE_FIELDS = (
-    "media_type = 'movie' OR (tmdb_collection_id IS NULL AND edition IS NULL"
-    " AND versions IS NULL)"
-)
 _AFTER_MOVIE_FIELDS = (
     "media_type = 'movie' OR (tmdb_collection_id IS NULL AND edition IS NULL"
     " AND versions IS NULL AND file_size_bytes IS NULL AND bitrate_kbps IS NULL)"
@@ -86,19 +82,4 @@ def upgrade() -> None:
             batch.add_column(column)
         batch.create_check_constraint(
             "ck_media_items_movie_fields", _AFTER_MOVIE_FIELDS
-        )
-
-
-def downgrade() -> None:
-    """Remove stream-metadata term kinds and scalar columns from media items."""
-    for table_name in ("media_item_terms", "terms"):
-        table = sa.table(table_name, sa.column("kind"))
-        op.execute(sa.delete(table).where(table.c.kind.in_(_NEW_KINDS)))
-    _retype_terms(_BEFORE_KINDS, _ALL_KINDS)
-    with op.batch_alter_table("media_items") as batch:
-        batch.drop_constraint("ck_media_items_movie_fields", type_="check")
-        for name, _ in reversed(_MEDIA_COLUMNS):
-            batch.drop_column(name)
-        batch.create_check_constraint(
-            "ck_media_items_movie_fields", _BEFORE_MOVIE_FIELDS
         )

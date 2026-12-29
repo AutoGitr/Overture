@@ -24,10 +24,13 @@ lazy from contextlib import AbstractContextManager, suppress
 lazy from dataclasses import dataclass, field
 lazy from pathlib import Path
 
+lazy from overture.db.ledger import ContentFacts
 lazy from overture.domain import THUMB_BOUNDS
 lazy from overture.services.image_workers import ImageWorkers
+lazy from overture.services.storage.content import Content
 lazy from overture.services.storage.media_files import PathTraversalError
 lazy from overture.utils.assets import SAVED_EXTENSIONS
+lazy from overture.utils.errors import ConflictError
 lazy from overture.utils.file import StagedFile, staged_file, staged_leftovers
 lazy from overture.utils.hashing import (
     compute_bytes_hash,
@@ -142,10 +145,6 @@ class ImageCache:
                     return CachedOriginal(file_hash, path, stat=file_stat)
         return None
 
-    def has_original(self, file_hash: str) -> bool:
-        """Return whether an original with this hash is kept."""
-        return self._find_original(file_hash) is not None
-
     async def original(self, file_hash: str) -> CachedOriginal | None:
         """Return the kept original with this hash, or ``None`` when there is none."""
         return await owned_thread(self._find_original, file_hash)
@@ -157,10 +156,6 @@ class ImageCache:
         if (file_stat := _regular_stat(path)) is not None:
             return path, file_stat
         return None
-
-    def has_thumb(self, file_hash: str) -> bool:
-        """Return whether a thumbnail with this hash is kept."""
-        return self._find_thumb(file_hash) is not None
 
     async def existing_thumb(
         self, file_hash: str
@@ -199,7 +194,7 @@ class ImageCache:
         )
 
     async def import_original(self, path: Path, root: Path) -> CachedOriginal:
-        """Keep the image file at *path*, which must lie inside *root*.
+        """Keep the image file at *path*, inside *root*, with its thumbnail.
 
         Raises:
             FileNotFoundError: When *path* is not a file.
@@ -208,7 +203,9 @@ class ImageCache:
                 or PNG within the pixel limit; nothing is kept.
             OSError: When the file cannot be read or kept.
         """
-        return await owned_thread(self._import_original, path, root)
+        original = await owned_thread(self._import_original, path, root)
+        await self.thumb(original)
+        return original
 
     def _store(self, data: bytes, *, upload: bool) -> CachedOriginal:
         image = inspect_saved_image(data)
@@ -228,29 +225,44 @@ class ImageCache:
             with self._staged(upload=upload) as staged:
                 staged.stream.write(data)
                 self._place(staged, destination)
-        return CachedOriginal(
-            file_hash, destination, width=image.width, height=image.height
+        return CachedOriginal(file_hash, destination)
+
+    async def keep(self, data: bytes, *, upload: bool = False) -> Content:
+        """Keep the JPEG or PNG *data* with its thumbnail, and describe it.
+
+        An *upload* is kept for good, apart from the cache.
+
+        Raises:
+            UnsupportedImageFormatError: When *data* is not a readable JPEG or
+                PNG within the pixel limit; nothing is kept.
+            OSError: When the image cannot be kept.
+        """
+        original = await owned_thread(self._store, data, upload=upload)
+        await self.thumb(original)
+        return await self._content(original, data)
+
+    async def read(self, file_hash: str) -> Content:
+        """Read a kept image back.
+
+        Raises:
+            ConflictError: When Overture does not hold it.
+        """
+        original = await self.original(file_hash)
+        if original is None:
+            raise ConflictError("The uploaded image is no longer kept; upload it again")
+        return await self._content(
+            original, await owned_thread(original.path.read_bytes)
         )
 
-    async def store_original(self, data: bytes) -> CachedOriginal:
-        """Keep the JPEG or PNG *data* in the cache.
-
-        Raises:
-            UnsupportedImageFormatError: When *data* is not a readable JPEG or
-                PNG within the pixel limit; nothing is kept.
-            OSError: When the image cannot be kept.
-        """
-        return await owned_thread(self._store, data, upload=False)
-
-    async def store_upload(self, data: bytes) -> CachedOriginal:
-        """Keep the uploaded JPEG or PNG *data* for good.
-
-        Raises:
-            UnsupportedImageFormatError: When *data* is not a readable JPEG or
-                PNG within the pixel limit; nothing is kept.
-            OSError: When the image cannot be kept.
-        """
-        return await owned_thread(self._store, data, upload=True)
+    async def _content(self, original: CachedOriginal, data: bytes) -> Content:
+        image = await owned_thread(inspect_saved_image, data)
+        facts = ContentFacts(
+            original.file_hash,
+            await self._workers.compute_from_file(original.path),
+            image.width,
+            image.height,
+        )
+        return Content(data, facts, original.extension)
 
     def _keep_thumb(self, destination: Path, data: bytes) -> None:
         with self._staged(upload=False) as staged:

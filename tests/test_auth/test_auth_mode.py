@@ -9,13 +9,12 @@ lazy import pytest
 lazy from fastapi import FastAPI
 lazy from fastapi.testclient import TestClient
 lazy from pydantic import SecretStr, ValidationError
-lazy from starlette.websockets import WebSocket, WebSocketDisconnect
+lazy from starlette.websockets import WebSocket
 
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
-lazy from overture.dependencies import get_auth
 lazy from overture.main import create_app, websocket_endpoint
-lazy from overture.runtime import RuntimeServices, build_runtime
+lazy from overture.runtime import RuntimeServices
 lazy from overture.schemas.auth import LoginRequest
 lazy from overture.services.auth.oidc import OIDCService
 lazy from overture.services.auth.service import AuthService
@@ -47,6 +46,12 @@ def make_oidc_config(app_config: Settings, **overrides: Any) -> Settings:
     return Settings.model_validate(values)
 
 
+def make_open_config(app_config: Settings, **overrides: Any) -> Settings:
+    """Return settings that ask no one to sign in, and hold no password."""
+    values = app_config.model_dump(exclude={"APP_PASSWORD_HASH"})
+    return Settings.model_validate(values | {"AUTH_MODE": "none"} | overrides)
+
+
 def test_auth_mode_defaults_to_password(app_config: Settings) -> None:
     assert app_config.AUTH_MODE == "password"
     assert app_config.password_enabled is True
@@ -65,18 +70,14 @@ def test_auth_mode_rejects_unknown_mode(app_config: Settings) -> None:
 
 
 def test_none_mode_configuration_requires_no_secrets(app_config: Settings) -> None:
-    values = app_config.model_dump(exclude={"APP_PASSWORD_HASH"})
-    values["AUTH_MODE"] = "none"
-    config = Settings.model_validate(values)
+    config = make_open_config(app_config)
     assert config.AUTH_MODE == "none"
     assert config.password_enabled is False
     assert config.oidc_enabled is False
 
 
 def test_none_mode_allows_auto_login(app_config: Settings) -> None:
-    values = app_config.model_dump(exclude={"APP_PASSWORD_HASH"})
-    values.update({"AUTH_MODE": "none", "OIDC_AUTO_LOGIN": True})
-    config = Settings.model_validate(values)
+    config = make_open_config(app_config, OIDC_AUTO_LOGIN=True)
     assert config.AUTH_MODE == "none"
     assert config.OIDC_AUTO_LOGIN is True
 
@@ -146,9 +147,7 @@ def test_both_mode_requires_both_sets_of_credentials(app_config: Settings) -> No
 async def test_none_mode_auth_service_methods(
     app_config: Settings, database: Database
 ) -> None:
-    values = app_config.model_dump(exclude={"APP_PASSWORD_HASH"})
-    values["AUTH_MODE"] = "none"
-    config = Settings.model_validate(values)
+    config = make_open_config(app_config)
     service = AuthService(config, database)
 
     assert await service.token_expiry(SecretStr("any-token")) is None
@@ -180,68 +179,8 @@ async def test_oidc_mode_auth_service_disables_password_login(
     assert str(err.value) == "Password login is disabled"
 
 
-async def test_none_mode_logs_startup_warning(
-    app_config: Settings,
-    database: Database,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    values = app_config.model_dump(exclude={"APP_PASSWORD_HASH"})
-    values["AUTH_MODE"] = "none"
-    config = Settings.model_validate(values)
-    monkeypatch.setattr(database, "initialize", _async_noop)
-    monkeypatch.setattr(RuntimeServices, "_lifecycle", _empty_lifecycle)
-    monkeypatch.setattr(RuntimeServices, "_log_connectivity", _async_noop)
-    monkeypatch.setattr(RuntimeServices, "start_ping_loop", _async_noop, raising=False)
-    runtime = build_runtime(app_settings=config, database=database, config_dir=tmp_path)
-    monkeypatch.setattr(runtime.websockets, "start_ping_loop", _async_noop)
-
-    with caplog.at_level(logging.WARNING):
-        await runtime.start()
-        try:
-            warning_messages = [
-                record.getMessage()
-                for record in caplog.records
-                if record.levelno == logging.WARNING
-            ]
-            warning = "\n".join(warning_messages)
-            assert "Running with AUTH_MODE=none disables all authentication" in warning
-        finally:
-            await runtime.stop()
-
-
-async def test_password_mode_does_not_log_none_warning(
-    app_config: Settings,
-    database: Database,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    monkeypatch.setattr(database, "initialize", _async_noop)
-    monkeypatch.setattr(RuntimeServices, "_lifecycle", _empty_lifecycle)
-    monkeypatch.setattr(RuntimeServices, "_log_connectivity", _async_noop)
-    runtime = build_runtime(
-        app_settings=app_config, database=database, config_dir=tmp_path
-    )
-    monkeypatch.setattr(runtime.websockets, "start_ping_loop", _async_noop)
-
-    with caplog.at_level(logging.WARNING):
-        await runtime.start()
-        try:
-            warning_messages = [
-                record.getMessage()
-                for record in caplog.records
-                if record.levelno == logging.WARNING
-            ]
-            warning = "\n".join(warning_messages)
-            assert "disables all authentication" not in warning
-        finally:
-            await runtime.stop()
-
-
-@pytest.mark.parametrize("mode", ["oidc", "both"])
-async def test_startup_warning_not_logged_for_oidc_or_both(
+@pytest.mark.parametrize("mode", ["none", "password", "oidc", "both"])
+async def test_startup_warns_only_when_authentication_is_off(
     app_config: Settings,
     database: Database,
     tmp_path: Path,
@@ -253,30 +192,22 @@ async def test_startup_warning_not_logged_for_oidc_or_both(
     monkeypatch.setattr(database, "initialize", _async_noop)
     monkeypatch.setattr(RuntimeServices, "_lifecycle", _empty_lifecycle)
     monkeypatch.setattr(RuntimeServices, "_log_connectivity", _async_noop)
-    runtime = build_runtime(app_settings=config, database=database, config_dir=tmp_path)
+    runtime = RuntimeServices(config, database=database, config_dir=tmp_path)
     monkeypatch.setattr(runtime.websockets, "start_ping_loop", _async_noop)
 
     with caplog.at_level(logging.WARNING):
         await runtime.start()
-        try:
-            warning_messages = [
-                record.getMessage()
-                for record in caplog.records
-                if record.levelno == logging.WARNING
-            ]
-            warning = "\n".join(warning_messages)
-            assert "disables all authentication" not in warning
-        finally:
-            await runtime.stop()
+        await runtime.stop()
+
+    warned = "Running with AUTH_MODE=none disables all authentication" in caplog.text
+    assert warned is (mode == "none")
 
 
 def test_none_mode_bypasses_auth_and_csrf(
     app_config: Settings, database: Database, tmp_path: Path
 ) -> None:
-    values = app_config.model_dump(exclude={"APP_PASSWORD_HASH"})
-    values["AUTH_MODE"] = "none"
-    config = Settings.model_validate(values)
-    runtime = build_runtime(app_settings=config, database=database, config_dir=tmp_path)
+    config = make_open_config(app_config)
+    runtime = RuntimeServices(config, database=database, config_dir=tmp_path)
     attach_servers(runtime.provider_registry, config)
     app = create_app(runtime)
 
@@ -296,7 +227,6 @@ def test_none_mode_bypasses_auth_and_csrf(
         assert config_resp.status_code == 200
         assert config_resp.json() == {
             "auth_mode": "none",
-            "oidc_enabled": False,
             "display_name": "Sign in with SSO",
             "auto_login": False,
         }
@@ -305,7 +235,7 @@ def test_none_mode_bypasses_auth_and_csrf(
         logout_resp = client.post("/api/auth/logout")
         assert logout_resp.status_code == 200
 
-        sync_stop_resp = client.post("/api/sync/stop")
+        sync_stop_resp = client.post("/api/job-snapshots/sync/stop")
         assert sync_stop_resp.status_code == 200
 
         # Password login is disabled in none mode
@@ -339,13 +269,14 @@ async def test_none_mode_websocket_connects_without_cookies(
         async def close(self, code: int = 1000, reason: str = "") -> None:
             self.closed = (code, reason)
 
-        async def receive_json(self) -> object:
-            raise WebSocketDisconnect(code=1000)
+        async def send_text(self, data: str) -> None:
+            del data
 
-    values = app_config.model_dump(exclude={"APP_PASSWORD_HASH"})
-    values["AUTH_MODE"] = "none"
-    config = Settings.model_validate(values)
-    runtime = build_runtime(app_settings=config, database=database, config_dir=tmp_path)
+        async def receive(self) -> object:
+            return {"type": "websocket.disconnect"}
+
+    config = make_open_config(app_config)
+    runtime = RuntimeServices(config, database=database, config_dir=tmp_path)
     client = MockClientConnection()
     await websocket_endpoint(cast("WebSocket", client), runtime)
     assert client.accepted is True
@@ -366,14 +297,13 @@ def test_both_mode_supports_both_password_and_oidc(
 
     auth = AuthService(config, database, password_verifier=accept_password)
     auth.oidc = OIDCService(config, transport=httpx2.MockTransport(provider.handle))
-    test_app.dependency_overrides[get_auth] = lambda: auth
+    test_app.state.runtime.auth = auth
     client.base_url = httpx2.URL(config.APP_URL)
     try:
         # Public config indicates both mode
         cfg = client.get("/api/auth/config")
         assert cfg.json() == {
             "auth_mode": "both",
-            "oidc_enabled": True,
             "display_name": "Sign in with SSO",
             "auto_login": False,
         }
@@ -403,5 +333,4 @@ def test_both_mode_supports_both_password_and_oidc(
         assert "overture_token" in client.cookies
         assert client.get("/api/auth/me").json() == {"authenticated": True}
     finally:
-        test_app.dependency_overrides.pop(get_auth, None)
         auth.close()

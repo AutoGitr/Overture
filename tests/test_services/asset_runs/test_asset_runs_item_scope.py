@@ -11,6 +11,7 @@ lazy from overture.domain import (
     ArtType,
     JobOutcome,
     MediaType,
+    ScheduleKind,
     ServerAsset,
     ThemeRunSource,
 )
@@ -19,17 +20,19 @@ lazy from overture.schemas.asset_runs import (
     ArtRunRequest,
     AssetsArtConfig,
     AssetsRequest,
-    AssetsScheduleWrite,
     AssetsThemeConfig,
     ThemeRunRequest,
 )
+lazy from overture.schemas.schedules import AssetsScheduleWrite
+lazy from overture.services.asset_runs import plan as plan_module
 lazy from overture.services.asset_runs.plan import SAVED_SELECTION, plan_run
 lazy from overture.utils.time import utc_now
 lazy from tests.helpers.asset_run_helpers import (
     decided,
     visits,
 )
-lazy from tests.helpers.factories import MediaItemFactory, SeasonFactory, seed_theme
+lazy from tests.helpers.factories import make_season, seed_theme
+lazy from tests.helpers.media_servers import make_item
 lazy from tests.helpers.runtime_helpers import row_id
 
 
@@ -52,6 +55,7 @@ def test_invalid_item_scopes_are_rejected(scope: dict[str, object]) -> None:
 def test_item_snapshots_cannot_be_scheduled() -> None:
     with pytest.raises(ValidationError, match="Scheduled assets require"):
         AssetsScheduleWrite(
+            kind=ScheduleKind.ASSETS,
             name="Snapshot",
             cron_expression="0 3 * * *",
             config=AssetsRequest(item_ids=[1], themes=AssetsThemeConfig()),
@@ -61,13 +65,11 @@ def test_item_snapshots_cannot_be_scheduled() -> None:
 @pytest.mark.parametrize("include_unmonitored", [False, True])
 async def test_both_workflows_use_only_explicit_items_and_their_seasons(
     db_session: AsyncSession,
-    media_item_factory: MediaItemFactory,
-    season_factory: SeasonFactory,
     *,
     database: Database,
     include_unmonitored: bool,
 ) -> None:
-    selected = media_item_factory(
+    selected = make_item(
         id=None,
         title="Selected",
         media_type=MediaType.SHOW,
@@ -75,7 +77,7 @@ async def test_both_workflows_use_only_explicit_items_and_their_seasons(
         library_id="1:shows",
         monitored=False,
     )
-    excluded = media_item_factory(
+    excluded = make_item(
         id=None,
         title="Excluded",
         media_type=MediaType.SHOW,
@@ -83,7 +85,7 @@ async def test_both_workflows_use_only_explicit_items_and_their_seasons(
         library_id="1:shows",
         monitored=True,
     )
-    removed = media_item_factory(
+    removed = make_item(
         id=None,
         title="Removed",
         server_item_id="removed",
@@ -92,13 +94,13 @@ async def test_both_workflows_use_only_explicit_items_and_their_seasons(
     db_session.add_all([selected, excluded, removed])
     await db_session.commit()
     selected_id, excluded_id = row_id(selected), row_id(excluded)
-    season = season_factory(
+    season = make_season(
         id=None, media_item_id=selected_id, season_num=1, episode_count=1
     )
     db_session.add_all(
         [
             season,
-            season_factory(
+            make_season(
                 id=None, media_item_id=excluded_id, season_num=1, episode_count=1
             ),
         ]
@@ -152,13 +154,13 @@ async def test_both_workflows_use_only_explicit_items_and_their_seasons(
 
 
 async def test_fully_saved_chunk_does_not_hide_later_missing_slots(
+    monkeypatch: pytest.MonkeyPatch,
     db_session: AsyncSession,
-    media_item_factory: MediaItemFactory,
     *,
     database: Database,
 ) -> None:
     complete = seed_theme(
-        media_item_factory(
+        make_item(
             id=None,
             server_item_id="complete",
             library_id="1:movies",
@@ -174,7 +176,7 @@ async def test_fully_saved_chunk_does_not_hide_later_missing_slots(
         "saved-video",
         file_hash="recorded",
     )
-    missing = media_item_factory(
+    missing = make_item(
         id=None,
         server_item_id="missing",
         library_id="1:movies",
@@ -190,8 +192,9 @@ async def test_fully_saved_chunk_does_not_hide_later_missing_slots(
         library_ids=["1:movies"],
         source_order=[CURRENT_SELECTION, ThemeRunSource.YOUTUBE_SEARCH],
     )
-    art = await plan_run(art_params, database=database, chunk=1)
-    themes = await plan_run(theme_params, database=database, chunk=1)
+    monkeypatch.setattr(plan_module, "CHUNK_SIZE", 1)
+    art = await plan_run(art_params, database=database)
+    themes = await plan_run(theme_params, database=database)
     assert visits(art) == {row_id(missing): ((ArtType.POSTER, None),)}
     assert visits(themes) == {row_id(missing): ((ServerAsset.THEME, None),)}
     saved = {(JobOutcome.SKIPPED, SAVED_SELECTION): 1}
@@ -201,13 +204,12 @@ async def test_fully_saved_chunk_does_not_hide_later_missing_slots(
 
 async def test_both_workflows_visit_movies_then_shows_by_title(
     db_session: AsyncSession,
-    media_item_factory: MediaItemFactory,
     *,
     database: Database,
 ) -> None:
     # Saved in the opposite order of the listing, so row order cannot pass.
     items = [
-        media_item_factory(
+        make_item(
             id=None,
             title=title,
             media_type=media_type,
@@ -270,10 +272,10 @@ def test_shared_options_reach_both_workers() -> None:
 
 
 async def test_run_targets_skip_items_without_a_folder(
-    db_session: AsyncSession, media_item_factory: MediaItemFactory
+    db_session: AsyncSession,
 ) -> None:
-    on_disk = media_item_factory(id=None, server_item_id="disk")
-    selection_only = media_item_factory(
+    on_disk = make_item(id=None, server_item_id="disk")
+    selection_only = make_item(
         id=None, server_item_id=None, folder_path=None, library_id=None
     )
     db_session.add_all([on_disk, selection_only])

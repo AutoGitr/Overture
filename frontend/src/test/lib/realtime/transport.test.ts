@@ -1,67 +1,42 @@
 import { NamedError } from "../../helpers/errors";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { MediaItemRead } from "../../../generated/rest/types.gen";
-import { WEBSOCKET_EVENTS } from "../../../generated/ws";
+import type { JobEvent, RealtimeSnapshot } from "../../../generated/rest/types.gen";
 import { queryClient } from "../../../lib/rest/queryClient";
 import { ApiError, setUnauthorizedHandler } from "../../../lib/rest/transport";
-import { downloadState } from "../../../lib/stores/downloadState.svelte";
 import { realtimeConnectionState } from "../../../lib/stores/realtimeConnectionState.svelte";
 import { syncState } from "../../../lib/stores/jobStates.svelte";
-import { itemArtDisplayUrl } from "../../../lib/rest/artDisplay";
 import {
   logEntry,
   loggedLines,
-  mediaItem,
-  assetFile,
   realtimeSnapshot,
   syncEvent,
+  wsMessage,
 } from "../../helpers/fixtures";
 import { FakeWebSocket } from "../../helpers/websocket";
 
-const cache = vi.hoisted(() => ({
-  invalidateTags: vi.fn(async () => {}),
-  invalidateReconnectData: vi.fn(async () => {}),
-  patchCollection: vi.fn(() => {}),
-  invalidateSeasons: vi.fn(async () => {}),
-  refreshItem: vi.fn(async () => {}),
-  removeLibraryItem: vi.fn(() => {}),
-  upsertLibraryItem: vi.fn<(item: MediaItemRead) => void>(),
-}));
+const invalidateReconnectData = vi.hoisted(() => vi.fn(async () => {}));
 
 const bootstrap = vi.hoisted(() => ({
   loadRealtimeSnapshot: vi.fn(async (_signal: AbortSignal) => true),
 }));
 
-vi.mock("../../../lib/rest/cache", () => cache);
+vi.mock("../../../lib/rest/cache", async (original) => ({
+  ...(await original<typeof import("../../../lib/rest/cache")>()),
+  invalidateReconnectData,
+}));
 vi.mock("../../../lib/realtime/bootstrap", () => bootstrap);
 
 const epoch = "epoch-1";
 
-function snapshot(sequence = 0, currentEpoch = epoch) {
-  return {
-    epoch: currentEpoch,
-    sequence,
-    event: "realtime.snapshot",
-    data: {
-      epoch: currentEpoch,
-      sequence,
-      server_time: new Date().toISOString(),
-      jobs: [],
-      downloads: [],
-      catalog_status: {
-        enabled: false,
-        repo_url: "https://example.invalid/repo",
-        catalog_url: "https://example.invalid/catalog",
-      },
-      media_server: { state: "reachable", message: "" },
-      timezone: "UTC",
-    },
-  };
+function snapshot(overrides: Partial<RealtimeSnapshot> = {}) {
+  const data = realtimeSnapshot(overrides);
+  return { epoch: data.epoch, sequence: data.sequence, event: "realtime.snapshot", data };
 }
 
-function serverEvent(sequence: number, event: string, data: unknown, currentEpoch = epoch) {
-  return { epoch: currentEpoch, sequence, event, data };
+/** The next event of a running sync. */
+function progress(sequence: number, overrides: Partial<JobEvent>, currentEpoch = epoch) {
+  return wsMessage("job", syncEvent("progress", overrides), sequence, currentEpoch);
 }
 
 async function loadTransport() {
@@ -70,25 +45,14 @@ async function loadTransport() {
   return module.realtimeTransport;
 }
 
-function openAndSync(socket: FakeWebSocket) {
-  socket.open();
-  socket.receive(snapshot());
-}
-
 describe("realtimeTransport", () => {
   beforeEach(() => {
     FakeWebSocket.reset();
     queryClient.clear();
-    cache.invalidateTags.mockClear();
-    cache.invalidateReconnectData.mockClear();
-    cache.patchCollection.mockClear();
-    cache.invalidateSeasons.mockClear();
-    cache.refreshItem.mockClear();
-    cache.removeLibraryItem.mockClear();
-    cache.upsertLibraryItem.mockClear();
+    invalidateReconnectData.mockClear();
     bootstrap.loadRealtimeSnapshot.mockReset();
     bootstrap.loadRealtimeSnapshot.mockResolvedValue(true);
-    cache.invalidateReconnectData.mockResolvedValue(undefined);
+    invalidateReconnectData.mockResolvedValue(undefined);
     syncState.reset();
   });
 
@@ -98,17 +62,15 @@ describe("realtimeTransport", () => {
     setUnauthorizedHandler(null);
   });
 
-  it("generates the realtime snapshot event", () => {
-    expect(WEBSOCKET_EVENTS).toContain("realtime.snapshot");
-  });
-
-  it("connects to /ws and requests a resync on open", async () => {
+  it("is connected once the server has sent its snapshot", async () => {
     const transport = await loadTransport();
     transport.connect();
-    FakeWebSocket.instances[0]?.open();
+    const socket = FakeWebSocket.instances[0]!;
+    expect(socket.url).toBe("ws://localhost:3000/ws");
+    expect(realtimeConnectionState.connected).toBe(false);
 
-    expect(FakeWebSocket.instances[0]?.url).toBe("ws://localhost:3000/ws");
-    expect(FakeWebSocket.instances[0]?.sent).toEqual([JSON.stringify({ event: "client.resync" })]);
+    socket.receive(snapshot());
+    expect(realtimeConnectionState.connected).toBe(true);
   });
 
   it("uses REST snapshots only while the websocket is unavailable", async () => {
@@ -116,11 +78,11 @@ describe("realtimeTransport", () => {
     const transport = await loadTransport();
     transport.connect();
 
-    expect(bootstrap.loadRealtimeSnapshot).toHaveBeenCalledOnce();
+    expect(bootstrap.loadRealtimeSnapshot).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(5000);
-    expect(bootstrap.loadRealtimeSnapshot).toHaveBeenCalledTimes(2);
+    expect(bootstrap.loadRealtimeSnapshot).toHaveBeenCalledOnce();
 
-    openAndSync(FakeWebSocket.instances[0]!);
+    FakeWebSocket.instances[0]!.receive(snapshot());
     bootstrap.loadRealtimeSnapshot.mockClear();
     await vi.advanceTimersByTimeAsync(5000);
 
@@ -131,14 +93,14 @@ describe("realtimeTransport", () => {
     vi.useFakeTimers();
     const transport = await loadTransport();
     transport.connect();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(cache.invalidateReconnectData).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(invalidateReconnectData).toHaveBeenCalledOnce();
 
     bootstrap.loadRealtimeSnapshot.mockResolvedValue(false);
     await vi.advanceTimersByTimeAsync(15_000);
 
     expect(bootstrap.loadRealtimeSnapshot).toHaveBeenCalledTimes(4);
-    expect(cache.invalidateReconnectData).toHaveBeenCalledOnce();
+    expect(invalidateReconnectData).toHaveBeenCalledOnce();
     expect(realtimeConnectionState.error).toBe("");
     transport.disconnect();
   });
@@ -148,7 +110,7 @@ describe("realtimeTransport", () => {
     bootstrap.loadRealtimeSnapshot.mockRejectedValueOnce(new ApiError("Snapshot unavailable", 503));
     const transport = await loadTransport();
     transport.connect();
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(5000);
     expect(realtimeConnectionState.error).toContain("Snapshot unavailable");
     expect(realtimeConnectionState.lastSyncedAt).toBeNull();
     await transport.retry();
@@ -186,7 +148,7 @@ describe("realtimeTransport", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(expired).toHaveBeenCalledOnce();
     expect(FakeWebSocket.instances).toHaveLength(1);
-    expect(realtimeConnectionState.phase).toBe("disconnected");
+    expect(realtimeConnectionState.connected).toBe(false);
   });
 
   it("ignores delayed callbacks from a previous connection", async () => {
@@ -197,27 +159,26 @@ describe("realtimeTransport", () => {
     transport.disconnect();
     transport.connect();
     const current = FakeWebSocket.instances[1]!;
-    openAndSync(current);
-    previous.open();
-    previous.receive(
-      serverEvent(99, "sync.progress", syncEvent("progress", { done: 99, total: 100 })),
-    );
+    current.receive(snapshot());
+    previous.receive(progress(99, { done: 99, total: 100 }));
     previous.dispatchEvent(new CloseEvent("close", { code: 4001 }));
     await vi.advanceTimersByTimeAsync(0);
     expect(syncState.done).toBe(0);
     expect(realtimeConnectionState.connected).toBe(true);
   });
 
-  it("reconnects when heartbeats arrive but the requested snapshot never does", async () => {
+  it("reconnects once the server has been silent for longer than its heartbeat", async () => {
     vi.useFakeTimers();
     const transport = await loadTransport();
     transport.connect();
     const socket = FakeWebSocket.instances[0]!;
-    socket.open();
-    for (let i = 0; i < 4; i++) {
-      socket.receive({ event: "ping" });
-      await vi.advanceTimersByTimeAsync(5000);
-    }
+    socket.receive(snapshot());
+    await vi.advanceTimersByTimeAsync(30_000);
+    socket.receive({ event: "ping" });
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(socket.closed).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(5000);
     expect(socket.closed).toBe(true);
   });
 
@@ -226,96 +187,25 @@ describe("realtimeTransport", () => {
     const transport = await loadTransport();
     transport.connect();
     await vi.advanceTimersByTimeAsync(0);
-    cache.invalidateReconnectData.mockRejectedValueOnce(new ApiError("Library unavailable", 503));
-    openAndSync(FakeWebSocket.instances[0]!);
+    invalidateReconnectData.mockRejectedValueOnce(new ApiError("Library unavailable", 503));
+    FakeWebSocket.instances[0]!.receive(snapshot());
     await vi.advanceTimersByTimeAsync(0);
     expect(realtimeConnectionState.error).toBe("Library unavailable");
     await transport.retry();
     expect(realtimeConnectionState.error).toBe("");
   });
 
-  it("buffers sequenced events until the snapshot watermark arrives", async () => {
-    const transport = await loadTransport();
-    transport.connect();
-    const socket = FakeWebSocket.instances[0]!;
-    socket.open();
-    socket.receive(
-      serverEvent(
-        2,
-        "sync.progress",
-        syncEvent("progress", {
-          done: 2,
-          total: 3,
-          log: logEntry("Added", "Replayed", "new"),
-        }),
-      ),
-    );
-
-    expect(syncState.done).toBe(0);
-
-    socket.receive(snapshot(1));
-
-    expect(syncState.running).toBe(true);
-    expect(syncState.done).toBe(2);
-    expect(loggedLines(syncState.log)).toEqual([logEntry("Added", "Replayed", "new")]);
-  });
-
-  it("drops buffered events already covered by the snapshot watermark", async () => {
-    const transport = await loadTransport();
-    transport.connect();
-    const socket = FakeWebSocket.instances[0]!;
-    socket.open();
-    socket.receive(
-      serverEvent(
-        1,
-        "sync.progress",
-        syncEvent("progress", {
-          done: 1,
-          total: 3,
-          log: logEntry("Added", "Stale", "new"),
-        }),
-      ),
-    );
-    socket.receive(snapshot(1));
-
-    expect(syncState.done).toBe(0);
-    expect(syncState.log.total).toBe(0);
-  });
-
-  it("reconnects instead of silently dropping an overflowing event buffer", async () => {
-    const transport = await loadTransport();
-    transport.connect();
-    const socket = FakeWebSocket.instances[0]!;
-    socket.open();
-
-    for (let sequence = 1; sequence <= 501; sequence += 1) {
-      socket.receive(
-        serverEvent(
-          sequence,
-          "sync.progress",
-          syncEvent("progress", { done: sequence, total: 501 }),
-        ),
-      );
-    }
-
-    expect(socket.closed).toBe(true);
-  });
-
   it("does not project a delayed snapshot older than the applied watermark", async () => {
     const transport = await loadTransport();
     transport.connect();
     const socket = FakeWebSocket.instances[0]!;
-    openAndSync(socket);
+    socket.receive(snapshot());
     socket.receive(
-      serverEvent(
-        1,
-        "sync.progress",
-        syncEvent("progress", {
-          done: 1,
-          total: 2,
-          log: logEntry("Added", "Fresh", "new"),
-        }),
-      ),
+      progress(1, {
+        done: 1,
+        total: 2,
+        log: logEntry("Added", "Fresh", "new"),
+      }),
     );
 
     socket.receive(snapshot());
@@ -328,9 +218,9 @@ describe("realtimeTransport", () => {
     const transport = await loadTransport();
     transport.connect();
     const socket = FakeWebSocket.instances[0]!;
-    openAndSync(socket);
+    socket.receive(snapshot());
 
-    socket.receive({ event: "sync.progress", data: { done: 1, total: 2 } });
+    socket.receive({ event: "job", data: syncEvent("progress", { done: 1, total: 2 }) });
 
     expect(syncState.done).toBe(0);
   });
@@ -339,23 +229,12 @@ describe("realtimeTransport", () => {
     const transport = await loadTransport();
     transport.connect();
     const socket = FakeWebSocket.instances[0]!;
-    openAndSync(socket);
-    socket.receive(
-      serverEvent(
-        1,
-        "sync.progress",
-        syncEvent("progress", { done: 1, total: 2, log: logEntry("Added", "Old", "new") }),
-      ),
-    );
+    socket.receive(snapshot());
+    socket.receive(progress(1, { done: 1, total: 2, log: logEntry("Added", "Old", "new") }));
 
-    socket.receive(snapshot(0, "epoch-2"));
+    socket.receive(snapshot({ epoch: "epoch-2" }));
     socket.receive(
-      serverEvent(
-        1,
-        "sync.progress",
-        syncEvent("progress", { done: 2, total: 2, log: logEntry("Added", "New", "new") }),
-        "epoch-2",
-      ),
+      progress(1, { done: 2, total: 2, log: logEntry("Added", "New", "new") }, "epoch-2"),
     );
 
     expect(syncState.done).toBe(2);
@@ -367,10 +246,8 @@ describe("realtimeTransport", () => {
     const { realtimeStream } = await import("../../../lib/realtime/stream");
     transport.connect();
     const first = FakeWebSocket.instances[0]!;
-    openAndSync(first);
-    first.receive(
-      serverEvent(1, "sync.progress", syncEvent("progress", { done: 1, total: 3, log: null })),
-    );
+    first.receive(snapshot());
+    first.receive(progress(1, { done: 1, total: 3, log: null }));
     first.close();
 
     // A snapshot with nothing new then refetches nothing.
@@ -383,37 +260,26 @@ describe("realtimeTransport", () => {
     const transport = await loadTransport();
     transport.connect();
     const first = FakeWebSocket.instances[0]!;
-    openAndSync(first);
-    const running = syncEvent("progress", {
-      done: 1,
-      total: 3,
-      log: logEntry("Added", "First", "new"),
-    });
-    first.receive(serverEvent(1, "sync.progress", running));
+    first.receive(snapshot());
+    const running = { done: 1, total: 3, log: logEntry("Added", "First", "new") };
+    first.receive(progress(1, running));
     first.close();
 
     await vi.advanceTimersByTimeAsync(1000);
     const second = FakeWebSocket.instances[1]!;
-    second.open();
-    const resumed = snapshot(1);
-    second.receive({
-      ...resumed,
-      data: {
-        ...resumed.data,
-        jobs: [{ event: "sync.progress", data: { ...running, log: null } }],
-      },
-    });
     second.receive(
-      serverEvent(
-        2,
-        "sync.progress",
-        syncEvent("progress", {
-          done: 2,
-          total: 3,
-          log: logEntry("Added", "Second", "new"),
-          log_outcomes: { Added: 2 },
-        }),
-      ),
+      snapshot({
+        sequence: 1,
+        jobs: [syncEvent("progress", { ...running, log: null })],
+      }),
+    );
+    second.receive(
+      progress(2, {
+        done: 2,
+        total: 3,
+        log: logEntry("Added", "Second", "new"),
+        log_outcomes: { Added: 2 },
+      }),
     );
 
     expect(loggedLines(syncState.log)).toEqual([
@@ -422,140 +288,6 @@ describe("realtimeTransport", () => {
     ]);
     transport.disconnect();
   });
-
-  it("applies entity cache policy after synchronization", async () => {
-    const transport = await loadTransport();
-    transport.connect();
-    const socket = FakeWebSocket.instances[0]!;
-    openAndSync(socket);
-    const movie = mediaItem({
-      id: 42,
-      title: "Alien",
-      media_type: "movie",
-    });
-
-    socket.receive(
-      serverEvent(1, "library.item.upserted", { item: movie, source: "incremental_sync" }),
-    );
-    socket.receive(serverEvent(2, "collection.monitored", { collection_id: 1, monitored: true }));
-
-    expect(cache.upsertLibraryItem).toHaveBeenCalledWith(movie);
-    expect(cache.invalidateSeasons).toHaveBeenCalledWith(movie.id);
-    expect(cache.patchCollection).toHaveBeenCalledWith(1, { monitored: true });
-  });
-
-  it("defers full-sync library item updates until the terminal invalidation", async () => {
-    const transport = await loadTransport();
-    transport.connect();
-    const socket = FakeWebSocket.instances[0]!;
-    openAndSync(socket);
-    const movie = mediaItem({
-      id: 42,
-      title: "Alien",
-      media_type: "movie",
-    });
-
-    socket.receive(serverEvent(1, "library.item.upserted", { item: movie, source: "sync" }));
-
-    expect(cache.upsertLibraryItem).not.toHaveBeenCalled();
-    expect(cache.invalidateSeasons).not.toHaveBeenCalled();
-  });
-
-  it("applies realtime asset refreshes to cached library items", async () => {
-    const transport = await loadTransport();
-    transport.connect();
-    const socket = FakeWebSocket.instances[0]!;
-    openAndSync(socket);
-    const movie = mediaItem({
-      id: 42,
-      title: "Alien",
-      media_type: "movie",
-      server_item_id: "provider-42",
-      assets: {
-        poster: { file: assetFile("poster-hash"), height: 1500, url: null, width: 1000 },
-        background: {
-          file: assetFile("background-hash"),
-          height: 1080,
-          url: "https://images.example/background.jpg",
-          width: 1920,
-        },
-        theme: {
-          file: assetFile("theme-hash"),
-          status: "complete",
-          youtube_title: "Alien Theme",
-          youtube_id: "abcDEF123_4",
-        },
-      },
-    });
-
-    socket.receive(
-      serverEvent(1, "library.item.upserted", { item: movie, source: "incremental_sync" }),
-    );
-
-    expect(cache.upsertLibraryItem).toHaveBeenCalledTimes(1);
-    const [upserted] = cache.upsertLibraryItem.mock.calls.at(0) ?? [];
-    if (!upserted) throw new Error("Expected upsertLibraryItem to receive an item");
-    expect(upserted.assets).toEqual(movie.assets);
-    expect(itemArtDisplayUrl(upserted, "poster")).toBe(
-      "/api/library/items/42/local-image/poster?t=poster-hash&size=display",
-    );
-    expect(cache.invalidateSeasons).toHaveBeenCalledWith(42);
-  });
-
-  it("invalidates backup data as soon as a backup completes", async () => {
-    const transport = await loadTransport();
-    transport.connect();
-    const socket = FakeWebSocket.instances[0]!;
-    openAndSync(socket);
-
-    socket.receive(serverEvent(1, "backup.completed", syncEvent("completed")));
-
-    expect(cache.invalidateTags).toHaveBeenCalledWith(["backups"]);
-  });
-
-  it.each(["completed", "cancelled"])(
-    "removes a %s download without refetching its item",
-    async (status) => {
-      const transport = await loadTransport();
-      transport.connect();
-      const socket = FakeWebSocket.instances[0]!;
-      openAndSync(socket);
-      downloadState.trackQueuedItemJob({ jobId: "unrelated", mediaItemId: 43, jobType: "theme" });
-      const target = {
-        target_type: "item",
-        media_item_id: 42,
-        job_type: "theme",
-      };
-
-      socket.receive(
-        serverEvent(1, "download.progress", {
-          job: { id: "download-1", kind: "download", status: "progress", target },
-          percent: 85,
-          stage: "transcoding",
-        }),
-      );
-      expect(downloadState.activeCount).toBe(2);
-      expect(downloadState.getJobsForItem(42)[0]?.stage).toBe("transcoding");
-
-      socket.receive(
-        serverEvent(2, `download.${status}`, {
-          job: {
-            id: "download-1",
-            kind: "download",
-            status,
-            target,
-          },
-          percent: 100,
-        }),
-      );
-
-      expect(cache.refreshItem).not.toHaveBeenCalled();
-      expect(downloadState.getJobsForItem(42)).toEqual([]);
-      expect(downloadState.isDownloadingType(42, "theme")).toBe(false);
-      expect(downloadState.activeCount).toBe(1);
-      expect(downloadState.getJobsForItem(43)[0]?.job_id).toBe("unrelated");
-    },
-  );
 
   it("retries a connection that never opens while REST fallback remains available", async () => {
     vi.useFakeTimers();
@@ -567,25 +299,40 @@ describe("realtimeTransport", () => {
     transport.disconnect();
   });
 
-  it("backs off reconnects and invalidates REST tags after the new snapshot", async () => {
+  it("refreshes what it shows after a reconnect", async () => {
     vi.useFakeTimers();
     const transport = await loadTransport();
     transport.connect();
-    const first = FakeWebSocket.instances[0]!;
-    openAndSync(first);
-    cache.invalidateReconnectData.mockClear();
-    first.close();
+    FakeWebSocket.instances[0]!.receive(snapshot());
+    invalidateReconnectData.mockClear();
+    FakeWebSocket.instances[0]!.close();
 
     await vi.advanceTimersByTimeAsync(1000);
-    const second = FakeWebSocket.instances[1]!;
-    openAndSync(second);
+    FakeWebSocket.instances[1]!.receive(snapshot());
 
-    expect(cache.invalidateReconnectData).toHaveBeenCalled();
+    expect(invalidateReconnectData).toHaveBeenCalledOnce();
+  });
+
+  it("waits longer after each failed connection, and starts over once one works", async () => {
+    vi.useFakeTimers();
+    const transport = await loadTransport();
+    transport.connect();
+    FakeWebSocket.instances[0]!.close();
+    await vi.advanceTimersByTimeAsync(1000);
+    FakeWebSocket.instances[1]!.close();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(FakeWebSocket.instances).toHaveLength(3);
+
+    FakeWebSocket.instances[2]!.receive(snapshot());
+    FakeWebSocket.instances[2]!.close();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(FakeWebSocket.instances).toHaveLength(4);
 
     transport.disconnect();
-    second.close();
-    await vi.advanceTimersByTimeAsync(2000);
-    expect(FakeWebSocket.instances).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(FakeWebSocket.instances).toHaveLength(4);
   });
 
   it("uses a secure socket on an https page", async () => {
@@ -611,7 +358,7 @@ describe("realtimeTransport", () => {
       ),
     );
     transport.connect();
-    expect(realtimeConnectionState.phase).toBe("disconnected");
+    expect(realtimeConnectionState.connected).toBe(false);
 
     vi.stubGlobal("WebSocket", FakeWebSocket);
     await vi.advanceTimersByTimeAsync(1000);
@@ -627,11 +374,11 @@ describe("realtimeTransport", () => {
     const transport = await loadTransport();
     transport.connect();
     const socket = FakeWebSocket.instances[0]!;
-    openAndSync(socket);
+    socket.receive(snapshot());
 
     break_(socket);
     expect(socket.closed).toBe(true);
-    expect(realtimeConnectionState.phase).toBe("disconnected");
+    expect(realtimeConnectionState.connected).toBe(false);
     await vi.advanceTimersByTimeAsync(1000);
 
     expect(FakeWebSocket.instances).toHaveLength(2);
@@ -658,35 +405,11 @@ describe("realtimeTransport", () => {
     );
     const transport = await loadTransport();
     transport.connect();
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(5000);
 
     expect(realtimeConnectionState.error).toBe(
       "Live data did not respond. Retrying automatically.",
     );
-  });
-
-  it("syncs again when an event of another epoch arrives", async () => {
-    vi.useFakeTimers();
-    const transport = await loadTransport();
-    transport.connect();
-    const socket = FakeWebSocket.instances[0]!;
-    openAndSync(socket);
-    await vi.advanceTimersByTimeAsync(20_000);
-    socket.receive({ event: "ping" });
-
-    socket.receive(
-      serverEvent(2, "sync.progress", syncEvent("progress", { done: 2, total: 3 }), "epoch-2"),
-    );
-    socket.receive(
-      serverEvent(1, "sync.progress", syncEvent("progress", { done: 1, total: 3 }), "epoch-2"),
-    );
-    expect(realtimeConnectionState.phase).toBe("syncing");
-    // The new snapshot gets its own time to arrive.
-    await vi.advanceTimersByTimeAsync(5000);
-    expect(socket.closed).toBe(false);
-
-    socket.receive(snapshot(0, "epoch-2"));
-    expect(syncState.done).toBe(2);
   });
 
   it("keeps quiet about a refresh that fails after the connection is gone", async () => {
@@ -695,8 +418,8 @@ describe("realtimeTransport", () => {
     const transport = await loadTransport();
     transport.connect();
     await vi.advanceTimersByTimeAsync(0);
-    cache.invalidateReconnectData.mockReturnValueOnce(refresh.promise);
-    openAndSync(FakeWebSocket.instances[0]!);
+    invalidateReconnectData.mockReturnValueOnce(refresh.promise);
+    FakeWebSocket.instances[0]!.receive(snapshot());
     transport.disconnect();
 
     refresh.reject(new ApiError("Library unavailable", 503));

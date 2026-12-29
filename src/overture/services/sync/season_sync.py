@@ -61,15 +61,15 @@ async def upsert_seasons(
             moved=moved,
         )
 
-    copies = CopyRepository(session)
-    for num, season in seasons.items():
-        listed = found_by_num.get(num)
-        await copies.set_season_copy(
-            stored_id(season),
-            server_id,
-            listed.server_item_id if listed else None,
-            image_version(listed.poster_url) if listed else None,
-        )
+    await CopyRepository(session).set_season_copies(
+        server_id,
+        {
+            stored_id(season): (listed.server_item_id, image_version(listed.poster_url))
+            if (listed := found_by_num.get(num)) and listed.server_item_id
+            else None
+            for num, season in seasons.items()
+        },
+    )
 
     if not lead:
         return

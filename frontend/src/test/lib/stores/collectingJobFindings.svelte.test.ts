@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CollectingJobState } from "../../../lib/stores/collectingJobState.svelte";
-import { findingsEvent } from "../../helpers/fixtures";
-import type { JobResults } from "../../../generated/rest/types.gen";
-import type { LifecycleStatus } from "../../../generated/ws";
+import { auditEvent } from "../../helpers/fixtures";
+import type { JobEvent, JobResults, LifecycleStatus } from "../../../generated/rest/types.gen";
 
 const { fetchResults } = vi.hoisted(() => ({
   fetchResults: vi.fn<(options: { path: { run_id: string } }) => Promise<JobResults>>(),
@@ -16,10 +15,11 @@ type Finding = {
   id: number;
 };
 
+/** An audit's event, whose findings are the small ones these tests need. */
 const event = (
   status: LifecycleStatus,
-  overrides: Parameters<typeof findingsEvent<Finding>>[2] = {},
-) => findingsEvent<Finding>("audit", status, overrides);
+  { results = [], ...overrides }: Omit<Partial<JobEvent>, "results"> & { results?: Finding[] } = {},
+) => auditEvent(status, { results: results as unknown as JobEvent["results"], ...overrides });
 
 const stored = (run: string, ids: number[]): JobResults => ({
   run_id: run,

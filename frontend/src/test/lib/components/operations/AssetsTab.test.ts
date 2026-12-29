@@ -8,37 +8,31 @@ import { assetsArtState, assetsThemesState } from "../../../../lib/stores/assets
 import { downloadState } from "../../../../lib/stores/downloadState.svelte";
 import { settingsState } from "../../../../lib/stores/settingsState.svelte";
 import { uiState } from "../../../../lib/stores/uiState.svelte";
-import { renderWithQueryClient, retryEach } from "../../../helpers/render";
-import { answerConfirmation } from "../../../helpers/notifications";
+import { renderWithQueryClient } from "../../../helpers/render";
 import { PERFECT_MATCH_ONLY } from "../../../../generated/settings";
 import {
   appSettings,
   assetsArtEvent,
   assetsSchedule,
   assetsThemesEvent,
-  mediaServers,
   syncEvent,
 } from "../../../helpers/fixtures";
 import { showInSidebar } from "../../../helpers/sidebar";
 
 const startAssets = vi.hoisted(() => vi.fn());
-const stopAssets = vi.hoisted(() => vi.fn());
-const createAssetsSchedule = vi.hoisted(() => vi.fn());
-const updateAssetsSchedule = vi.hoisted(() => vi.fn());
-const deleteAssetsSchedule = vi.hoisted(() => vi.fn());
-const runAssetsSchedule = vi.hoisted(() => vi.fn());
+const stopJob = vi.hoisted(() => vi.fn());
+const createSchedule = vi.hoisted(() => vi.fn());
+const updateSchedule = vi.hoisted(() => vi.fn());
 
 const SAVED_SCHEDULE = assetsSchedule();
 
 const schedules = vi.hoisted(() => ({ value: [] as unknown[] }));
 
 const reads = vi.hoisted(() => ({
-  listAssetsSchedules: vi.fn(async () => schedules.value),
-  getLibraries: vi.fn(async (options: { query?: { media_type?: string } }) =>
-    options.query?.media_type === "movie"
-      ? [{ id: "1", title: "Movies", media_type: "movie", server_id: 1, count: 1 }]
-      : [],
-  ),
+  listSchedules: vi.fn(async () => schedules.value),
+  getLibraries: vi.fn(async () => [
+    { id: "1", title: "Movies", media_type: "movie", server_id: 1, count: 1 },
+  ]),
   getCatalogStatus: vi.fn(async () => ({ enabled: true })),
   clearJobSnapshot: vi.fn(async () => ({ status: "cleared" })),
   listCollectionGroups: vi.fn(async () => [{ name: "Sagas", set: null }]),
@@ -47,6 +41,7 @@ const reads = vi.hoisted(() => ({
 vi.mock("../../../../generated/rest/sdk.gen", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../generated/rest/sdk.gen")>()),
   ...reads,
+  stopJob,
 }));
 
 vi.mock("../../../../generated/rest/@tanstack/svelte-query.gen", async (importOriginal) => {
@@ -54,26 +49,15 @@ vi.mock("../../../../generated/rest/@tanstack/svelte-query.gen", async (importOr
     await importOriginal<typeof import("../../../../generated/rest/@tanstack/svelte-query.gen")>();
   return {
     ...original,
-    createAssetsScheduleMutation: () => ({
-      mutationFn: ({ body }: { body: unknown }) => createAssetsSchedule(body),
-    }),
-    deleteAssetsScheduleMutation: () => ({
-      mutationFn: ({ path }: { path: { schedule_id: number } }) =>
-        deleteAssetsSchedule(path.schedule_id),
-    }),
-    runAssetsScheduleMutation: () => ({
-      mutationFn: ({ path }: { path: { schedule_id: number } }) =>
-        runAssetsSchedule(path.schedule_id),
+    createScheduleMutation: () => ({
+      mutationFn: ({ body }: { body: unknown }) => createSchedule(body),
     }),
     startAssetsMutation: () => ({
       mutationFn: ({ body }: { body: unknown }) => startAssets(body),
     }),
-    stopAssetsMutation: () => ({
-      mutationFn: (variables?: { body?: unknown }) => stopAssets(variables),
-    }),
-    updateAssetsScheduleMutation: () => ({
+    updateScheduleMutation: () => ({
       mutationFn: ({ body, path }: { body: unknown; path: { schedule_id: number } }) =>
-        updateAssetsSchedule(path.schedule_id, body),
+        updateSchedule(path.schedule_id, body),
     }),
   };
 });
@@ -94,19 +78,15 @@ describe("AssetsPopup", () => {
     syncState.reset();
     downloadState.replaceSnapshot([]);
     startAssets.mockResolvedValue({ art: "started", themes: "started" });
-    stopAssets.mockResolvedValue({ status: "stopping" });
-    createAssetsSchedule.mockResolvedValue({});
-    updateAssetsSchedule.mockResolvedValue({});
-    deleteAssetsSchedule.mockResolvedValue({ status: "deleted" });
-    runAssetsSchedule.mockResolvedValue({ status: "queued" });
+    stopJob.mockResolvedValue({ status: "stopping" });
+    createSchedule.mockResolvedValue({});
+    updateSchedule.mockResolvedValue({});
     schedules.value = [];
     settingsState.load(appSettings());
   });
 
   it("runs art and themes over chosen collection groups", async () => {
-    settingsState.load(
-      appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
-    );
+    settingsState.load(appSettings());
     renderWithQueryClient(OperationsPopup);
     await fireEvent.click(await assetsPanel().findByRole("checkbox", { name: "Sagas" }));
     await fireEvent.click(screen.getByRole("checkbox", { name: "Poster" }));
@@ -124,9 +104,7 @@ describe("AssetsPopup", () => {
   });
 
   it("describes a collections-only schedule without claiming every library", async () => {
-    settingsState.load(
-      appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
-    );
+    settingsState.load(appSettings());
     schedules.value = [
       assetsSchedule({
         config: { ...SAVED_SCHEDULE.config, library_ids: [], all_collections: true },
@@ -142,9 +120,9 @@ describe("AssetsPopup", () => {
   });
 
   it("shows independent downloads alongside the Assets configuration", () => {
-    downloadState.trackQueuedCollectionJob({
-      jobId: "independent-collection",
-      collectionId: 1,
+    downloadState.trackQueued("independent-collection", {
+      asset: "theme",
+      collection_id: 1,
       title: "Movies collection",
     });
     renderWithQueryClient(OperationsPopup);
@@ -157,7 +135,7 @@ describe("AssetsPopup", () => {
       screen.getByRole("tab", { name: /Assets/i }).querySelector(".tab-badge"),
     ).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
-    expect(stopAssets).not.toHaveBeenCalled();
+    expect(stopJob).not.toHaveBeenCalled();
   });
 
   it("runs the complete current sidebar snapshot instead of persisted libraries", async () => {
@@ -176,13 +154,13 @@ describe("AssetsPopup", () => {
     await waitFor(() =>
       expect(startAssets).toHaveBeenCalledWith(
         expect.objectContaining({
-          library_ids: [],
           item_ids: [7, 12, 25],
           include_unmonitored: false,
         }),
       ),
     );
     showInSidebar({ current: { type: "movie", itemIds: [99] } });
+    expect(startAssets.mock.calls[0]?.[0]).not.toHaveProperty("library_ids");
     expect(startAssets.mock.calls[0]?.[0].item_ids).toEqual([7, 12, 25]);
   });
 
@@ -214,9 +192,7 @@ describe("AssetsPopup", () => {
     expect(screen.getByRole("checkbox", { name: /Movies/ })).not.toBeChecked();
     await fireEvent.click(screen.getByRole("button", { name: "Run now" }));
     await waitFor(() =>
-      expect(startAssets).toHaveBeenLastCalledWith(
-        expect.objectContaining({ library_ids: [], item_ids: [25] }),
-      ),
+      expect(startAssets).toHaveBeenLastCalledWith(expect.objectContaining({ item_ids: [25] })),
     );
   });
 
@@ -265,14 +241,14 @@ describe("AssetsPopup", () => {
 
   it("shows a failed stop request while retaining the running job for retry", async () => {
     assetsArtState.apply(assetsArtEvent("started"));
-    stopAssets.mockRejectedValueOnce(new ApiError("Stop unavailable", 503));
+    stopJob.mockRejectedValueOnce(new ApiError("Stop unavailable", 503));
     renderWithQueryClient(OperationsPopup);
     await fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Stop unavailable");
     expect(assetsArtState.running).toBe(true);
     await fireEvent.click(screen.getByRole("button", { name: "Stop" }));
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
-    expect(stopAssets).toHaveBeenCalledTimes(2);
+    expect(stopJob).toHaveBeenCalledTimes(2);
   });
 
   it("starts selected art and theme workflows with shared skip settings", async () => {
@@ -311,12 +287,7 @@ describe("AssetsPopup", () => {
   it("uses current assetsPopup settings for the unified assets request", async () => {
     localStorage.setItem("assetsPopup_artTypes", JSON.stringify(["poster"]));
     localStorage.setItem("assetsPopup_selectedLibraries", JSON.stringify(["1"]));
-    localStorage.setItem("assetsPopup_selectedArtSources", JSON.stringify(["local_art_matching"]));
-    // Stored before Current selection existed: it leads the order.
-    localStorage.setItem(
-      "assetsPopup_artSourceOrder",
-      JSON.stringify(["local_art_matching", "overturedb"]),
-    );
+    localStorage.setItem("assetsPopup_artSources_chosen", '["local_art_matching"]');
     localStorage.setItem("assetsPopup_threshold", "7");
 
     renderWithQueryClient(OperationsPopup);
@@ -349,9 +320,7 @@ describe("AssetsPopup", () => {
     await fireEvent.click(screen.getByText("Stop"));
 
     await waitFor(() => {
-      expect(stopAssets).toHaveBeenCalledWith({
-        body: { art: true, themes: false },
-      });
+      expect(stopJob.mock.calls).toEqual([[{ path: { kind: "assets_art" } }]]);
     });
   });
 
@@ -372,8 +341,9 @@ describe("AssetsPopup", () => {
     await fireEvent.click(screen.getByText("Save schedule"));
 
     await waitFor(() => {
-      expect(createAssetsSchedule).toHaveBeenCalledWith(
+      expect(createSchedule).toHaveBeenCalledWith(
         expect.objectContaining({
+          kind: "assets",
           name: "Nightly",
           enabled: true,
           cron_expression: "0 5 * * *",
@@ -384,23 +354,6 @@ describe("AssetsPopup", () => {
         }),
       );
     });
-  });
-
-  it("keeps the save button disabled until the schedule is runnable", async () => {
-    renderWithQueryClient(OperationsPopup);
-    await screen.findByRole("checkbox", { name: /Movies/ });
-
-    const save = screen.getByText("Save schedule");
-    expect(save).toBeDisabled();
-
-    await fireEvent.click(screen.getByRole("checkbox", { name: "Select all libraries" }));
-    await fireEvent.click(screen.getByRole("checkbox", { name: "Poster" }));
-    expect(save).toBeDisabled();
-
-    await fireEvent.input(screen.getByPlaceholderText("Nightly assets"), {
-      target: { value: "Nightly" },
-    });
-    await waitFor(() => expect(save).toBeEnabled());
   });
 
   it("loads a saved schedule back into the configuration form", async () => {
@@ -422,7 +375,7 @@ describe("AssetsPopup", () => {
     expect(screen.getByText(/Art sources:\s*OvertureDB, Current selection/)).toBeInTheDocument();
     await fireEvent.click(screen.getByText("Update schedule"));
     await waitFor(() =>
-      expect(updateAssetsSchedule).toHaveBeenCalledWith(
+      expect(updateSchedule).toHaveBeenCalledWith(
         5,
         expect.objectContaining({
           config: expect.objectContaining({
@@ -467,15 +420,6 @@ describe("AssetsPopup", () => {
     );
   });
 
-  it("runs a saved schedule on demand", async () => {
-    schedules.value = [SAVED_SCHEDULE];
-    renderWithQueryClient(OperationsPopup);
-
-    await fireEvent.click(await screen.findByLabelText("Run schedule"));
-
-    await waitFor(() => expect(runAssetsSchedule).toHaveBeenCalledWith(5));
-  });
-
   it("preserves settings when library loading fails and supports retry", async () => {
     localStorage.setItem("assetsPopup_selectedLibraries", '["1"]');
     localStorage.setItem("assetsPopup_artTypes", '["poster"]');
@@ -491,15 +435,12 @@ describe("AssetsPopup", () => {
   });
 
   it("preserves preferred sources while catalog status is unavailable", async () => {
-    localStorage.setItem("assetsPopup_selectedArtSources", '["overturedb"]');
+    localStorage.setItem("assetsPopup_artSources_chosen", '["overturedb"]');
     reads.getCatalogStatus.mockRejectedValueOnce(new Error("Catalog unavailable"));
     renderWithQueryClient(OperationsPopup);
     await assetsPanel().findByText("Catalog unavailable");
     await screen.findByRole("checkbox", { name: /Movies/ });
-    // OvertureDB stays chosen; Current selection always is.
-    expect(localStorage.getItem("assetsPopup_selectedArtSources")).toBe(
-      '["current_selection","overturedb"]',
-    );
+    expect(localStorage.getItem("assetsPopup_artSources_chosen")).toBe('["overturedb"]');
   });
 
   it("shows the stop button immediately upon starting without getting stuck on starting", async () => {
@@ -524,24 +465,20 @@ describe("AssetsPopup", () => {
     startAssets.mockRejectedValueOnce(new ApiError("Wait for full sync to finish", 409));
     renderWithQueryClient(OperationsPopup);
     const library = await screen.findByRole("checkbox", { name: /Movies/ });
-    const body = document.querySelector(".popup-body")!;
 
     // Record every frame-visible change the start attempt makes to the popup.
     const changes: string[] = [];
     const observer = new MutationObserver((records) => {
       for (const record of records) {
-        if (record.type === "attributes" && body.classList.contains("fill")) changes.push("fill");
         for (const node of record.removedNodes) if (node.contains(library)) changes.push("form");
         for (const node of record.addedNodes) {
           if (/Starting|Stop|Clear results/.test(node.textContent ?? "")) changes.push("results");
         }
       }
     });
-    observer.observe(body.closest("dialog") as HTMLElement, {
+    observer.observe(screen.getByRole("dialog"), {
       subtree: true,
       childList: true,
-      attributes: true,
-      attributeFilter: ["class"],
     });
 
     await fireEvent.click(screen.getByRole("button", { name: "Run now" }));
@@ -561,18 +498,18 @@ describe("AssetsPopup", () => {
     await screen.findByRole("checkbox", { name: /Movies/ });
 
     expect(screen.getByRole("button", { name: "Run now" })).toBeDisabled();
-    expect(screen.getByRole("status")).toHaveTextContent("Wait for the full sync to finish.");
+    expect(screen.getByRole("status")).toHaveTextContent("Wait for Sync to finish.");
 
     syncState.apply(syncEvent("completed"));
     await waitFor(() => expect(screen.getByRole("button", { name: "Run now" })).toBeEnabled());
-    expect(screen.queryByText("Wait for the full sync to finish.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Wait for Sync to finish.")).not.toBeInTheDocument();
   });
 
   it("keeps showing Stopping from the accepted stop until the run ends", async () => {
     assetsArtState.apply(assetsArtEvent("started", { total: 1 }));
     renderWithQueryClient(OperationsPopup);
     await fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
-    await waitFor(() => expect(stopAssets).toHaveBeenCalled());
+    await waitFor(() => expect(stopJob).toHaveBeenCalled());
     const stopping = await screen.findByRole("button", { name: "Stopping..." });
     // The stop request has settled; only the end of the run clears "Stopping".
     await waitFor(() => expect(queryClient.isMutating()).toBe(0));
@@ -695,7 +632,7 @@ describe("AssetsPopup", () => {
     renderWithQueryClient(OperationsPopup);
     await fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
     await waitFor(() =>
-      expect(stopAssets).toHaveBeenCalledWith({ body: { art: false, themes: true } }),
+      expect(stopJob).toHaveBeenLastCalledWith({ path: { kind: "assets_themes" } }),
     );
     expect(assetsArtState.stopping).toBe(false);
     assetsThemesState.apply(
@@ -706,57 +643,8 @@ describe("AssetsPopup", () => {
     await waitFor(() => expect(reads.clearJobSnapshot).toHaveBeenCalledTimes(2));
   });
 
-  it("says when a schedule lacks a name or a time", async () => {
-    renderWithQueryClient(OperationsPopup);
-    await screen.findByRole("checkbox", { name: /Movies/ });
-    await fireEvent.click(screen.getByRole("checkbox", { name: "Select all libraries" }));
-    await fireEvent.click(screen.getByRole("checkbox", { name: "Poster" }));
-    const save = screen.getByRole("button", { name: "Save schedule" });
-    expect(save).toHaveAttribute("title", "Name the schedule");
-    await fireEvent.input(screen.getByPlaceholderText("Nightly assets"), {
-      target: { value: "Nightly" },
-    });
-    await fireEvent.input(assetsPanel().getByLabelText("Cron expression"), {
-      target: { value: " " },
-    });
-    expect(save).toHaveAttribute("title", "Choose when it runs");
-    expect(save).toBeDisabled();
-  });
-
-  it("shows what a queued or waiting schedule waits for, and removes one", async () => {
-    schedules.value = [
-      assetsSchedule({ id: 1, name: "One", run_status: "queued", waiting_for: "Sync" }),
-      assetsSchedule({ id: 2, name: "Two", run_status: "queued" }),
-      assetsSchedule({ id: 3, name: "Three", run_status: "waiting" }),
-    ];
-    renderWithQueryClient(OperationsPopup);
-    expect(await assetsPanel().findByText("Queued behind Sync")).toBeInTheDocument();
-    expect(assetsPanel().getByText("Queued")).toBeInTheDocument();
-    expect(assetsPanel().getByText("Waiting for a busy job")).toBeInTheDocument();
-
-    await fireEvent.click(assetsPanel().getAllByRole("button", { name: "Remove schedule" })[1]!);
-    await answerConfirmation(true);
-    await waitFor(() => expect(deleteAssetsSchedule).toHaveBeenCalledWith(2));
-  });
-
-  it("turns a schedule off, and reads the schedules again after a failure", async () => {
-    schedules.value = [SAVED_SCHEDULE];
-    reads.listAssetsSchedules.mockRejectedValueOnce(new ApiError("Schedules unavailable", 403));
-    renderWithQueryClient(OperationsPopup);
-    await retryEach("Schedules");
-    await fireEvent.click(await assetsPanel().findByRole("checkbox", { name: "Nightly" }));
-    await waitFor(() =>
-      expect(updateAssetsSchedule).toHaveBeenCalledWith(
-        5,
-        expect.objectContaining({ enabled: false }),
-      ),
-    );
-  });
-
   it("leaves the collections chosen aside while the sidebar's items are", async () => {
-    settingsState.load(
-      appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
-    );
+    settingsState.load(appSettings());
     showInSidebar({ current: { type: "movie", itemIds: [7] } });
     renderWithQueryClient(OperationsPopup);
     const sagas = await assetsPanel().findByRole("checkbox", { name: "Sagas" });

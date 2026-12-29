@@ -1,32 +1,27 @@
-import { createQuery } from "@tanstack/svelte-query";
+import { createQuery, type CreateQueryResult } from "@tanstack/svelte-query";
 import { getCollectionDefaultsOptions } from "../../../generated/rest/@tanstack/svelte-query.gen";
-import type { SvelteMap } from "svelte/reactivity";
-import { SvelteSet } from "svelte/reactivity";
+import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import type {
-  ArtStyle,
-  AutoArtSource,
-  CollectionCreate,
+  CollectionDefaults,
+  CollectionWrite,
   CollectionDimensionRead,
-  CollectionFiltering,
   CollectionGeneratorOutput,
-  CollectionGroupPolicyInput,
-  CollectionMode,
-  CollectionOrder,
-  CollectionPosterStyle,
-  CollectionRuleWriteOutput,
   CustomSetValueOutput,
   FilterGroupOutput,
   LibrarySectionRead,
   MediaType,
-  SyncMode,
 } from "../../../generated/rest/types.gen";
 import {
   availableFields,
   availableOrders,
   emptyGroup,
+  onPlex,
+  type CriteriaTarget,
 } from "../../utils/collections/collectionCriteria";
-import { CollectionOptions as Capabilities, spansPlex } from "../libraries.svelte";
-import { MEDIA_TYPES } from "../../../generated/settings";
+import { CollectionOptions as Capabilities, libraryScope, spansPlex } from "../libraries.svelte";
+import { listOf } from "../../utils/plural";
+import { settingsState } from "../../stores/settingsState.svelte";
+import { MEDIA_TYPES, type DEFAULT_COLLECTION_RULE } from "../../../generated/settings";
 
 /** What takes requests and tags for each media type's titles. */
 export const ARR_NAMES = { movie: "Radarr", show: "Sonarr" } as const satisfies Record<
@@ -34,87 +29,85 @@ export const ARR_NAMES = { movie: "Radarr", show: "Sonarr" } as const satisfies 
   string
 >;
 
-/** Collection policy as a collection, a group and the global defaults hold it. */
-export type PolicyData = {
-  sync_mode?: SyncMode | null;
-  minimum_items?: number | null;
-  delete_below_minimum?: boolean | null;
-  auto_art?: AutoArtSource[] | null;
-  generated_style?: ArtStyle | null;
-  generated_title_only?: boolean | null;
-  overturedb_posters?: CollectionPosterStyle[] | null;
-  backgrounds?: boolean | null;
-  themes?: boolean | null;
-  auto_match_theme?: boolean | null;
-  request_missing?: boolean | null;
-  member_label?: string | null;
-  arr_tag?: string | null;
-  collection_filtering?: CollectionFiltering | null;
-  collection_mode?: CollectionMode | null;
-  order_type?: CollectionOrder | null;
-  visible_home?: boolean | null;
-  visible_shared?: boolean | null;
-  visible_library?: boolean | null;
-  home_order?: number | null;
-  sort_title_format?: string | null;
-  summary_format?: string | null;
-};
-
-/** When collections are active each year, at any level; syncs follow Sync schedules. */
-export type ScheduleData = {
-  active_start_mmdd?: string | null;
-  active_end_mmdd?: string | null;
-  delete_when_inactive?: boolean | null;
-};
+/** The configured Radarr and Sonarr that take titles of *mediaTypes*, or null without any. */
+export function arrNames(mediaTypes: readonly MediaType[]): string | null {
+  const { radarr_configured: movie, sonarr_configured: show } = settingsState.current;
+  const configured = { movie, show };
+  return (
+    listOf(mediaTypes.filter((type) => configured[type]).map((type) => ARR_NAMES[type])) || null
+  );
+}
 
 /** What a new collection form creates. */
 export type DraftKind = "collection" | "set";
 
-/** A set's generator, whose criteria the form always edits in place. */
-export type SetGenerator = CollectionGeneratorOutput & { criteria: FilterGroupOutput };
-/** The defaults a set's group gives its collections. */
-export type SetPolicy = Omit<CollectionGroupPolicyInput, "generator">;
+/** A collection's rule as its form edits it, without the outcome of its last sync. */
+export type EditedRule = typeof DEFAULT_COLLECTION_RULE;
 
-/** Fields and helpers shared between mounted collection editors and unsaved drafts. */
-export type CollectionFormLike = {
-  readonly mediaTypes: MediaType[];
-  readonly options: Capabilities;
-  readonly capabilities: ReturnType<Capabilities["for"]>;
-  readonly lastCriteria: SvelteMap<MediaType, FilterGroupOutput>;
-  readonly orders: CollectionOrder[];
-  rule: CollectionRuleWriteOutput;
-  title: string;
-  collectionGroup: string;
-  tmdbCollectionId: number | null;
-  /** A chosen library is on Plex, so the collection can be smart. */
-  readonly spansPlex: boolean;
-  typeOf: (libraryId: string) => MediaType;
-};
-
-/** Make the criteria Plex's live filter or Overture's, dropping an order the new kind cannot keep. */
-export function switchKind(form: CollectionFormLike, smart: boolean) {
-  form.rule.smart = smart;
-  dropUnoffered(form);
-}
-
-/**
- * Clears what the form no longer offers: smart without a Plex library, then
- * an order the collection's kind and libraries cannot keep.
- */
-export function dropUnoffered(form: CollectionFormLike) {
-  if (form.rule.smart && !form.spansPlex) form.rule.smart = false;
-  const { order_type: order } = form.rule;
-  if (order && !form.orders.includes(order)) form.rule.order_type = null;
-}
-
-/** What a collection form derives from its rule and the libraries it names. */
-export abstract class CollectionRuleForm {
-  abstract rule: CollectionRuleWriteOutput;
-  abstract collectionGroup: string;
+/** What any of these forms edits: how collections are kept, on the libraries it spans. */
+export abstract class PolicyForm {
+  /** What a choice left at Default falls back to. */
+  abstract readonly defaults: CreateQueryResult<CollectionDefaults, unknown>;
   abstract readonly options: Capabilities;
-  abstract typeOf(libraryId: string): MediaType;
+  /** The choices themselves, edited in place. */
+  abstract readonly current: CollectionDefaults;
+  /** The chosen libraries, by Overture's ID. */
+  abstract readonly libraryIds: string[];
+  /** What the chosen libraries hold, movies first. */
+  abstract readonly mediaTypes: MediaType[];
+  /** Plex evaluates the criteria, instead of Overture on each sync. */
+  abstract smart: boolean;
   /** Every library the form can choose from. */
   protected abstract readonly libraries: () => LibrarySectionRead[];
+
+  /** What the libraries of every media type it spans can do. */
+  get capabilities() {
+    return this.options.shared(this.mediaTypes);
+  }
+  get orders() {
+    return availableOrders(this.capabilities, this.smart);
+  }
+  /** Whether it has what only Plex offers: smart collections, visibility and member labels. */
+  get plex() {
+    return onPlex(this.capabilities);
+  }
+  /** Whether some of its libraries are off Plex, where its collections stay regular. */
+  get mixedServers() {
+    return !!this.capabilities?.server_types.some((server) => server !== "plex");
+  }
+  /** What takes requests and tags for the media it covers. */
+  get arr() {
+    return arrNames(this.mediaTypes);
+  }
+
+  /** Make its collections smart or regular, dropping an order the new kind cannot keep. */
+  switchKind(smart: boolean) {
+    this.smart = smart;
+    this.dropUnoffered();
+  }
+
+  /**
+   * Clears what the form no longer offers: smart without a Plex library, then
+   * an order its kind and libraries cannot keep.
+   */
+  dropUnoffered() {
+    if (this.smart && !spansPlex(this.libraries(), this.libraryIds)) this.smart = false;
+    const { order_type: order } = this.current;
+    if (order && !this.orders.includes(order)) this.current.order_type = null;
+  }
+}
+
+/** The form of one collection, which holds its rule. */
+export abstract class CollectionRuleForm extends PolicyForm {
+  abstract rule: EditedRule;
+  abstract title: string;
+  abstract collectionGroup: string;
+  abstract tmdbCollectionId: number | null;
+  /** The saved collection it edits, or null for a new one. */
+  abstract readonly collectionId: number | null;
+  /** Criteria of a library just left, so swapping one for another keeps them. */
+  protected readonly lastCriteria = new SvelteMap<MediaType, FilterGroupOutput>();
+  abstract typeOf(libraryId: string): MediaType;
 
   /** Its group's defaults and its libraries' capabilities; made last, as they read the form at once. */
   protected formQueries() {
@@ -128,74 +121,76 @@ export abstract class CollectionRuleForm {
     };
   }
 
+  get current() {
+    return this.rule;
+  }
   get smart() {
     return this.rule.smart;
   }
-  get spansPlex() {
-    return spansPlex(this.libraries(), this.libraryIds);
+  set smart(smart: boolean) {
+    this.rule.smart = smart;
   }
   get libraryIds() {
     return this.rule.libraries.map((entry) => entry.library_id);
   }
-  /** What the chosen libraries hold, movies first. */
   get mediaTypes(): MediaType[] {
-    return heldTypes(this.libraryIds, (id) => this.typeOf(id));
+    const held = new SvelteSet(this.libraryIds.map((id) => this.typeOf(id)));
+    return MEDIA_TYPES.filter((mediaType) => held.has(mediaType));
   }
-  get capabilities() {
-    return this.options.for(this.mediaTypes[0] ?? "movie");
+  /** What the criteria of one of its libraries can test. */
+  targetOf(libraryId: string): CriteriaTarget {
+    const mediaType = this.typeOf(libraryId);
+    const capabilities = this.options.forLibrary(libraryId, mediaType);
+    const library = this.libraries().find((each) => each.id === libraryId);
+    return {
+      fields: availableFields(capabilities, this.smart),
+      sources: capabilities?.sources ?? [],
+      mediaType,
+      libraryId,
+      scope: library ? libraryScope(library) : libraryId,
+    };
   }
-  /** What takes requests and tags for the chosen libraries. */
-  get arr() {
-    const usable = this.mediaTypes.filter((mediaType) => this.options.for(mediaType).data?.arr);
-    return usable.map((mediaType) => ARR_NAMES[mediaType]).join(" and ") || null;
-  }
-  fieldsFor(libraryId: string) {
-    return availableFields(this.options.forLibrary(libraryId, this.typeOf(libraryId)), this.smart);
-  }
-  get orders() {
-    return availableOrders(this.options.shared(this.mediaTypes), this.smart);
-  }
-}
 
-export function defaultRule(): CollectionRuleWriteOutput {
-  return {
-    libraries: [],
-    smart: false,
-    limit: null,
-    sync_mode: null,
-    minimum_items: null,
-    delete_below_minimum: null,
-    sort_title_format: null,
-    summary_format: null,
-    auto_art: null,
-    generated_style: null,
-    generated_title_only: null,
-    overturedb_posters: null,
-    backgrounds: null,
-    themes: null,
-    auto_match_theme: null,
-    collection_mode: null,
-    collection_filtering: null,
-    visible_home: null,
-    visible_shared: null,
-    visible_library: null,
-    order_type: null,
-    active_start_mmdd: null,
-    active_end_mmdd: null,
-    delete_when_inactive: null,
-    request_missing: null,
-    member_label: null,
-    arr_tag: null,
-    home_order: null,
-  };
+  /** What saving sends: what names the collection, and its rule. */
+  protected body(): CollectionWrite {
+    return {
+      title: this.title.trim(),
+      collection_group: this.collectionGroup.trim(),
+      tmdb_collection_id: this.tmdbCollectionId,
+      rule: $state.snapshot(this.rule),
+    };
+  }
+
+  /** Add a library to the rule, or take it out. */
+  protected chooseLibrary(libraryId: string, chosen: boolean, fallback: FilterGroupOutput) {
+    const mediaType = this.typeOf(libraryId);
+    const leaving = this.rule.libraries.find((entry) => entry.library_id === libraryId);
+    if (chosen === !!leaving) return;
+    if (leaving) this.lastCriteria.set(mediaType, $state.snapshot(leaving.criteria));
+    this.rule.libraries = chosen
+      ? [
+          ...this.rule.libraries,
+          { library_id: libraryId, criteria: this.startingCriteria(mediaType) ?? fallback },
+        ]
+      : this.rule.libraries.filter((entry) => entry.library_id !== libraryId);
+    this.dropUnoffered();
+  }
+
+  /** The criteria a library starts with: another's of its kind, or the last one's. */
+  private startingCriteria(mediaType: MediaType) {
+    const alike = this.rule.libraries.find((entry) => this.typeOf(entry.library_id) === mediaType);
+    return alike
+      ? structuredClone($state.snapshot(alike.criteria))
+      : this.lastCriteria.get(mediaType);
+  }
 }
 
 /** A generator split by *dimension*, starting with what the dimension starts sets with. */
 export function withDimension(
-  generator: SetGenerator,
+  generator: CollectionGeneratorOutput,
   dimension: CollectionDimensionRead,
   mediaTypes: readonly MediaType[],
-): SetGenerator {
+): CollectionGeneratorOutput {
   return {
     ...generator,
     dimension: dimension.dimension,
@@ -217,70 +212,4 @@ export function customValue(mediaTypes: readonly MediaType[]): CustomSetValueOut
     name: "",
     criteria: Object.fromEntries(mediaTypes.map((mediaType) => [mediaType, emptyGroup()])),
   };
-}
-
-export function defaultGenerator(libraryIds: string[] = []): SetGenerator {
-  return {
-    dimension: "decade",
-    library_ids: libraryIds,
-    include: [],
-    exclude: [],
-    top: null,
-    title_format: "{value}s",
-    strip_prefix: "",
-    strip_suffix: "",
-    criteria: emptyGroup(),
-    smart: false,
-    custom_values: [],
-    aliases: [],
-  };
-}
-
-/** Radarr, Sonarr or both, as far as the form's libraries can use them. */
-function heldTypes(libraryIds: string[], typeOf: (id: string) => MediaType): MediaType[] {
-  const held = new SvelteSet(libraryIds.map(typeOf));
-  return MEDIA_TYPES.filter((mediaType) => held.has(mediaType));
-}
-
-/** What a collection form saves: what names the collection, and its rule. */
-export function collectionBody(form: CollectionFormLike): CollectionCreate {
-  return {
-    title: form.title.trim(),
-    collection_group: form.collectionGroup.trim(),
-    tmdb_collection_id: form.tmdbCollectionId,
-    rule: $state.snapshot(form.rule),
-  };
-}
-
-/** The criteria a library starts with: another of its kind's, the last one's, or none. */
-function startingCriteria(
-  form: CollectionFormLike,
-  mediaType: MediaType,
-  fallback: FilterGroupOutput,
-): FilterGroupOutput {
-  const alike = form.rule.libraries.find((entry) => form.typeOf(entry.library_id) === mediaType);
-  return alike
-    ? structuredClone($state.snapshot(alike.criteria))
-    : (form.lastCriteria.get(mediaType) ?? fallback);
-}
-
-/** Add a library to the form's rule, or take it out. */
-export function setLibrary(
-  form: CollectionFormLike,
-  libraryId: string,
-  chosen: boolean,
-  fallback: FilterGroupOutput,
-) {
-  const leaving = form.rule.libraries.find((entry) => entry.library_id === libraryId);
-  if (leaving) form.lastCriteria.set(form.typeOf(libraryId), $state.snapshot(leaving.criteria));
-  form.rule.libraries = chosen
-    ? [
-        ...form.rule.libraries,
-        {
-          library_id: libraryId,
-          criteria: startingCriteria(form, form.typeOf(libraryId), fallback),
-        },
-      ]
-    : form.rule.libraries.filter((entry) => entry.library_id !== libraryId);
-  dropUnoffered(form);
 }

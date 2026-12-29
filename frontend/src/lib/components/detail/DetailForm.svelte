@@ -7,7 +7,6 @@
     description,
     busy,
     children,
-    collapsible = false,
     disabled = false,
   }: {
     title: string;
@@ -16,11 +15,10 @@
     /** Nothing here applies yet, such as before a library is chosen. */
     disabled?: boolean;
     children: Snippet;
-    collapsible?: boolean;
   } = $props();
 </script>
 
-<DetailSection {title} {description} {collapsible} --section-padding="0">
+<DetailSection {title} {description} --section-padding="0">
   <fieldset disabled={busy || disabled} class={{ unavailable: disabled }}>
     <legend class="sr-only">{title}</legend>
     <div class="fields">{@render children()}</div>

@@ -1,9 +1,9 @@
 """The OvertureDB catalog as the catalog view browses and edits it."""
 
+lazy from collections import Counter
 lazy from datetime import datetime
 lazy from typing import Any
 
-lazy from sqlalchemy import ScalarSelect
 lazy from sqlmodel import col, func, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -18,17 +18,20 @@ lazy from overture.catalog_contract.contract import (
     parse_entry_file_stem,
     validate_entry,
 )
-lazy from overture.db.models.catalog import CatalogCollection, CatalogDraft, CatalogItem
+lazy from overture.db.models.catalog import CatalogDraft, StoredEntry
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.session import Database
-lazy from overture.db.stored import stored_id
 lazy from overture.domain import (
     ArtType,
     CatalogMediaType,
     CollectionPosterStyle,
     MediaType,
 )
-lazy from overture.repositories.catalog import CatalogRepository, same_title
+lazy from overture.repositories.catalog import (
+    CatalogRepository,
+    external_ids,
+    same_title,
+)
 lazy from overture.repositories.catalog_drafts import CatalogDraftRepository
 lazy from overture.repositories.media_items import MediaItemRepository
 lazy from overture.schemas.catalog import (
@@ -43,12 +46,10 @@ lazy from overture.schemas.catalog import (
 lazy from overture.services.catalog.entries import (
     COLLECTION_POSTER_FIELD,
     Entry,
-    catalog_collection_entry,
-    catalog_item_entry,
 )
 lazy from overture.services.catalog.issue import contribution_issue
 lazy from overture.services.schedules.store import catalog_enabled
-lazy from overture.utils.art_urls import art_preview_url, refused_art_host
+lazy from overture.utils.art_urls import art_preview_url
 lazy from overture.utils.errors import (
     ConflictError,
     InvalidRequestError,
@@ -73,15 +74,6 @@ def _draft_entries(
 type _Link = tuple[int, dict[str, int | str]]
 
 
-def _identities(entry: Entry) -> list[tuple[str, int | str]]:
-    # ty: ignore[invalid-explicit-return] -- it widens .get() over mixed keys to any value
-    return [
-        (field, value)
-        for field in IDENTITY_FIELDS
-        if (value := entry.get(field)) is not None
-    ]
-
-
 def _proposed(entry: Entry, changes: dict[str, Any]) -> Entry:
     """Return *entry* with *changes*, every artwork link in the catalog's form.
 
@@ -94,9 +86,6 @@ def _proposed(entry: Entry, changes: dict[str, Any]) -> Entry:
     fields: dict[str, Any] = {**entry, **changes}
     if fields.get("youtube_id_overturedb") or not fields.get("no_theme"):
         fields.pop("no_theme", None)
-    for name in ART_FIELDS:
-        if reason := refused_art_host(fields.get(name)):
-            raise InvalidRequestError(reason)
     try:
         for name in ART_FIELDS:
             if url := fields.get(name):
@@ -119,35 +108,22 @@ class CatalogBrowser:
         self._database = database
 
     async def counts(self) -> CatalogCounts:
-        """Count catalog entries and every draft in one database round trip."""
+        """Count the catalog's entries of each kind, and every draft."""
         async with self._database.read_session() as session:
             await _require_enabled(session)
-
-            def items(kind: MediaType) -> ScalarSelect[int]:
-                return (
-                    select(func.count())
-                    .select_from(CatalogItem)
-                    .where(col(CatalogItem.media_type) == kind)
-                    .scalar_subquery()
+            counted = await session.exec(
+                select(StoredEntry.media_type, func.count()).group_by(
+                    col(StoredEntry.media_type)
                 )
-
-            movies, shows, collections, drafts = (
-                await session.exec(
-                    select(
-                        items(MediaType.MOVIE),
-                        items(MediaType.SHOW),
-                        select(func.count())
-                        .select_from(CatalogCollection)
-                        .scalar_subquery(),
-                        select(func.count())
-                        .select_from(CatalogDraft)
-                        .scalar_subquery(),
-                    )
-                )
-            ).one()
-        return CatalogCounts(
-            movies=movies, shows=shows, collections=collections, drafts=drafts
-        )
+            )
+            entries = Counter(dict(counted.all()))
+            drafts = await session.exec(select(func.count()).select_from(CatalogDraft))
+            return CatalogCounts(
+                movies=entries[CatalogMediaType.MOVIE],
+                shows=entries[CatalogMediaType.SHOW],
+                collections=entries[CatalogMediaType.COLLECTION],
+                drafts=drafts.one(),
+            )
 
     async def list_entries(
         self,
@@ -162,20 +138,7 @@ class CatalogBrowser:
         async with self._database.read_session() as session:
             await _require_enabled(session)
             catalog = CatalogRepository(session)
-            if media_type is CatalogMediaType.COLLECTION:
-                entries = [
-                    catalog_collection_entry(row)
-                    for row in await catalog.list_collections()
-                ]
-            else:
-                items = await catalog.list_items(MediaType(media_type))
-                seasons = await catalog.season_posters_by_item_ids(
-                    {item.id for item in items if item.id is not None}
-                )
-                entries = [
-                    catalog_item_entry(item, seasons.get(stored_id(item), {}))
-                    for item in items
-                ]
+            entries = await catalog.list_entries(media_type)
             drafts = await CatalogDraftRepository(session).list_all()
             links = await self._library_links(session, media_type)
             local = await catalog.local_art(
@@ -192,21 +155,14 @@ class CatalogBrowser:
         """Return catalog movie rows with draft overrides for collection members."""
         async with self._database.read_session() as session:
             await _require_enabled(session)
-            items = await CatalogRepository(session).list_items(
-                MediaType.MOVIE, tmdb_ids
+            entries = await CatalogRepository(session).by_tmdb_id(
+                CatalogMediaType.MOVIE, tmdb_ids
             )
             drafts = await CatalogDraftRepository(session).list_all()
         drafted = _draft_entries(drafts, CatalogMediaType.MOVIE)
         return {
-            item.tmdb_id: self._row(
-                catalog_item_entry(item, {}),
-                {},
-                drafted,
-                CollectionPosterStyle.INDIVIDUAL,
-                {},
-            )
-            for item in items
-            if item.tmdb_id is not None
+            tmdb_id: self._row(entry, {}, drafted, CollectionPosterStyle.INDIVIDUAL, {})
+            for tmdb_id, entry in entries.items()
         }
 
     @staticmethod
@@ -217,8 +173,8 @@ class CatalogBrowser:
         posters: CollectionPosterStyle,
         local: dict[int, dict[str, str]],
     ) -> CatalogEntryRow:
-        identities = _identities(entry)
-        ours = dict(identities)
+        ours = external_ids(entry)
+        identities = ours.items()
         link = next(
             (
                 links[key][0]
@@ -263,11 +219,9 @@ class CatalogBrowser:
         """Return what the library holds for each identity: an item or collection."""
         if media_type is not CatalogMediaType.COLLECTION:
             return await MediaItemRepository(session).visible_ids_by_identity(
-                MediaType(media_type), _identities(entry) if entry else None
+                MediaType(media_type), external_ids(entry).items() if entry else None
             )
-        stmt = select(MediaCollection).where(
-            col(MediaCollection.last_synced_at).is_not(None)
-        )
+        stmt = select(MediaCollection)
         if entry is not None:
             stmt = stmt.where(
                 col(MediaCollection.tmdb_collection_id) == entry["tmdb_id"]
@@ -285,7 +239,7 @@ class CatalogBrowser:
         self, session: AsyncSession, media_type: CatalogMediaType, entry: Entry
     ) -> CatalogEntryDetail:
         draft = await CatalogDraftRepository(session).find(
-            media_type, _identities(entry)
+            media_type, external_ids(entry).items()
         )
         links = await self._library_links(session, media_type, entry)
         local = await CatalogRepository(session).local_art(
@@ -332,9 +286,11 @@ class CatalogBrowser:
         async with self._database.write_session() as session:
             entry = await _entry(session, media_type, entry_key)
             repository = CatalogDraftRepository(session)
-            draft = await repository.find(media_type, _identities(entry))
+            draft = await repository.find(media_type, external_ids(entry).items())
             proposed = _proposed(draft.entry if draft else entry, changes)
-            conflicting = await repository.find(media_type, _identities(proposed))
+            conflicting = await repository.find(
+                media_type, external_ids(proposed).items()
+            )
             if conflicting is not None and (
                 draft is None or conflicting.id != draft.id
             ):
@@ -366,7 +322,7 @@ class CatalogBrowser:
         async with self._database.write_session() as session:
             entry = await _entry(session, media_type, entry_key)
             draft = await CatalogDraftRepository(session).find(
-                media_type, _identities(entry)
+                media_type, external_ids(entry).items()
             )
             if draft is not None:
                 await session.delete(draft)
@@ -385,7 +341,7 @@ class CatalogBrowser:
                     entry = await _entry(session, media_type, entry_key)
                 except NotFoundError:
                     continue
-                draft = await drafts.find(media_type, _identities(entry))
+                draft = await drafts.find(media_type, external_ids(entry).items())
                 if draft is not None and _discardable(draft, body.exported_at):
                     await session.delete(draft)
                     discarded += 1
@@ -422,22 +378,10 @@ async def _entry(
         field, value = parse_entry_file_stem(entry_key)
     except ValueError as exc:
         raise NotFoundError("Catalog entry not found") from exc
-    catalog = CatalogRepository(session)
-    if media_type is CatalogMediaType.COLLECTION:
-        found = (
-            await catalog.collections_by_tmdb_id({value})
-            if field == "tmdb_id" and isinstance(value, int)
-            else {}
-        )
-        if found:
-            return catalog_collection_entry(next(iter(found.values())))
-    elif item := await catalog.find_item(MediaType(media_type), field, value):
-        seasons = await catalog.list_seasons(stored_id(item))
-        return catalog_item_entry(
-            item,
-            {s.season_num: s.poster_url for s in seasons if s.poster_url},
-        )
-    raise NotFoundError("Catalog entry not found")
+    entry = await CatalogRepository(session).find(media_type, field, value)
+    if entry is None:
+        raise NotFoundError("Catalog entry not found")
+    return entry
 
 
 async def _require_enabled(session: AsyncSession) -> None:

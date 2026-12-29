@@ -70,8 +70,3 @@ def upgrade() -> None:
                     f"WHERE json_type({column}) = 'null'"
                 )
     _recreate_checks("json_valid({column}) AND json_type({column}) != 'null'")
-
-
-def downgrade() -> None:
-    """Admit JSON's null again; SQL NULL reads the same to the earlier schema."""
-    _recreate_checks("json_valid({column})")

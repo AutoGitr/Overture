@@ -11,27 +11,23 @@ lazy from overture.catalog_contract.contract import (
     PRESET_ISSUE_FORM,
     PRESET_ISSUE_FORM_FIELDS,
     Entry,
+    replaced_fields,
+    season_posters,
     validate_entry,
 )
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.session import Database
-lazy from overture.db.stored import stored_id
 lazy from overture.db.tables import related
+lazy from overture.domain import CatalogMediaType
 lazy from overture.repositories.catalog import CatalogRepository
 lazy from overture.schemas.catalog import ContributionIssue
 lazy from overture.schemas.collection_presets import PresetExport
-lazy from overture.services.catalog.entries import (
-    catalog_collection_entry,
-    catalog_item_entry,
-)
 lazy from overture.services.catalog.export import (
-    collection_entry,
-    collection_refusals,
-    item_entry,
-    refusals,
+    collection_contribution,
+    item_contribution,
 )
-lazy from overture.services.catalog.lookup import find_public_item
+lazy from overture.services.catalog.lookup import find_entry
 lazy from overture.services.catalog.remote import OVERTUREDB_REPO_URL
 lazy from overture.utils.errors import NotFoundError
 
@@ -58,50 +54,35 @@ _REPLACED = frozendict(
         "poster_url_matte": "matte poster",
         "poster_url_overlay": "overlay poster",
         "background_url": "background",
-        "seasons": "seasons",
         "youtube_id_overturedb": "theme",
     }
 )
-
-
-def _season_posters(entry: Entry) -> dict[int, str]:
-    return {
-        season["season_num"]: season["poster_url"]
-        for season in entry.get("seasons", [])
-    }
 
 
 def _form_value(field: str, entry: Entry) -> str:
     """What the form's field for *field* is filled with; empty for nothing."""
     if field == "seasons":
         return "\n".join(
-            f"{number}={url}" for number, url in _season_posters(entry).items()
+            f"{number}={url}" for number, url in season_posters(entry).items()
         )
     value = entry.get(field)
     return "" if value is None else str(value)
 
 
-def _replacement(field: str, label: str, entry: Entry, current: Entry) -> str | None:
-    """How the reason names *field* when *entry* replaces what *current* holds."""
-    if field == "seasons":
-        held = _season_posters(current)
-        numbers = [
-            str(number)
-            for number, url in _season_posters(entry).items()
-            if held.get(number) not in {None, url}
-        ]
-        return f"season {', '.join(numbers)} posters" if numbers else None
-    old, new = current.get(field), entry.get(field)
-    return label if None not in {old, new} and old != new else None
-
-
 def _replaced(entry: Entry, current: Entry) -> list[str]:
-    """What *entry* changes that OvertureDB already holds, in form order."""
-    return [
-        text
-        for field, label in _REPLACED.items()
-        if (text := _replacement(field, label, entry, current))
+    """What *entry* replaces of what OvertureDB holds, as the reason names it."""
+    fields = replaced_fields(current, entry)
+    seasons = [
+        number for name in fields if (number := name.removeprefix("seasons.")) != name
     ]
+    return [
+        *(_REPLACED[name] for name in fields if name in _REPLACED),
+        *([f"season {', '.join(seasons)} posters"] if seasons else []),
+    ]
+
+
+def _issue_url(query: dict[str, str]) -> str:
+    return f"{OVERTUREDB_REPO_URL}/issues/new?{urlencode(query)}"
 
 
 def contribution_issue(
@@ -142,11 +123,11 @@ def contribution_issue(
         )
     if entry.get("no_theme"):
         notes.append("Tick No theme on the form")
-    url = f"{OVERTUREDB_REPO_URL}/issues/new?{urlencode(query)}"
+    url = _issue_url(query)
     if len(url) > MAX_ISSUE_URL_LENGTH and query.pop(
         ISSUE_FORM_FIELDS["seasons"], None
     ):
-        url = f"{OVERTUREDB_REPO_URL}/issues/new?{urlencode(query)}"
+        url = _issue_url(query)
         notes.append(
             "Add the season posters under Season posters, as the exported "
             "catalog file lists them: the link cannot carry so many"
@@ -184,10 +165,10 @@ def preset_issue(
         ),
         *exported.warnings,
     ]
-    url = f"{OVERTUREDB_REPO_URL}/issues/new?{urlencode(query)}"
+    url = _issue_url(query)
     if len(url) > MAX_ISSUE_URL_LENGTH:
         del query[PRESET_ISSUE_FORM_FIELDS["file"]]
-        url = f"{OVERTUREDB_REPO_URL}/issues/new?{urlencode(query)}"
+        url = _issue_url(query)
         notes.append("Attach the exported file under Preset file")
     notes.append("Describe the preset and choose its category")
     if source is not None:
@@ -216,22 +197,8 @@ class CatalogIssues:
             ).first()
             if item is None:
                 raise NotFoundError("Item not found")
-            current = None
-            if (public := await find_public_item(session, item)) is not None:
-                seasons = await CatalogRepository(session).list_seasons(
-                    stored_id(public)
-                )
-                current = catalog_item_entry(
-                    public,
-                    {
-                        season.season_num: season.poster_url
-                        for season in seasons
-                        if season.poster_url
-                    },
-                )
-        return contribution_issue(
-            item_entry(item), refusals(item.title, item), current=current
-        )
+            current = await find_entry(session, item)
+        return contribution_issue(*item_contribution(item), current=current)
 
     async def for_collection(self, collection_id: int) -> ContributionIssue:
         """Return the issue contributing a library collection's art and theme."""
@@ -244,12 +211,8 @@ class CatalogIssues:
                     reason="Only collections matched to a TMDB collection are in "
                     "OvertureDB"
                 )
-            catalog = await CatalogRepository(session).collections_by_tmdb_id(
-                {row.tmdb_collection_id}
+            catalog = await CatalogRepository(session).by_tmdb_id(
+                CatalogMediaType.COLLECTION, {row.tmdb_collection_id}
             )
         held = catalog.get(row.tmdb_collection_id)
-        return contribution_issue(
-            collection_entry(row, held),
-            collection_refusals(row),
-            current=catalog_collection_entry(held) if held else None,
-        )
+        return contribution_issue(*collection_contribution(row, held), current=held)

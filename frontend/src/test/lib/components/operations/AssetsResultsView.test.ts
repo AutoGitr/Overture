@@ -83,7 +83,7 @@ describe("AssetsResultsView", () => {
     assetsThemesState.apply(
       assetsThemesEvent("progress", { done: 1, settled: 0, log_targets: { Queued: 1 } }),
     );
-    downloadState.handleStarted(itemDownload("art-1", 1, "started"));
+    downloadState.apply(itemDownload("art-1", 1, "started"));
     await tick();
     expect(within(panel("Art")).getAllByText("Idle")).toHaveLength(1);
     expect(within(panel("Themes")).getAllByText("Idle")).toHaveLength(1);

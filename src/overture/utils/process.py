@@ -9,26 +9,21 @@ lazy from collections.abc import Awaitable, Callable, Sequence
 lazy from dataclasses import dataclass
 
 lazy from overture.utils.errors import OvertureError
-lazy from overture.utils.windows_job import WindowsJob
+lazy from overture.utils.threads import finish
 
 logger = logging.getLogger(__name__)
-#: ffprobe and audio fingerprint processes at once; they are CPU bound.
-PROBE_SLOTS = asyncio.Semaphore(os.process_cpu_count() or 2)
 _MAX_OUTPUT = 4 * 1024 * 1024
 _MAX_LINE = 1024 * 1024
 _TAIL_BYTES = 16 * 1024
-_CREATE_SUSPENDED = 0x4
 #: The variables a process Overture starts is given: where programs, homes and
-#: temporary files are, language and zone, proxies and certificate stores, how
-#: Python starts, and what Windows needs. Everything else, such as API keys and
-#: the password hash, stays out of reach of programs that fetch from the
-#: internet and of the scripts they run.
+#: temporary files are, language and zone, proxies and certificate stores, and how
+#: Python starts. Everything else, such as API keys and the password hash, stays
+#: out of reach of programs that fetch from the internet and of the scripts they
+#: run.
 _CHILD_VARIABLES = frozenset(
     {
         "PATH",
-        "PATHEXT",
         "HOME",
-        "USERPROFILE",
         "TMPDIR",
         "TEMP",
         "TMP",
@@ -51,19 +46,13 @@ _CHILD_VARIABLES = frozenset(
         "PYTHONSAFEPATH",
         "PYTHONDONTWRITEBYTECODE",
         "PYTHONUNBUFFERED",
-        "SYSTEMROOT",
-        "WINDIR",
-        "COMSPEC",
-        "APPDATA",
-        "LOCALAPPDATA",
-        "PROGRAMDATA",
     }
 )
 
 
 def child_environment() -> dict[str, str]:
     """Return the part of Overture's environment a process it starts is given."""
-    # Windows names its variables in any case, and so may a proxy's.
+    # A proxy's variables are read in either case.
     return {
         name: value
         for name, value in os.environ.items()
@@ -86,131 +75,32 @@ class ProcessResult:
     error_tail: str
 
 
-async def _terminate(proc: asyncio.subprocess.Process, job: WindowsJob | None) -> None:
-    if os.name == "nt":
-        if job is not None:
-            job.close()
-        elif proc.returncode is None:
-            killer = await asyncio.create_subprocess_exec(
-                "taskkill",
-                "/PID",
-                str(proc.pid),
-                "/T",
-                "/F",
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.DEVNULL,
-                env=child_environment(),
-            )
-            await killer.wait()
-    else:
-        with contextlib.suppress(ProcessLookupError):
-            os.killpg(proc.pid, signal.SIGKILL)
-    if proc.returncode is None:
-        with contextlib.suppress(ProcessLookupError):
-            proc.kill()
+async def _terminate(proc: asyncio.subprocess.Process) -> None:
+    """Kill the process and everything it started, and wait until it is gone."""
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(proc.pid, signal.SIGKILL)
     await proc.wait()
 
 
 async def _read(
-    stream: asyncio.StreamReader | None,
-    *,
-    output: bytearray | None,
-    tail: bytearray | None,
-    progress: asyncio.Queue[str] | None,
+    stream: asyncio.StreamReader,
+    keep: Callable[[bytes], None],
+    on_line: Callable[[str], Awaitable[None]] | None,
 ) -> None:
-    if stream is None:
-        raise OSError("Subprocess output pipe unavailable")
-    pending: bytearray = bytearray()
-    while chunk := await stream.read(64 * 1024):
-        if tail is not None:
-            tail.extend(chunk)
-            del tail[:-_TAIL_BYTES]
-        if output is not None:
-            if len(output) + len(chunk) > _MAX_OUTPUT:
-                raise OvertureError("Subprocess output exceeds safety limit")
-            output.extend(chunk)
-        if progress is not None:
-            pending.extend(chunk)
-            while b"\n" in pending:
-                boundary = pending.index(b"\n")
-                line = pending.take_bytes(boundary + 1)[:-1]
-                if len(line) > _MAX_LINE:
-                    raise OvertureError("Subprocess output line exceeds safety limit")
-                if progress.full():
-                    progress.get_nowait()
-                progress.put_nowait(line.decode(errors="replace").strip())
-            if len(pending) > _MAX_LINE:
-                raise OvertureError("Subprocess output line exceeds safety limit")
-
-
-async def _report(
-    progress: asyncio.Queue[str], on_line: Callable[[str], Awaitable[None]]
-) -> None:
+    """Hand *stream* to *keep* until it ends, by the line when *on_line* wants it."""
     while True:
-        line = await progress.get()
         try:
-            await on_line(line)
-        except Exception:
-            logger.exception("Subprocess progress delivery failed")
-
-
-async def _spawn_owned(
-    args: Sequence[str],
-) -> tuple[asyncio.subprocess.Process, bool]:
-    """Finish process acquisition even if its requester is cancelled."""
-    spawn = asyncio.create_task(
-        asyncio.create_subprocess_exec(
-            *args,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            env=child_environment(),
-            start_new_session=os.name != "nt",
-            creationflags=_CREATE_SUSPENDED if os.name == "nt" else 0,
-        )
-    )
-    cancelled = False
-    while not spawn.done():
-        try:
-            await asyncio.shield(spawn)
-        except asyncio.CancelledError:
-            cancelled = True
-    return spawn.result(), cancelled
-
-
-async def _finish_owned(
-    proc: asyncio.subprocess.Process,
-    job: WindowsJob | None,
-    readers: list[asyncio.Task[None]],
-    reporter: asyncio.Task[None] | None,
-    primary: BaseException | None,
-) -> None:
-    cleanup = asyncio.create_task(_terminate(proc, job))
-    cancelled = False
-    try:
-        while not cleanup.done():
+            chunk = await (stream.readline() if on_line else stream.read(_MAX_LINE))
+        except ValueError as exc:
+            raise OvertureError("Subprocess output line exceeds safety limit") from exc
+        if not chunk:
+            return
+        keep(chunk)
+        if on_line:
             try:
-                await asyncio.shield(cleanup)
-            except asyncio.CancelledError:
-                cancelled = True
-        cleanup.result()
-    except Exception:
-        if primary is None:
-            raise
-        logger.exception("Subprocess cleanup failed after operation error")
-    finally:
-        if reporter is not None:
-            reporter.cancel()
-        for reader in readers:
-            reader.cancel()
-        for task in [*readers, *([reporter] if reporter is not None else [])]:
-            try:
-                await task
-            except asyncio.CancelledError:
-                pass
+                await on_line(chunk.decode(errors="replace").strip())
             except Exception:
-                logger.debug("Subprocess reader failed", exc_info=True)
-    if cancelled and primary is None:
-        raise asyncio.CancelledError
+                logger.exception("Subprocess progress delivery failed")
 
 
 async def run_process(
@@ -218,48 +108,48 @@ async def run_process(
     *,
     deadline: float,
     on_line: Callable[[str], Awaitable[None]] | None = None,
-    capture: bool = True,
 ) -> ProcessResult:
-    """Drain both pipes independently of optional, coalesced progress delivery."""
-    proc, cancelled = await _spawn_owned(args)
-    job: WindowsJob | None = None
+    """Run a program to its end, and leave nothing it started behind.
+
+    With *on_line*, each line it writes goes there as it comes, and the result
+    holds no output.
+
+    Raises:
+        TimeoutError: When it is not done within *deadline* seconds.
+        OvertureError: When it writes more than Overture is ready to hold.
+    """
     output = bytearray()
     tail = bytearray()
-    progress: asyncio.Queue[str] = asyncio.Queue(1)
-    reporter: asyncio.Task[None] | None = None
-    readers: list[asyncio.Task[None]] = []
-    primary: BaseException | None = None
+
+    def keep_output(chunk: bytes) -> None:
+        if on_line is None:
+            output.extend(chunk)
+        if len(output) > _MAX_OUTPUT:
+            raise OvertureError("Subprocess output exceeds safety limit")
+
+    def keep_tail(chunk: bytes) -> None:
+        tail.extend(chunk)
+        del tail[:-_TAIL_BYTES]
+
+    proc = await asyncio.create_subprocess_exec(
+        *args,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        limit=_MAX_LINE,
+        env=child_environment(),
+        start_new_session=True,
+    )
+    readers = [
+        asyncio.create_task(_read(stream, keep, on_line))
+        for stream, keep in ((proc.stdout, keep_output), (proc.stderr, keep_tail))
+        if stream is not None
+    ]
     try:
-        if os.name == "nt":
-            job = WindowsJob(proc.pid)
-        if cancelled:
-            raise asyncio.CancelledError  # ruff: ignore[raise-within-try] -- the cancellation the spawn held back, raised where the process is cleaned up
-        if on_line is not None:
-            reporter = asyncio.create_task(_report(progress, on_line))
-        readers = [
-            asyncio.create_task(
-                _read(
-                    proc.stdout,
-                    output=output if capture else None,
-                    tail=None,
-                    progress=progress if on_line else None,
-                )
-            ),
-            asyncio.create_task(
-                _read(
-                    proc.stderr,
-                    output=None,
-                    tail=tail,
-                    progress=progress if on_line else None,
-                )
-            ),
-        ]
         async with asyncio.timeout(deadline):
             await asyncio.gather(*readers)
             code = await proc.wait()
-        return ProcessResult(code, output.take_bytes(), tail.decode(errors="replace"))
-    except BaseException as exc:
-        primary = exc
-        raise
     finally:
-        await _finish_owned(proc, job, readers, reporter, primary)
+        for reader in readers:
+            reader.cancel()
+        await finish(_terminate(proc))
+    return ProcessResult(code, output.take_bytes(), tail.decode(errors="replace"))

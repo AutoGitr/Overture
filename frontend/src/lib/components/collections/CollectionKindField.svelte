@@ -5,13 +5,13 @@
   let {
     smart = $bindable(),
     mixedServers,
-    decidedBy = null,
+    setDecides = false,
   }: {
     smart: boolean;
     /** Some libraries are on Jellyfin or Emby, which keep the collection regular. */
     mixedServers: boolean;
-    /** What decides the type instead of this control, such as the collection's set. */
-    decidedBy?: string | null;
+    /** The collection is one that a set makes, which decides the type instead of this control. */
+    setDecides?: boolean;
   } = $props();
 
   const KINDS = [
@@ -21,7 +21,7 @@
 
   let hint = $derived(
     [
-      decidedBy,
+      setDecides && "Its group's set decides whether its collections are smart.",
       smart
         ? "Plex evaluates it live, per user, with every Plex filter. Conditions Plex has no filter for, such as lists, tags and TMDB facts, label the items they match so Plex can filter on the labels; Overture refreshes those labels on each sync."
         : "Overture evaluates it on each sync from the library metadata, TMDB facts and lists it stored, so play state is as of the last library sync.",
@@ -39,7 +39,7 @@
   <SegmentedControl
     label="Collection type"
     options={KINDS}
-    disabled={decidedBy !== null}
+    disabled={setDecides}
     bind:value={() => (smart ? "smart" : "regular"), (kind) => (smart = kind === "smart")}
   />
 </FieldRow>

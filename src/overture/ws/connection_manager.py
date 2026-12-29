@@ -1,10 +1,4 @@
-"""WebSocket ConnectionManager - broadcasts events to all connected clients.
-
-This is the transport. Events arrive already validated and redacted by
-:class:`~overture.ws.emitter.WebSocketEventEmitter`, and the realtime snapshot
-redacts itself as it is serialised. Nothing here inspects a payload, so
-redaction happens once rather than on every hop it takes.
-"""
+"""The WebSocket clients, and the numbered stream of events each is sent."""
 
 lazy import asyncio
 lazy import json
@@ -18,6 +12,7 @@ lazy from fastapi import WebSocketDisconnect
 
 lazy from overture.schemas.realtime import RealtimeSnapshot
 lazy from overture.utils.types import JsonValue
+lazy from overture.ws.events import validate_event_payload
 
 logger = logging.getLogger(__name__)
 _SEND_TIMEOUT_SECONDS = 5.0
@@ -50,29 +45,30 @@ class ClientConnection(Protocol):
         ...
 
 
+#: Builds the realtime snapshot at an event-stream epoch and sequence. It reads
+#: process-local state before it first waits: what is published after that is
+#: newer than the snapshot, so the client applies it on top.
+type SnapshotCapture = Callable[[str, int], Awaitable[RealtimeSnapshot]]
+
+
 @dataclass(slots=True)
 class _Connection:
     session_hash: str | None = None
+    #: Set once the client may be sent anything, to what builds its first frame.
+    admitted: asyncio.Future[SnapshotCapture] = field(
+        default_factory=lambda: asyncio.get_running_loop().create_future()
+    )
     close_code: int = 1013
-    #: Frames waiting for the writer, each with the bytes it counts for.
+    #: Frames waiting for the writer, each with its size in bytes.
     queue: asyncio.Queue[tuple[str, int]] = field(
         default_factory=lambda: asyncio.Queue(_MAX_MESSAGES)
     )
     queued_bytes: int = 0
-    writer: asyncio.Task[None] | None = None
-
-
-type EventBuilder = Callable[[], tuple[str, JsonValue] | None]
-
-#: Builds the realtime snapshot at an event-stream epoch and sequence. The call
-#: reads process-local state while the stream is paused; awaiting what it
-#: returns reads the rest. Events published meanwhile are newer than the
-#: snapshot, so the client replays them instead of taking them as included.
-type SnapshotCapture = Callable[[str, int], Awaitable[RealtimeSnapshot]]
+    writer: asyncio.Task[None] = field(init=False)
 
 
 class ConnectionManager:
-    """Manages WebSocket connections and broadcasts events."""
+    """Owns the open connections and publishes events to them."""
 
     def __init__(
         self,
@@ -85,14 +81,13 @@ class ConnectionManager:
         self._closed = False
         self._send_timeout = send_timeout
         self._ping_interval = ping_interval
-        self._event_lock = asyncio.Lock()
         self._epoch = uuid4().hex
         self._sequence = 0
 
     async def connect(
         self, websocket: ClientConnection, *, session_hash: str | None = None
     ) -> None:
-        """Accept a client and start sending it events."""
+        """Accept a client, which is sent nothing until it is admitted."""
         if self._closed:
             raise RuntimeError("WebSocket service is stopping")
         await websocket.accept()
@@ -103,10 +98,16 @@ class ConnectionManager:
         state.writer.add_done_callback(self._writer_done)
         logger.debug("WebSocket connected (%d open)", len(self._connections))
 
+    def admit(self, websocket: ClientConnection, capture: SnapshotCapture) -> None:
+        """Send a client the snapshot *capture* builds, then every newer event."""
+        state = self._connections.get(websocket)
+        if state is not None:
+            state.admitted.set_result(capture)
+
     def disconnect(self, websocket: ClientConnection) -> None:
         """Stop sending to a client."""
         state = self._connections.pop(websocket, None)
-        if state is not None and state.writer is not None:
+        if state is not None:
             state.writer.cancel()
         logger.debug("WebSocket disconnected (%d open)", len(self._connections))
 
@@ -117,73 +118,45 @@ class ConnectionManager:
                 state.close_code = 4001
                 self.disconnect(websocket)
 
-    async def broadcast(
-        self,
-        event: str,
-        data: JsonValue = None,
-        *,
-        before_publish: Callable[[], None] | None = None,
-    ) -> None:
-        """Send an event to all connected clients."""
-        async with self._event_lock:
-            if before_publish is not None:
-                before_publish()
-            self._broadcast_unlocked(event, data)
+    def publish(self, event: str, payload: object = None) -> None:
+        """Send a registered event to every client, checked against its schema.
 
-    async def broadcast_built(self, builder: EventBuilder) -> None:
-        """Mutate a projection and broadcast its resulting event under one lock."""
-        async with self._event_lock:
-            if (built := builder()) is not None:
-                self._broadcast_unlocked(*built)
-
-    async def build_snapshot(self, capture: SnapshotCapture) -> RealtimeSnapshot:
-        """Build a snapshot without covering events published during its I/O."""
-        async with self._event_lock:
-            snapshot = capture(self._epoch, self._sequence)
-        return await snapshot
-
-    async def send_snapshot(
-        self, websocket: ClientConnection, capture: SnapshotCapture
-    ) -> None:
-        """Send one coherent realtime snapshot to a reconnecting browser.
-
-        A client that never receives its snapshot cannot apply any event, so a
-        failure here is what leaves a browser silently stale. It is logged
-        rather than raised, and the client retries on its own backoff.
+        Its free text (``PublicText``) is redacted as the schema serialises it.
         """
-        try:
-            snapshot = await self.build_snapshot(capture)
-        except Exception:
-            logger.exception("Could not send a realtime snapshot to a client")
-            return
-        message = self._event_message(
-            "realtime.snapshot", snapshot.model_dump(mode="json"), snapshot.sequence
-        )
-        # It lists every waiting download, so it can be larger than all the
-        # events a client may fall behind by, and counts for none of them.
-        self._enqueue(websocket, message, 0)
+        data = validate_event_payload(event, payload)
+        self._sequence += 1
+        message = self._event_message(event, data, self._sequence)
+        size = len(message.encode("utf-8"))
+        self._enqueue(message, size)
 
-    def _enqueue(self, websocket: ClientConnection, message: str, size: int) -> None:
-        """Queue one frame, counting for *size* bytes, without waiting to send it."""
-        state = self._connections.get(websocket)
-        if state is None:
-            return
-        if state.queue.full() or state.queued_bytes + size > _MAX_BYTES:
-            self.disconnect(websocket)
-            return
-        state.queued_bytes += size
-        state.queue.put_nowait((message, size))
+    def build_snapshot(self, capture: SnapshotCapture) -> Awaitable[RealtimeSnapshot]:
+        """Build a snapshot as of the last event published."""
+        return capture(self._epoch, self._sequence)
+
+    def _enqueue(self, message: str, size: int) -> None:
+        """Queue a frame of *size* bytes for each client, without waiting to send it."""
+        for websocket, state in tuple(self._connections.items()):
+            if state.queue.full() or state.queued_bytes + size > _MAX_BYTES:
+                self.disconnect(websocket)
+                continue
+            state.queued_bytes += size
+            state.queue.put_nowait((message, size))
 
     async def _write(self, websocket: ClientConnection, state: _Connection) -> None:
         try:
+            snapshot = await self.build_snapshot(await state.admitted)
+            await self._send(
+                websocket,
+                self._event_message(
+                    "realtime.snapshot",
+                    snapshot.model_dump(mode="json"),
+                    snapshot.sequence,
+                ),
+            )
             while True:
                 message, size = await state.queue.get()
-                try:
-                    async with asyncio.timeout(self._send_timeout):
-                        await websocket.send_text(message)
-                finally:
-                    state.queued_bytes -= size
-                    state.queue.task_done()
+                state.queued_bytes -= size
+                await self._send(websocket, message)
         except TimeoutError, WebSocketDisconnect, RuntimeError:
             logger.debug("WebSocket writer disconnected")
         except Exception:
@@ -196,6 +169,10 @@ class ConnectionManager:
             except TimeoutError, WebSocketDisconnect, RuntimeError:
                 logger.debug("WebSocket already closed")
 
+    async def _send(self, websocket: ClientConnection, message: str) -> None:
+        async with asyncio.timeout(self._send_timeout):
+            await websocket.send_text(message)
+
     def _writer_done(self, task: asyncio.Task[None]) -> None:
         self._writers.discard(task)
         if not task.cancelled() and (failure := task.exception()) is not None:
@@ -204,6 +181,7 @@ class ConnectionManager:
     async def close(self) -> None:
         """Cancel and await all connection writers."""
         self._closed = True
+        self._connections.clear()
         tasks = tuple(self._writers)
         for task in tasks:
             task.cancel()
@@ -214,7 +192,6 @@ class ConnectionManager:
                 pass
             except Exception:
                 logger.exception("WebSocket shutdown failed")
-        self._connections.clear()
 
     def _event_message(self, event: str, data: JsonValue, sequence: int) -> str:
         """Serialize one sequenced server event envelope."""
@@ -227,17 +204,8 @@ class ConnectionManager:
             }
         )
 
-    def _broadcast_unlocked(self, event: str, data: JsonValue) -> None:
-        """Broadcast one event while the caller holds the event-stream lock."""
-        self._sequence += 1
-        message = self._event_message(event, data, self._sequence)
-        size = len(message.encode("utf-8"))
-        for websocket in tuple(self._connections):
-            self._enqueue(websocket, message, size)
-
     async def start_ping_loop(self) -> None:
         """Send keepalives through each connection's sole writer."""
         while True:
             await asyncio.sleep(self._ping_interval)
-            for websocket in tuple(self._connections):
-                self._enqueue(websocket, _PING, len(_PING))
+            self._enqueue(_PING, len(_PING))

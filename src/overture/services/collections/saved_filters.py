@@ -1,9 +1,11 @@
 """Custom library filters saved under a name."""
 
+lazy from sqlmodel import col, func, select
+lazy from sqlmodel.ext.asyncio.session import AsyncSession
+
 lazy from overture.db.models.saved_filter import SavedFilter
 lazy from overture.db.stored import stored_id
 lazy from overture.domain import MediaType
-lazy from overture.repositories.saved_filters import SavedFilterRepository
 lazy from overture.schemas.common import Status, StatusResponse
 lazy from overture.schemas.criteria import FilterGroup
 lazy from overture.schemas.library_filters import SavedFilterRead, SavedFilterWrite
@@ -37,8 +39,10 @@ class SavedFilters:
     async def read_all(self) -> list[SavedFilterRead]:
         """Every saved filter by name, with the media types it applies to."""
         async with self._access.database.read_session() as session:
-            rows = await SavedFilterRepository(session).by_name()
-        return [self._read(row) for row in rows]
+            rows = await session.exec(
+                select(SavedFilter).order_by(col(SavedFilter.name), col(SavedFilter.id))
+            )
+            return [self._read(row) for row in rows]
 
     async def create(self, body: SavedFilterWrite) -> SavedFilterRead:
         """Save a custom filter.
@@ -51,8 +55,7 @@ class SavedFilters:
         self._require_applicable(body)
         now = utc_now()
         async with self._access.database.write_session() as session:
-            repo = SavedFilterRepository(session)
-            await self._require_free_name(repo, body)
+            await self._require_free_name(session, body.name)
             row = SavedFilter(
                 name=body.name,
                 media_type=_named_type(body),
@@ -74,11 +77,10 @@ class SavedFilters:
         """
         self._require_applicable(body)
         async with self._access.database.write_session() as session:
-            repo = SavedFilterRepository(session)
-            row = await repo.get(filter_id)
+            row = await session.get(SavedFilter, filter_id)
             if row is None:
                 raise NotFoundError(_NOT_FOUND)
-            await self._require_free_name(repo, body, exclude_id=filter_id)
+            await self._require_free_name(session, body.name, but=filter_id)
             row.name = body.name
             row.media_type = _named_type(body)
             row.criteria = body.criteria.model_dump(mode="json")
@@ -93,7 +95,7 @@ class SavedFilters:
             NotFoundError: When there is no such filter.
         """
         async with self._access.database.write_session() as session:
-            row = await SavedFilterRepository(session).get(filter_id)
+            row = await session.get(SavedFilter, filter_id)
             if row is None:
                 raise NotFoundError(_NOT_FOUND)
             await session.delete(row)
@@ -136,10 +138,12 @@ class SavedFilters:
 
     @staticmethod
     async def _require_free_name(
-        repo: SavedFilterRepository,
-        body: SavedFilterWrite,
-        *,
-        exclude_id: int | None = None,
+        session: AsyncSession, name: str, *, but: int | None = None
     ) -> None:
-        if await repo.name_exists(body.name, exclude_id=exclude_id):
-            raise ConflictError(f"A saved filter is already named {body.name}")
+        """Refuse a name another filter than *but* has, ignoring case."""
+        named = select(SavedFilter.id).where(
+            func.casefold(SavedFilter.name) == name.casefold(),
+            col(SavedFilter.id) != but,
+        )
+        if (await session.exec(named)).first() is not None:
+            raise ConflictError(f"A saved filter is already named {name}")

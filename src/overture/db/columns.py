@@ -57,6 +57,12 @@ def _enum_list_annotation(annotation: object) -> type[StrEnum] | None:
     return None
 
 
+def table_of(model: type[SQLModel]) -> Table:
+    """The table a table model maps."""
+    table: Table = vars(model)["__table__"]
+    return table
+
+
 def json_check(column: str) -> str:
     """The SQL a JSON column's values satisfy: valid JSON, and never JSON's null."""
     return f"json_valid({column}) AND json_type({column}) != 'null'"
@@ -75,10 +81,7 @@ def typed_columns(model: type[SQLModel]) -> None:
     coerced to the enum instead. A JSON list of enum values loads as strings,
     so it is coerced both when constructed and when loaded.
     """
-    mapper = inspect(model)
-    table = mapper.local_table
-    if not isinstance(table, Table):
-        raise TypeError(f"{model.__name__} is not mapped to a table")
+    table = table_of(model)
     enum_fields = {
         name: enum_cls
         for name, field in model.model_fields.items()
@@ -94,7 +97,7 @@ def typed_columns(model: type[SQLModel]) -> None:
         table.append_constraint(
             CheckConstraint(f"{name} IN ({values})", name=f"ck_{table.name}_{name}")
         )
-    for column in mapper.columns:
+    for column in inspect(model).columns:
         if isinstance(column.type, JSON):
             # SQLAlchemy writes None as JSON's null by default, which no SQL
             # NULL test sees; one form of "no value" keeps queries and

@@ -24,7 +24,7 @@ describe("JobStats", () => {
     expect(screen.getByText("items")).toBeInTheDocument();
     expect(screen.getByText("/30")).toBeInTheDocument();
     expect(screen.getByText("downloaded")).toBeInTheDocument();
-    expect(screen.getByText("5")).toHaveClass("text-success");
+    expect(screen.getByText("5")).toHaveAttribute("data-tone", "success");
   });
 
   it("counts what a planning run has read, until it has read nothing yet", async () => {

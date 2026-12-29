@@ -81,10 +81,3 @@ def upgrade() -> None:
             "(poster_style IS NOT NULL) = (collection_id IS NOT NULL "
             "AND art_type = 'poster' AND url IS NOT NULL)",
         )
-
-
-def downgrade() -> None:
-    with op.batch_alter_table("art_slots") as batch:
-        batch.drop_constraint("ck_art_slots_collection_poster_style", type_="check")
-        batch.drop_constraint("ck_art_slots_poster_style", type_="check")
-        batch.drop_column("poster_style")

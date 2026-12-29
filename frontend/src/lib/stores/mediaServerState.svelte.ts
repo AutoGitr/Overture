@@ -1,6 +1,5 @@
 import { checkConnectivity } from "../../generated/rest/sdk.gen";
-import type { MediaServerStatus } from "../../generated/ws";
-import { errorMessage } from "../utils/errors";
+import type { MediaServerStatus } from "../../generated/rest/types.gen";
 import { createNotifier } from "./notificationState.svelte";
 
 /** Whether each media server answered Overture's last request, as the server reports it. */
@@ -33,14 +32,8 @@ class MediaServerState {
   /** Ask the servers again; the answers arrive as status events. */
   async check(): Promise<void> {
     this.checking = true;
-    this.feedback.clear();
-    try {
-      await checkConnectivity();
-    } catch (error) {
-      this.feedback.error(errorMessage(error, "Could not check the media servers."));
-    } finally {
-      this.checking = false;
-    }
+    await this.feedback.attempt("Could not check the media servers.", checkConnectivity);
+    this.checking = false;
   }
 }
 

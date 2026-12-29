@@ -45,7 +45,6 @@
   <div class="notice">{message}</div>
 {:else}
   <VirtualList
-    width="100%"
     {rows}
     itemSize={88}
     {scrollOffset}

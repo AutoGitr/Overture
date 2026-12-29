@@ -1,21 +1,47 @@
 <script lang="ts">
-  import { PresetUses, type PresetSubject } from "../../features/collections/presetUses.svelte";
+  import { createMutation, createQuery } from "@tanstack/svelte-query";
+  import {
+    listPresetUsesOptions,
+    listPresetUsesQueryKey,
+    reviewPresetUseMutation,
+  } from "../../../generated/rest/@tanstack/svelte-query.gen";
+  import { queryClient } from "../../rest/queryClient";
+  import { createNotifier } from "../../stores/notificationState.svelte";
   import Notice from "../ui/Notice.svelte";
 
   let {
     subject,
     onreviewed,
   }: {
-    subject: PresetSubject;
+    /** A collection, or the group a set was saved into. */
+    subject: { collection_id: number } | { group: string };
     /** Load what taking OvertureDB's changes saved into the form. */
     onreviewed: () => Promise<void>;
   } = $props();
 
-  const uses = new PresetUses();
-  let use = $derived(uses.of(subject));
+  const uses = createQuery(() => listPresetUsesOptions());
+  const request = createMutation(() => reviewPresetUseMutation());
+  const feedback = createNotifier();
+  /** The preset item it was saved from, if any, and what OvertureDB has changed in that since. */
+  let use = $derived(
+    uses.data?.uses.find((entry) =>
+      "group" in subject
+        ? entry.group === subject.group
+        : entry.collection_id === subject.collection_id,
+    ),
+  );
 
+  /** Take OvertureDB's changes, or keep what was saved as it is. */
   async function review(take: boolean) {
-    if (await uses.review(subject, take)) await onreviewed();
+    if (
+      !(await feedback.attempt("Could not review the preset's changes", async () => {
+        await request.mutateAsync({ body: { ...subject, take } });
+        await queryClient.invalidateQueries({ queryKey: listPresetUsesQueryKey() });
+      }))
+    ) {
+      return;
+    }
+    await onreviewed();
   }
 </script>
 
@@ -26,7 +52,7 @@
       tone="warning"
       title="OvertureDB no longer publishes it"
       message="It came from the {source}. What was saved stays as it is."
-      action={{ label: "Stop tracking", run: () => void review(false), pending: uses.busy }}
+      action={{ label: "Stop tracking", run: () => void review(false), pending: request.isPending }}
     />
   {:else if use.changes.length > 0}
     <Notice
@@ -35,12 +61,12 @@
       message="The {source} has new {use.changes.join(
         ', ',
       )}. Taking them changes only those; everything else stays as you have it."
-      action={{ label: "Take changes", run: () => void review(true), pending: uses.busy }}
+      action={{ label: "Take changes", run: () => void review(true), pending: request.isPending }}
     >
       <button
         type="button"
         class="btn btn-ghost btn-sm"
-        disabled={uses.busy}
+        disabled={request.isPending}
         onclick={() => void review(false)}>Keep mine</button
       >
     </Notice>

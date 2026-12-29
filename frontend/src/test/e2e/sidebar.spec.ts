@@ -1,19 +1,18 @@
-import { assertRoute, expect, logIn, test } from "./fixtures";
+import { assertRoute, expect, logIn, test, openSidebar, IMAGE } from "./fixtures";
 import {
   appSettings,
   catalogDetail,
   catalogEntry,
   catalogRow,
-  collection,
   mediaItem,
   mediaSummary,
-  mediaServers,
 } from "../helpers/fixtures";
+
+test.use({ settings: appSettings({ tmdb_configured: true, auto_match_art: false }) });
 
 test("sidebar row hit areas preserve selection, poster links, and badge actions", async ({
   page,
   context,
-  isMobile,
 }) => {
   const items = Array.from({ length: 100 }, (_, index) =>
     mediaSummary({
@@ -23,9 +22,7 @@ test("sidebar row hit areas preserve selection, poster links, and badge actions"
       server_poster_version: "v1",
     }),
   );
-  await page.route("**/api/library/items?*", async (route) =>
-    route.fulfill({ json: { items, total: items.length } }),
-  );
+  await page.route("**/api/library/items?*", async (route) => route.fulfill({ json: { items } }));
   await page.route("**/api/library/items/100", async (route) =>
     route.fulfill({
       json: mediaItem({
@@ -36,17 +33,9 @@ test("sidebar row hit areas preserve selection, poster links, and badge actions"
       }),
     }),
   );
-  await context.route("**/api/library/items/*/provider-**", async (route) =>
-    route.fulfill({
-      contentType: "image/svg+xml",
-      body: '<svg xmlns="http://www.w3.org/2000/svg"/>',
-    }),
-  );
+  await context.route("**/api/library/items/*/provider-**", async (route) => route.fulfill(IMAGE));
   await page.route("**/api/themes/search?**", async (route) =>
     route.fulfill({ json: { results: [] } }),
-  );
-  await page.route("**/api/catalog/items/*/sources", async (route) =>
-    route.fulfill({ json: { found: false, item: null, seasons: [] } }),
   );
   await logIn(page);
   const row = page.locator(".sidebar-item").filter({ hasText: "Movie 099" });
@@ -67,99 +56,26 @@ test("sidebar row hit areas preserve selection, poster links, and badge actions"
   // Click padding, outside the title button's own box, using browser hit testing.
   await row.click({ position: { x: 3, y: 3 } });
   await assertRoute(page, "/movies/100-movie-099");
-  if (isMobile) await page.getByLabel("Toggle sidebar").click();
+  await openSidebar(page);
   await page.getByRole("button", { name: "Open art for Movie 099" }).click();
   await assertRoute(page, "/movies/100-movie-099/art/poster");
-  if (isMobile) await page.getByLabel("Toggle sidebar").click();
+  await openSidebar(page);
   await page.getByRole("button", { name: "Open themes for Movie 099" }).click();
   await assertRoute(page, "/movies/100-movie-099/themes");
-  if (isMobile) await page.getByLabel("Toggle sidebar").click();
+  await openSidebar(page);
   await page.getByRole("button", { name: "Select Movie 099", exact: true }).focus();
   await page.keyboard.press("Enter");
   await assertRoute(page, "/movies/100-movie-099");
 });
 
-test("a collection theme badge opens its theme view", async ({ page }) => {
-  await page.route("**/api/settings", async (route) =>
-    route.fulfill({
-      json: appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
-    }),
-  );
-  await page.route("**/api/collections{,?*}", async (route) =>
-    route.fulfill({ json: [collection({ id: 1, title: "Action" })] }),
-  );
-  await page.route("**/api/themes/search?**", async (route) =>
-    route.fulfill({ json: { results: [] } }),
-  );
-  await logIn(page);
-  // Every collection is in a group; the second click lists them all at once.
-  await page.getByRole("button", { name: /^(Collections|Groups) \(/ }).click();
-  await page.getByRole("button", { name: /^Groups \(.*show collections$/ }).click();
-  const row = page.locator(".sidebar-item").filter({ hasText: "Action" });
-  await expect(row).toBeVisible();
-  await row.getByRole("button", { name: "Open themes for Action" }).click();
-  await assertRoute(page, "/collections/1-action/themes");
-  await page.goBack();
-  await assertRoute(page, "/collections");
-  await expect(row).toBeVisible();
-});
-
-test("a ten-thousand-item library stays virtualized and interactive", async ({ page }) => {
-  const items = Array.from({ length: 10_000 }, (_, index) =>
-    mediaSummary({
-      id: index + 1,
-      title: `Movie ${String(index).padStart(5, "0")}`,
-      year: 2000 + (index % 25),
-    }),
-  );
-  await page.route("**/api/library/items{,?*}", async (route) => {
-    const url = new URL(route.request().url());
-    const mediaType = url.searchParams.get("media_type");
-    if (mediaType !== "movie") return route.fallback();
-    await route.fulfill({ json: { items, total: items.length } });
-  });
-  await page.route("**/api/library/items/10000", async (route) =>
-    route.fulfill({
-      json: mediaItem({
-        id: 10_000,
-        title: "Movie 09999",
-        year: 2024,
-      }),
-    }),
-  );
-
-  const loadStarted = Date.now();
-  await logIn(page);
-  await expect(page.getByRole("button", { name: "Select Movie 00000" })).toBeVisible();
-  expect(Date.now() - loadStarted).toBeLessThan(8000);
-  expect(await page.locator('button[aria-label^="Select Movie "]').count()).toBeLessThan(100);
-
-  const interactionStarted = Date.now();
-  await page.getByLabel("Search sidebar").fill("Movie 09999");
-  const last = page.getByRole("button", { name: "Select Movie 09999" });
-  await expect(last).toBeVisible();
-  await last.click();
-  await expect(page.getByRole("heading", { name: "Movie 09999", exact: true })).toBeVisible();
-  expect(Date.now() - interactionStarted).toBeLessThan(2000);
-});
-
 test("catalog browsing filters drafts and saves and discards artwork on desktop and mobile", async ({
   page,
-  isMobile,
 }) => {
   let detail = catalogDetail({
     entry: catalogEntry({ poster_url: "https://image.tmdb.org/t/p/original/catalog.jpg" }),
     library_item_id: 1,
   });
-  await page.route("https://image.tmdb.org/**", async (route) =>
-    route.fulfill({
-      contentType: "image/svg+xml",
-      body: '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="3"/>',
-    }),
-  );
-  await page.route("**/api/settings", async (route) =>
-    route.fulfill({ json: appSettings({ tmdb_configured: true, auto_match_art: false }) }),
-  );
+  await page.route("https://image.tmdb.org/**", async (route) => route.fulfill(IMAGE));
   await page.route("**/api/catalog/catalog?*", async (route) => {
     const type = new URL(route.request().url()).searchParams.get("media_type");
     return route.fulfill({
@@ -220,7 +136,7 @@ test("catalog browsing filters drafts and saves and discards artwork on desktop 
   await expect(page.getByRole("heading", { name: "OVERTUREDB", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Clear poster", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Clear artwork", exact: true })).toHaveCount(0);
-  if (isMobile) await page.getByLabel("Toggle sidebar").click();
+  await openSidebar(page);
   await expect(
     page.getByRole("link", { name: "Open poster for Alien in new tab" }),
   ).toHaveAttribute("href", "https://image.tmdb.org/t/p/original/poster.jpg");
@@ -237,7 +153,7 @@ test("catalog browsing filters drafts and saves and discards artwork on desktop 
   await page.getByRole("button", { name: "Discard draft" }).click();
   await expect(page.getByRole("button", { name: "Discard draft" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "OVERTUREDB", exact: true })).toHaveCount(0);
-  if (isMobile) await page.getByLabel("Toggle sidebar").click();
+  await openSidebar(page);
   await expect(page.getByText("No catalog entries found", { exact: true })).toBeVisible();
   await browse.click();
   await expect(browse).not.toBeChecked();

@@ -1,18 +1,18 @@
 """What a media server can do with collections, each capability its own object.
 
-A provider offers ``collections`` only when its server keeps collections, and
-the collections offer ``smart`` only when the server evaluates filters of its
-own, so code can only ask a server for what it does.
+Collections offer ``smart`` only when the server evaluates filters of its own,
+and ``themes`` as it keeps them, so code can only ask a server for what it does.
 """
 
 lazy from abc import ABC, abstractmethod
 lazy from collections.abc import Mapping, Sequence
-lazy from dataclasses import dataclass
+lazy from typing import Literal
 
-lazy from overture.domain import ArtType, CollectionOrder, MediaType
+lazy from overture.domain import ArtType, CollectionOrder, DeliveryChannel, MediaType
 lazy from overture.media_servers.adapters import (
     CollectionDetails,
     MemberWrite,
+    PlacedCollection,
     ServerCollection,
 )
 
@@ -25,21 +25,8 @@ class UploadThemes(ABC):
         """Upload an MP3 as the collection's theme; return the theme's ID."""
 
     @abstractmethod
-    async def delete(self, server_item_id: str) -> None:
+    async def delete_theme(self, server_item_id: str) -> None:
         """Delete the collection's theme."""
-
-
-@dataclass(slots=True, frozen=True)
-class FolderThemes:
-    """The server reads collection themes from its metadata folders."""
-
-
-@dataclass(slots=True, frozen=True)
-class NoCollectionThemes:
-    """The server keeps collections but cannot store their themes."""
-
-
-type CollectionSupport = UploadThemes | FolderThemes | NoCollectionThemes
 
 
 class SmartCollections(ABC):
@@ -48,7 +35,7 @@ class SmartCollections(ABC):
     @abstractmethod
     async def create(
         self, library_id: str, title: str, media_type: MediaType, filter_query: str
-    ) -> ServerCollection:
+    ) -> PlacedCollection:
         """Create a smart collection backed by a server filter query."""
 
     @abstractmethod
@@ -105,13 +92,11 @@ class SmartCollections(ABC):
 class ServerCollections(ABC):
     """The collections one media server keeps."""
 
-    def __init__(
-        self, *, themes: CollectionSupport, smart: SmartCollections | None = None
-    ) -> None:
-        #: How the server keeps a collection's theme.
-        self.themes = themes
-        #: The server's own filters, when it evaluates any.
-        self.smart = smart
+    #: How the server keeps a collection's theme: uploaded to it, as the file it
+    #: plays from the collection's folder, or not at all.
+    themes: UploadThemes | Literal[DeliveryChannel.FILE] | None = None
+    #: The server's own filters, when it evaluates any.
+    smart: SmartCollections | None = None
 
     @abstractmethod
     async def list_all(self) -> list[ServerCollection]:
@@ -120,7 +105,7 @@ class ServerCollections(ABC):
     @abstractmethod
     async def create(
         self, library_id: str, title: str, media_type: MediaType, member_ids: list[str]
-    ) -> ServerCollection:
+    ) -> PlacedCollection:
         """Create a collection holding *member_ids*, or the first of them.
 
         A server whose request holds only some makes it with those; the
@@ -128,9 +113,7 @@ class ServerCollections(ABC):
         """
 
     @abstractmethod
-    async def find(
-        self, library_id: str, title: str, media_type: MediaType
-    ) -> ServerCollection | None:
+    async def find(self, library_id: str, title: str) -> PlacedCollection | None:
         """The server's first collection titled *title* in the library, any case."""
 
     @abstractmethod
@@ -174,8 +157,3 @@ class ServerCollections(ABC):
         mime_type: str,
     ) -> None:
         """Upload already validated artwork bytes."""
-
-
-def theme_support(collections: ServerCollections | None) -> CollectionSupport | None:
-    """How a server keeps collection themes; ``None`` when it keeps no collections."""
-    return None if collections is None else collections.themes

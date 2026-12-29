@@ -2,17 +2,13 @@
 
 lazy from collections.abc import Mapping, Sequence
 lazy from dataclasses import dataclass, field, replace
-lazy from datetime import date
 lazy from typing import Any, ClassVar, override
-
-lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.config import Settings
 lazy from overture.db.models.settings import AppSettings
 lazy from overture.db.session import Database
 lazy from overture.domain import (
     ArtType,
-    AssetScope,
     CollectionMode,
     CollectionOrder,
     FilterField,
@@ -31,50 +27,52 @@ lazy from overture.integrations.arr import (
     ArrTitle,
 )
 lazy from overture.integrations.mdblist import MDBListClient, MdblistList
-lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.integrations.tmdb import (
     TMDBClient,
-    TmdbCollection,
-    TmdbDetails,
-    TmdbNamed,
     TmdbNamedKind,
-    TmdbPerson,
-    TmdbTitle,
+)
+lazy from overture.integrations.tmdb_wire import (
+    CollectionAnswer,
+    DetailsAnswer,
+    FoundRecord,
+    PersonRecord,
+    TitleRecord,
 )
 lazy from overture.media_servers.adapters import (
     CollectionDetails,
     MemberWrite,
-    ServerCollection,
+    PlacedCollection,
     ServerSection,
 )
 lazy from overture.media_servers.errors import MediaServerError
-lazy from overture.media_servers.plex.provider import (
+lazy from overture.media_servers.plex.collections import (
     PlexCollections,
-    PlexProvider,
     PlexSmartCollections,
 )
+lazy from overture.media_servers.plex.provider import PlexProvider
 lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.schemas.art import (
     ArtCandidate,
-    ArtSourcesResponse,
     SaveCollectionArtRequest,
 )
 lazy from overture.schemas.collections import ArrTagRead
 lazy from overture.schemas.common import Status, StatusResponse
 lazy from overture.schemas.criteria import (
-    FieldCondition,
     FilterGroup,
 )
 lazy from overture.schemas.removal import AssetRemoval
+lazy from overture.services.art.candidates import CandidateSources
 lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.collections.service import CollectionsService
-lazy from overture.services.downloads.queue import DownloadQueue, JobTarget, QueuedJob
+lazy from overture.services.downloads.queue import DownloadQueue
 lazy from overture.services.needs import AssetNeeds
+lazy from overture.services.servers.images import RemoteImages
 lazy from overture.utils.errors import (
     ConflictError,
     UpstreamError,
 )
 lazy from overture.utils.locks import KeyedLock
+lazy from tests.helpers.collection_helpers import on_field
 lazy from tests.helpers.media_servers import (
     TEST_SERVER_ID,
     server_of,
@@ -82,31 +80,10 @@ lazy from tests.helpers.media_servers import (
 lazy from tests.helpers.runtime_helpers import (
     NoopProviderRegistry,
     RecordingPublisher,
+    idle_downloads,
     make_remover,
     unused,
 )
-
-
-class FakeDownloads(DownloadQueue):
-    """Records the targets queued."""
-
-    def __init__(self) -> None:
-        self.targets: list[JobTarget] = []
-
-    @override
-    async def queue_job(
-        self, session: AsyncSession, target: JobTarget, *, supersede: bool = True
-    ) -> QueuedJob:
-        self.targets.append(target)
-        return QueuedJob("job-1", created=True)
-
-    @override
-    async def cancel_assets(self, session: AsyncSession, scope: AssetScope) -> None:
-        pass
-
-    @override
-    async def committed(self, session: AsyncSession) -> None:
-        pass
 
 
 class Provider(PlexProvider):
@@ -119,7 +96,7 @@ class Provider(PlexProvider):
         self.created: list[str] = []
         self.deleted: list[str] = []
         #: Collections someone made on the server, by title, as Overture finds them.
-        self.titled: dict[str, ServerCollection] = {}
+        self.titled: dict[str, PlacedCollection] = {}
         self.members: dict[str, list[str]] = {}
         self.options: dict[str, tuple[str, CollectionMode, CollectionOrder, bool]] = {}
         self.sort_titles: dict[str, str | None] = {}
@@ -175,12 +152,7 @@ class TwoServers(ProviderRegistry):
         super().__init__(
             app_config=app_config.model_copy(update={"MEDIA_SERVERS": (lead, second)})
         )
-        self.attach({lead.key: TEST_SERVER_ID, second.key: 2})
-        self._fakes = {TEST_SERVER_ID: plex, 2: jellyfin}
-
-    @override
-    def get(self, server_id: int) -> Provider:
-        return self._fakes[server_id]
+        self._providers = {TEST_SERVER_ID: plex, 2: jellyfin}
 
 
 class FakeCollections(PlexCollections):
@@ -197,24 +169,16 @@ class FakeCollections(PlexCollections):
     @override
     async def create(
         self, library_id: str, title: str, media_type: MediaType, member_ids: list[str]
-    ) -> ServerCollection:
+    ) -> PlacedCollection:
         if self._server.fail or library_id in self._server.refused_libraries:
             raise MediaServerError("Create failed")
         self._server.created.append(title)
         identity = str(len(self._server.created))
         self._server.members[identity] = member_ids
-        return ServerCollection(
-            identity,
-            title,
-            tuple(member_ids),
-            media_type=media_type,
-            library_id=library_id,
-        )
+        return PlacedCollection(identity)
 
     @override
-    async def find(
-        self, library_id: str, title: str, media_type: MediaType
-    ) -> ServerCollection | None:
+    async def find(self, library_id: str, title: str) -> PlacedCollection | None:
         return self._server.titled.get(title.casefold())
 
     @override
@@ -312,35 +276,42 @@ class Tmdb(TMDBClient):
     @override
     async def search_named(
         self, kind: TmdbNamedKind, query: str
-    ) -> tuple[TmdbNamed, ...]:
+    ) -> tuple[FoundRecord, ...]:
         assert kind is TmdbSearchBy.KEYWORD
         self.keyword_queries.append(query)
-        return (TmdbNamed(1, "christmas"), TmdbNamed(2, "Christmas Eve"))
+        return tuple(
+            FoundRecord.model_validate({"id": tmdb_id, "name": name})
+            for tmdb_id, name in ((1, "christmas"), (2, "Christmas Eve"))
+        )
 
     @override
-    async def get_collection(self, collection_id: int) -> TmdbCollection | None:
+    async def get_collection(self, collection_id: int) -> CollectionAnswer | None:
         if self.error is not None:
             raise self.error
         if not self.found:
             return None
-        return TmdbCollection(
-            collection_id,
-            "Saga",
-            None,
-            (
-                TmdbTitle(12, "Second", 2005, date(2005, 1, 1), None),
-                TmdbTitle(11, "First", 1995, date(1995, 1, 1), None),
-            ),
-            overview="Collection overview",
+        return CollectionAnswer.model_validate(
+            {
+                "id": collection_id,
+                "name": "Saga",
+                "parts": [
+                    {"id": 12, "title": "Second", "release_date": "2005-01-01"},
+                    {"id": 11, "title": "First", "release_date": "1995-01-01"},
+                ],
+                "overview": "Collection overview",
+            }
         )
 
     @override
-    async def get_list_ids(
+    async def list_titles(
         self, list_id: int, media_type: MediaType
-    ) -> tuple[int, ...]:
+    ) -> tuple[TitleRecord, ...]:
         if self.error is not None:
             raise self.error
-        return (13, 11) if list_id == 1 else (11, 12)
+        return tuple(
+            TitleRecord.model_validate({"id": tmdb_id})
+            for tmdb_id in ((13, 11) if list_id == 1 else (11, 12))
+        )
 
     @override
     async def get_list_description(self, list_id: int) -> str | None:
@@ -356,33 +327,32 @@ class Tmdb(TMDBClient):
     @override
     async def get_details(
         self, media_type: MediaType, tmdb_id: int
-    ) -> TmdbDetails | None:
-        return TmdbDetails(
-            media_type,
-            tmdb_id,
-            f"Missing {tmdb_id}",
-            2020,
-            7000 + tmdb_id,
-            None,
-            None,
-            None,
-            (),
+    ) -> DetailsAnswer | None:
+        return DetailsAnswer.model_validate(
+            {
+                "id": tmdb_id,
+                "title": f"Missing {tmdb_id}",
+                "release_date": "2020-01-01",
+                "external_ids": {"tvdb_id": 7000 + tmdb_id},
+            }
         )
 
     @override
-    async def get_person(self, person_id: int) -> TmdbPerson | None:
+    async def get_person(self, person_id: int) -> PersonRecord | None:
         if not self.found:
             return None
-        return TmdbPerson(
-            person_id, "Director Name", "Directing", None, "Person biography"
+        return PersonRecord.model_validate(
+            {
+                "id": person_id,
+                "name": "Director Name",
+                "known_for_department": "Directing",
+                "biography": "Person biography",
+            }
         )
 
     @override
     async def get_person_credits(
-        self,
-        person_id: int,
-        media_type: MediaType,
-        roles: frozenset[TmdbPersonRole] | set[TmdbPersonRole],
+        self, person_id: int, media_type: MediaType, roles: frozenset[TmdbPersonRole]
     ) -> tuple[int, ...]:
         if not self.found:
             return ()
@@ -406,22 +376,23 @@ class Art(CollectionArtService):
     @override
     async def remove(
         self, collection_id: int, art_type: ArtType | None, removal: AssetRemoval
-    ) -> StatusResponse:
+    ) -> None:
         self.removed.append((collection_id, art_type, removal))
-        return StatusResponse(status=Status.OK)
 
     @override
-    async def found(self, collection_id: int, art_type: ArtType) -> ArtSourcesResponse:
+    async def found(self, collection_id: int, art_type: ArtType) -> CandidateSources:
         if self.fail:
             raise UpstreamError("Artwork source unavailable")
-        return ArtSourcesResponse(sources=self.offered)
+        return CandidateSources(self.offered)
 
     @override
-    async def apply(
+    async def save(
         self,
         collection_id: int,
         art_type: ArtType,
         body: SaveCollectionArtRequest,
+        *,
+        wait: bool = False,
     ) -> StatusResponse:
         self.selections.append(art_type)
         self.urls.append(body.url)
@@ -509,9 +480,10 @@ class Manager:
     tmdb: Tmdb
     publisher: RecordingPublisher
     art: Art
-    downloads: FakeDownloads
+    downloads: DownloadQueue
     asset_locks: KeyedLock[int | str]
     radarr: FakeArrClient
+    sonarr: FakeArrClient
     database: Database
     ids: list[int] = field(default_factory=list[int])
 
@@ -519,7 +491,7 @@ class Manager:
 def collections_service(
     database: Database,
     app_config: Settings,
-    provider: Provider,
+    provider: Any,
     *,
     registry: ProviderRegistry | None = None,
     **parts: Any,
@@ -532,9 +504,9 @@ def collections_service(
         "provider_registry": registry,
         "needs": AssetNeeds(database=database, provider_registry=registry),
         "publisher": RecordingPublisher(),
-        "downloads": FakeDownloads(),
+        "downloads": idle_downloads(),
         "asset_locks": KeyedLock[int | str](),
-        "proxy_clients": unused(ProxyClientManager),
+        "images": unused(RemoteImages),
         "tmdb": Tmdb(),
         "mdblist": Lists(),
         "remover": make_remover(provider, app_config=app_config, database=database),
@@ -568,6 +540,8 @@ def beside(
             tmdb=manager.tmdb,
             mdblist=manager.lists,
             art=manager.art,
+            radarr=manager.radarr,
+            sonarr=manager.sonarr,
         ),
     )
 
@@ -575,9 +549,7 @@ def beside(
 def where(
     field: FilterField, operator: FilterOperator, value: str | float | bool
 ) -> FilterGroup:
-    return FilterGroup(
-        conditions=[FieldCondition(field=field, operator=operator, value=value)]
-    )
+    return FilterGroup(conditions=[on_field(field, operator, value)])
 
 
 def settings_row(**values: object) -> AppSettings:
@@ -595,21 +567,14 @@ class FakeSmart(PlexSmartCollections):
     @override
     async def create(
         self, library_id: str, title: str, media_type: MediaType, filter_query: str
-    ) -> ServerCollection:
+    ) -> PlacedCollection:
         if self._server.fail:
             raise MediaServerError("Smart create failed")
         self._server.created.append(title)
         identity = str(len(self._server.created))
         self._server.members[identity] = []
         self._server.smart_filters[identity] = filter_query
-        return ServerCollection(
-            identity,
-            title,
-            (),
-            media_type=media_type,
-            library_id=library_id,
-            smart=True,
-        )
+        return PlacedCollection(identity, smart=True)
 
     @override
     async def filter_of(self, server_collection_id: str) -> str:

@@ -5,11 +5,8 @@
   import { onMount } from "svelte";
   import {
     getCatalogEntryOptions,
-    getCatalogEntryRecordOptions,
     getCollectionRecordOptions,
     getItemRecordOptions,
-    getCatalogCollectionRecordOptions,
-    getCatalogRecordOptions,
   } from "../../generated/rest/@tanstack/svelte-query.gen";
   import CardColumn from "../components/ui/CardColumn.svelte";
   import DataStatus from "../components/ui/DataStatus.svelte";
@@ -39,7 +36,9 @@
   }));
   let recordQuery = $derived(collectionId === null ? itemRecord : collectionRecord);
   let record = $derived(catalogEntry ? null : (recordQuery.data ?? null));
-  let storedTitle = $derived(record?.stored[0]?.values.title);
+  /** The record's own row, and those of the tables that belong to it. */
+  let [own, ...related] = $derived(record?.stored ?? []);
+  let storedTitle = $derived(own?.values.title);
   let subjectTitle = $derived(
     catalogEntry?.entry_key ?? (typeof storedTitle === "string" ? storedTitle : null),
   );
@@ -48,37 +47,14 @@
   );
   const feedback = createNotifier();
   let copiedField = $state<string | null>(null);
-  // One OvertureDB record query per subject; only the open subject's runs.
-  const itemRecordQuery = createQuery(() => ({
-    ...getCatalogRecordOptions({ path: { item_id: itemId ?? 0 } }),
-    enabled: itemId !== null,
-  }));
-  const collectionRecordQuery = createQuery(() => ({
-    ...getCatalogCollectionRecordOptions({ path: { collection_id: collectionId ?? 0 } }),
-    enabled: collectionId !== null,
-  }));
-  const catalogEntryRecordQuery = createQuery(() => ({
-    ...getCatalogEntryRecordOptions({
-      path: catalogEntry ?? { media_type: "movie", entry_key: "" },
-    }),
-    enabled: catalogEntry !== null,
-  }));
   // The open entry's detail, shared with its page, holds any local draft.
-  const catalogDetailQuery = createQuery(() => ({
+  const entryQuery = createQuery(() => ({
     ...getCatalogEntryOptions({
       path: catalogEntry ?? { media_type: "movie", entry_key: "" },
     }),
     enabled: catalogEntry !== null,
   }));
-  let draft = $derived(catalogEntry ? (catalogDetailQuery.data?.draft ?? null) : null);
-  let catalogRecordQuery = $derived(
-    catalogEntry
-      ? catalogEntryRecordQuery
-      : collectionId === null
-        ? itemRecordQuery
-        : collectionRecordQuery,
-  );
-  let catalogRecord = $derived(catalogRecordQuery.data?.found ? catalogRecordQuery.data : null);
+  let entryDetail = $derived(catalogEntry ? entryQuery.data : null);
 
   /** Clears the "copied" mark; a later copy restarts it. */
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
@@ -131,25 +107,24 @@
   <CardColumn>
     {#if !catalogEntry}
       <DataStatus label="database record" query={recordQuery} />
+    {:else}
+      <DataStatus label="OvertureDB entry" query={entryQuery} />
     {/if}
-    {#if record}
-      {const [own, ...related] = $derived(record.stored)}
-      {#if own}
-        <section class="option-card">
-          <h3 class="form-label">Stored in {own.table}</h3>
-          {@render fieldTable(dbRecordFields(own.values), "own:")}
-          {#if Object.keys(record.values).length > 0}
-            {@render rows(
-              "values",
-              "Values, such as genres and people",
-              dbRecordFields(record.values),
-            )}
-          {/if}
-          {#each related as row, index (row)}
-            {@render rows(`related-${index}`, row.title, dbRecordFields(row.values))}
-          {/each}
-        </section>
-      {/if}
+    {#if record && own}
+      <section class="option-card">
+        <h3 class="form-label">Stored in {own.table}</h3>
+        {@render fieldTable(dbRecordFields(own.values), "own:")}
+        {#if Object.keys(record.values).length > 0}
+          {@render rows(
+            "values",
+            "Values, such as genres and people",
+            dbRecordFields(record.values),
+          )}
+        {/if}
+        {#each related as row, index (row)}
+          {@render rows(`related-${index}`, row.title, dbRecordFields(row.values))}
+        {/each}
+      </section>
       <section class="option-card">
         <h3 class="form-label">Derived by the API</h3>
         <p class="hint">
@@ -158,42 +133,20 @@
         {@render fieldTable(dbRecordFields(record.derived), "derived:")}
       </section>
     {/if}
-    {#if catalogEntry ?? record}
-      <DataStatus label="OvertureDB record" query={catalogRecordQuery} />
-      {#if catalogRecordQuery.data && !catalogRecord}
-        <p class="hint">OvertureDB has no entry for this.</p>
-      {/if}
-      {#if draft}
-        <section class="option-card">
-          <h3 class="form-label">Local draft</h3>
-          {@render fieldTable(dbRecordFields(draft))}
-        </section>
-      {/if}
-      {#if catalogRecord?.collection}
-        <section class="option-card">
-          <h3 class="form-label">OvertureDB Collection</h3>
-          {@render fieldTable(dbRecordFields(catalogRecord.collection))}
-        </section>
-      {/if}
-      {#if catalogRecord?.item}
-        <section class="option-card">
-          <h3 class="form-label">OvertureDB Item</h3>
-          {@render fieldTable(dbRecordFields(catalogRecord.item))}
-        </section>
-
-        {#if catalogRecord.seasons.length > 0}
-          <section class="option-card">
-            <h3 class="form-label">OvertureDB Seasons</h3>
-            {#each catalogRecord.seasons as season (season.season_num)}
-              {@render rows(
-                `od-${season.season_num}`,
-                `Season ${season.season_num}`,
-                dbRecordFields(season),
-              )}
-            {/each}
-          </section>
-        {/if}
-      {/if}
+    {#if entryDetail?.draft}
+      <section class="option-card">
+        <h3 class="form-label">Local draft</h3>
+        {@render fieldTable(dbRecordFields(entryDetail.draft), "draft:")}
+      </section>
+    {/if}
+    {const entry = $derived(entryDetail?.entry ?? record?.catalog)}
+    {#if entry}
+      <section class="option-card">
+        <h3 class="form-label">OvertureDB entry</h3>
+        {@render fieldTable(dbRecordFields(entry), "catalog:")}
+      </section>
+    {:else if record}
+      <p class="hint">OvertureDB has no entry for this.</p>
     {/if}
   </CardColumn>
 </PopupShell>

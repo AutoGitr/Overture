@@ -37,6 +37,7 @@ lazy from schemathesis.specs.openapi.checks import (
     negative_data_rejection,
     unsupported_method,
 )
+lazy from sqlmodel import SQLModel
 
 lazy from overture.services.auth.credentials import CSRF_COOKIE, SESSION_COOKIE
 
@@ -179,10 +180,17 @@ def _accepted_only_by_conversion(case: Any, app: FastAPI) -> bool:
         return True
     if route.body_field is None or not isinstance(case.body, dict | list):
         return False
+    body = route.body_field.field_info.annotation
     try:
-        _adapter(route.body_field.field_info).validate_json(
-            json.dumps(case.body), strict=True
-        )
+        if isinstance(body, type) and issubclass(body, SQLModel):
+            # Without an instance to fill, SQLModel's initialiser drops ``strict``.
+            body.__pydantic_validator__.validate_json(
+                json.dumps(case.body), strict=True, self_instance=body.__new__(body)
+            )
+        else:
+            _adapter(route.body_field.field_info).validate_json(
+                json.dumps(case.body), strict=True
+            )
     except ValidationError:
         return True
     return False

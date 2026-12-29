@@ -17,16 +17,12 @@ lazy from overture.domain import (
     TmdbPersonRole,
     TmdbSearchBy,
 )
-lazy from overture.integrations.http import RequestLimiter
 lazy from overture.integrations.tmdb import (
     TMDBClient,
-    TmdbNamed,
     TmdbNamedKind,
-    TmdbPerson,
-    TmdbSeason,
 )
 lazy from overture.utils.errors import NotFoundError, UnavailableError, UpstreamError
-lazy from tests.helpers.http_mock import mock_client_factory
+lazy from tests.helpers.http_mock import RecordingMockTransport
 
 IMAGE = "https://image.tmdb.org/t/p/original"
 
@@ -37,12 +33,11 @@ def _client(
     def handler(request: httpx2.Request) -> httpx2.Response:
         return routes.get(request.url.path, httpx2.Response(404))
 
-    factory, transport = mock_client_factory(handler)
+    transport = RecordingMockTransport(handler)
     app_config.TMDB_READ_ACCESS_TOKEN = SecretStr("test-key")
     client = TMDBClient(
         app_config=app_config,
-        client_factory=factory,
-        limiter=RequestLimiter(min_interval=0),
+        transport=transport,
     )
     return client, transport
 
@@ -75,7 +70,6 @@ async def test_search_reads_titles_years_and_posters(app_config: Settings) -> No
     collections = await client.search("collection", "Matrix")
     # Searches are cached regardless of letter case.
     await client.search("movie", "matrix")
-    await client.close()
 
     assert [(m.tmdb_id, m.title, m.year, m.poster_url) for m in movies] == [
         (603, "The Matrix", 1999, f"{IMAGE}/matrix.jpg"),
@@ -86,7 +80,7 @@ async def test_search_reads_titles_years_and_posters(app_config: Settings) -> No
     ]
     assert transport.call_count == 2
     params = transport.requests[0].url.params
-    assert params["query"] == "Matrix"
+    assert params["query"] == "matrix"
     assert params["include_adult"] == "false"
     # The token is a header, never part of the URL.
     assert "api_key" not in params
@@ -109,7 +103,12 @@ async def test_show_details_carry_external_ids_and_seasons(
                     "backdrop_path": "/got-bg.jpg",
                     "external_ids": {"tvdb_id": 121361, "imdb_id": "tt0944947"},
                     "seasons": [
-                        {"season_number": 0, "name": "Specials", "episode_count": 3},
+                        {
+                            "season_number": 0,
+                            "name": "Specials",
+                            "episode_count": 3,
+                            "poster_path": None,
+                        },
                         {
                             "season_number": 1,
                             "name": "Season 1",
@@ -124,7 +123,6 @@ async def test_show_details_carry_external_ids_and_seasons(
     )
 
     details = await client.get_details(MediaType.SHOW, 1399)
-    await client.close()
 
     assert details is not None
     assert transport.last_request.url.params["append_to_response"] == "external_ids"
@@ -135,15 +133,10 @@ async def test_show_details_carry_external_ids_and_seasons(
         "tt0944947",
     )
     assert details.background_url == f"{IMAGE}/got-bg.jpg"
-    assert details.tracked_seasons == (
-        TmdbSeason(season_num=0, title="Specials", episode_count=3, poster_url=None),
-        TmdbSeason(
-            season_num=1,
-            title="Season 1",
-            episode_count=10,
-            poster_url=f"{IMAGE}/s1.jpg",
-        ),
-    )
+    assert [
+        (season.season_num, season.title, season.episode_count, season.poster_url)
+        for season in details.tracked_seasons
+    ] == [(0, "Specials", 3, None), (1, "Season 1", 10, f"{IMAGE}/s1.jpg")]
 
 
 async def test_facts_carry_external_ids_from_the_same_request(
@@ -166,7 +159,6 @@ async def test_facts_carry_external_ids_from_the_same_request(
     )
 
     facts = await client.get_facts(MediaType.SHOW, 1399, "US")
-    await client.close()
 
     assert facts is not None
     assert (facts.keywords, facts.imdb_id, facts.tvdb_id) == (
@@ -185,14 +177,13 @@ async def test_missing_titles_and_collections_are_none(app_config: Settings) -> 
 
     assert await client.get_details(MediaType.MOVIE, 1) is None
     assert await client.get_collection(1) is None
-    await client.close()
 
 
 @pytest.mark.parametrize(
     ("status", "reason"),
     [
         (401, "TMDB rejected its token; check TMDB_READ_ACCESS_TOKEN"),
-        (422, "TMDB returned HTTP 422"),
+        (422, "TMDB refused the request (HTTP 422)"),
     ],
 )
 async def test_a_refusal_says_why(
@@ -204,7 +195,6 @@ async def test_a_refusal_says_why(
 
     with pytest.raises(UpstreamError, match=f"^{re.escape(reason)}$"):
         await client.get_collection(1)
-    await client.close()
 
 
 async def test_collection_lists_its_movies(app_config: Settings) -> None:
@@ -236,10 +226,9 @@ async def test_collection_lists_its_movies(app_config: Settings) -> None:
     )
 
     collection = await client.get_collection(2344)
-    await client.close()
 
     assert collection is not None
-    assert collection.summary.poster_url == f"{IMAGE}/collection.jpg"
+    assert collection.poster_url == f"{IMAGE}/collection.jpg"
     # Oldest first, and one TMDB has not dated last.
     assert [part.tmdb_id for part in collection.parts] == [603, 604, 624]
 
@@ -269,7 +258,6 @@ async def test_collection_art_uses_collection_images_and_caches_by_language(
     backgrounds = await client.art_candidates(
         CatalogMediaType.COLLECTION, 10, ArtType.BACKGROUND
     )
-    await client.close()
     assert [poster.url for poster in posters] == [f"{IMAGE}/collection.jpg"]
     assert [background.url for background in backgrounds] == [f"{IMAGE}/background.jpg"]
     assert transport.call_count == 1
@@ -301,19 +289,19 @@ async def test_public_lists_read_all_pages_filter_media_and_preserve_order(
             },
         )
 
-    factory, transport = mock_client_factory(handler)
+    transport = RecordingMockTransport(handler)
     app_config.TMDB_READ_ACCESS_TOKEN = SecretStr("test-key")
     client = TMDBClient(
         app_config=app_config,
-        client_factory=factory,
-        limiter=RequestLimiter(min_interval=0),
+        transport=transport,
     )
-    try:
-        assert await client.get_list_ids(123, MediaType.MOVIE) == (11, 13)
-        assert await client.get_list_ids(123, MediaType.SHOW) == (11, 14)
-        assert transport.call_count == 2
-    finally:
-        await client.close()
+    for media_type, listed in (
+        (MediaType.MOVIE, [11, 13]),
+        (MediaType.SHOW, [11, 14]),
+    ):
+        titles = await client.list_titles(123, media_type)
+        assert [title.tmdb_id for title in titles] == listed
+    assert transport.call_count == 2
 
 
 @pytest.mark.parametrize("answer", [{"results": []}, {"total_pages": 1}])
@@ -324,8 +312,7 @@ async def test_a_list_without_its_titles_or_length_is_unreadable_not_empty(
         app_config, {"/4/list/123": httpx2.Response(200, json=answer)}
     )
     with pytest.raises(UpstreamError, match="unreadable"):
-        await client.get_list_ids(123, MediaType.MOVIE)
-    await client.close()
+        await client.list_titles(123, MediaType.MOVIE)
 
 
 async def test_what_tmdb_leaves_empty_is_unknown(app_config: Settings) -> None:
@@ -353,7 +340,6 @@ async def test_what_tmdb_leaves_empty_is_unknown(app_config: Settings) -> None:
     )
 
     facts = await client.get_facts(MediaType.MOVIE, 1, "US")
-    await client.close()
 
     assert facts is not None
     assert facts.origin_countries == ("Sweden",)
@@ -371,11 +357,8 @@ async def test_missing_list_is_an_error_not_an_empty_membership(
     app_config: Settings,
 ) -> None:
     client, _transport = _client(app_config, {})
-    try:
-        with pytest.raises(NotFoundError):
-            await client.get_list_ids(123, MediaType.MOVIE)
-    finally:
-        await client.close()
+    with pytest.raises(NotFoundError):
+        await client.list_titles(123, MediaType.MOVIE)
 
 
 def _results(*results: dict[str, Any], **page: object) -> httpx2.Response:
@@ -401,15 +384,14 @@ async def test_people_are_found_by_name_and_read_by_id(app_config: Settings) -> 
     found, extra = await client.search_people("nolan")
     assert found == await client.get_person(525)
     assert await client.get_person(404) is None
-    await client.close()
 
-    assert found == TmdbPerson(
-        tmdb_id=525,
-        name="Christopher Nolan",
-        known_for_department="Directing",
-        profile_url=f"{IMAGE}/nolan.jpg",
-        biography="Born in London.",
-    )
+    assert found.model_dump() == {
+        "tmdb_id": 525,
+        "name": "Christopher Nolan",
+        "known_for_department": "Directing",
+        "profile_url": f"{IMAGE}/nolan.jpg",
+        "biography": "Born in London.",
+    }
     assert (extra.profile_url, extra.biography, extra.known_for_department) == (
         None,
         None,
@@ -441,7 +423,7 @@ async def test_credits_are_read_by_role_oldest_first(app_config: Settings) -> No
     )
 
     async def credited(*roles: TmdbPersonRole) -> tuple[int, ...]:
-        return await client.get_person_credits(1, MediaType.MOVIE, set(roles))
+        return await client.get_person_credits(1, MediaType.MOVIE, frozenset(roles))
 
     assert await credited(TmdbPersonRole.ACTOR) == (1,)
     assert await credited(TmdbPersonRole.BIOGRAPHY) == (2, 3)
@@ -454,8 +436,9 @@ async def test_credits_are_read_by_role_oldest_first(app_config: Settings) -> No
     titles = await client.person_titles(1, MediaType.MOVIE)
     assert [title.tmdb_id for title in titles] == [1, 2, 4, 3, 5, 6, 7]
     with pytest.raises(NotFoundError):
-        await client.get_person_credits(404, MediaType.SHOW, {TmdbPersonRole.ACTOR})
-    await client.close()
+        await client.get_person_credits(
+            404, MediaType.SHOW, frozenset({TmdbPersonRole.ACTOR})
+        )
     # One answer serves every role.
     assert transport.call_count == 2
 
@@ -472,12 +455,11 @@ async def test_companies_and_keywords_are_searched_read_and_listed(
         },
     )
 
-    assert await client.search_named(TmdbSearchBy.KEYWORD, "Christmas") == (
-        TmdbNamed(207317, "christmas"),
-    )
-    assert await client.get_named(TmdbSearchBy.COMPANY, 41077) == TmdbNamed(
-        41077, "A24"
-    )
+    [keyword] = await client.search_named(TmdbSearchBy.KEYWORD, "Christmas")
+    assert (keyword.tmdb_id, keyword.name) == (207317, "christmas")
+    company = await client.get_named(TmdbSearchBy.COMPANY, 41077)
+    assert company is not None
+    assert (company.tmdb_id, company.name) == (41077, "A24")
     assert await client.get_named(TmdbSearchBy.COMPANY, 1) is None
     parameters: dict[TmdbNamedKind, str] = {
         TmdbSearchBy.COMPANY: "with_companies",
@@ -487,7 +469,6 @@ async def test_companies_and_keywords_are_searched_read_and_listed(
         [title] = await client.discover(MediaType.MOVIE, by, 7)
         assert title.title == "Hereditary"
         assert transport.last_request.url.params[parameter] == "7"
-    await client.close()
 
 
 async def test_a_chart_is_read_page_by_page_up_to_the_limit(
@@ -499,11 +480,10 @@ async def test_a_chart_is_read_page_by_page_up_to_the_limit(
         ids = pages[request.url.params["page"]]
         return _results(*({"id": each} for each in ids), total_pages=3)
 
-    factory, transport = mock_client_factory(handler)
+    transport = RecordingMockTransport(handler)
     client = TMDBClient(
         app_config=app_config,
-        client_factory=factory,
-        limiter=RequestLimiter(min_interval=0),
+        transport=transport,
     )
 
     async def chart(limit: int) -> tuple[int, ...]:
@@ -515,7 +495,6 @@ async def test_a_chart_is_read_page_by_page_up_to_the_limit(
     assert await chart(4) == (1, 2, 3, 4)
     assert transport.call_count == 2
     assert await chart(50) == (1, 2, 3, 4, 5, 6)
-    await client.close()
     assert transport.call_count == 3
     assert transport.last_request.url.params["region"] == "SE"
 
@@ -536,10 +515,10 @@ async def test_a_lists_name_and_description_come_with_its_titles(
         },
     )
 
-    assert await client.get_list_ids(7, MediaType.MOVIE) == (1,)
+    [title] = await client.list_titles(7, MediaType.MOVIE)
+    assert title.tmdb_id == 1
     assert await client.get_list_name(7) == "Favourites"
     assert await client.get_list_description(7) is None
-    await client.close()
     assert transport.call_count == 1
 
 
@@ -552,11 +531,10 @@ async def test_a_failure_says_whether_tmdb_refused_or_never_answered(
     garbled, _ = _client(
         app_config, {"/3/search/movie": httpx2.Response(200, text="<html>")}
     )
-    factory, _ = mock_client_factory(offline)
+    transport = RecordingMockTransport(offline)
     silent = TMDBClient(
         app_config=app_config,
-        client_factory=factory,
-        limiter=RequestLimiter(min_interval=0),
+        transport=transport,
     )
 
     with pytest.raises(UpstreamError, match="unreadable"):
@@ -569,8 +547,6 @@ async def test_a_failure_says_whether_tmdb_refused_or_never_answered(
         app_config, {"/3/configuration": httpx2.Response(200, json={})}
     )
     assert await reachable.test_connection()
-    for client in (garbled, silent, reachable):
-        await client.close()
 
 
 async def test_a_person_has_portraits_unless_tmdb_lacks_them(
@@ -595,7 +571,6 @@ async def test_a_person_has_portraits_unless_tmdb_lacks_them(
     ]
     assert await client.person_portraits(6) == []
     assert await client.get_facts(MediaType.MOVIE, 6, "US") is None
-    await client.close()
 
 
 async def test_art_in_every_language_is_asked_for_without_a_filter(
@@ -609,7 +584,6 @@ async def test_art_in_every_language_is_asked_for_without_a_filter(
         await client.art_candidates(
             MediaType.MOVIE, 1, ArtType.POSTER, language_filter=language
         )
-    await client.close()
 
     asked = {
         request.url.params.get("include_image_language")
@@ -638,6 +612,5 @@ async def test_an_unnamed_role_is_still_a_credit(app_config: Settings) -> None:
     found = await client.get_person_credits(
         5, MediaType.MOVIE, frozenset({TmdbPersonRole.ACTOR})
     )
-    await client.close()
 
     assert found == (1,)

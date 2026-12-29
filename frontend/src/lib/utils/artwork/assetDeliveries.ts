@@ -2,13 +2,13 @@ import type { AssetRead } from "../../../generated/rest/types.gen";
 
 /** The places the asset has to be that do not hold its content. */
 function undelivered(asset: AssetRead): AssetRead["deliveries"] {
-  return asset.deliveries.filter((delivery) => delivery.required && !delivery.delivered);
+  return asset.deliveries.filter((delivery) => !delivery.delivered);
 }
 
 /**
- * Says which of an asset's required places do not yet hold Overture's chosen
- * content, naming each server copy by *serverTitle*; null when nothing is
- * chosen, the asset is not needed, or every required place holds it.
+ * Says which of an asset's places do not yet hold Overture's chosen content,
+ * naming each server copy by *serverTitle*; null when nothing is chosen, the
+ * asset is not needed, or every place holds it.
  */
 export function deliveryNote(
   asset: AssetRead,

@@ -27,6 +27,11 @@ export function emptyGroup(mode: FilterGroupOutput["mode"] = "all"): FilterGroup
   return { mode, conditions: [], groups: [] };
 }
 
+/** Whether collections of these libraries can be on Plex, the one server with smart ones. */
+export function onPlex(capabilities: CollectionCapabilities | undefined): boolean {
+  return !!capabilities?.server_types.includes("plex");
+}
+
 /**
  * The fields a collection can test, with the operators of Overture or of Plex.
  * A smart collection is smart only on Plex; elsewhere Overture evaluates it.
@@ -35,7 +40,7 @@ export function availableFields(
   capabilities: CollectionCapabilities | undefined,
   smart: boolean,
 ): CollectionFieldRead[] {
-  const plex = smart && !!capabilities?.smart;
+  const plex = smart && onPlex(capabilities);
   return (capabilities?.fields ?? [])
     .filter((field) => (plex ? field.smart : field.local))
     .map((field) => (plex ? { ...field, operators: field.smart_operators } : field));
@@ -142,6 +147,10 @@ export type CriteriaTarget = {
   fields: CollectionFieldRead[];
   sources: CollectionSourceRead[];
   mediaType: MediaType;
+  /** The library whose values are suggested; null for every library of the media type. */
+  libraryId: string | null;
+  /** What the criteria test, as a message names it, such as "Movies on Plex". */
+  scope: string;
 };
 
 /** Sources whose values name titles of one media type: a movie's TMDB ID is another show's. */

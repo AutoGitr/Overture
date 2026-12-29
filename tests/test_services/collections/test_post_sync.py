@@ -1,6 +1,7 @@
 """What follows a sync's members: art, themes, labels, tags and requests."""
 
 lazy from pathlib import Path
+lazy from typing import Any
 lazy from unittest.mock import AsyncMock
 
 lazy import pytest
@@ -12,7 +13,6 @@ lazy from overture.db.ledger import (
     select_art,
     select_upload,
 )
-lazy from overture.db.models.catalog import CatalogCollection
 lazy from overture.db.models.media_collection import CollectionLibrary, MediaCollection
 lazy from overture.db.session import Database
 lazy from overture.domain import (
@@ -27,7 +27,6 @@ lazy from overture.domain import (
     ServerAsset,
     ServerType,
 )
-lazy from overture.media_servers.collections import FolderThemes
 lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.schemas.art import (
     ArtCandidate,
@@ -60,6 +59,7 @@ lazy from tests.helpers.collection_fakes import (
     settings_row,
 )
 lazy from tests.helpers.collection_helpers import (
+    copy_id,
     library_rule,
     sources,
     spanning_rule,
@@ -78,13 +78,15 @@ lazy from tests.helpers.collection_workflows import (
     save_group,
     save_settings,
     span_second_server,
+    stored,
     stored_labels,
 )
-lazy from tests.helpers.factories import seed_asset, seed_theme
+lazy from tests.helpers.factories import catalog_entry, seed_asset, seed_theme
 lazy from tests.helpers.media_servers import (
     TEST_SERVER_ID,
     configure,
 )
+lazy from tests.helpers.runtime_helpers import queued_targets
 
 
 async def test_rule_sync_uses_shared_automatic_art_and_theme_pipelines(
@@ -99,7 +101,9 @@ async def test_rule_sync_uses_shared_automatic_art_and_theme_pipelines(
             )
         )
         session.add(
-            CatalogCollection(tmdb_id=10, title="Saga", youtube_id_overturedb="a" * 11)
+            catalog_entry(
+                "collection", tmdb_id=10, title="Saga", youtube_id_overturedb="a" * 11
+            )
         )
     async with database.write_session() as session:
         await enable_catalog(session)
@@ -110,7 +114,7 @@ async def test_rule_sync_uses_shared_automatic_art_and_theme_pipelines(
     )
     await manager.service.rules.sync(identity)
     assert manager.art.selections == [ArtType.POSTER, ArtType.BACKGROUND]
-    assert manager.downloads.targets[0].collection_id == identity
+    assert queued_targets(manager.downloads)[0].collection_id == identity
 
 
 async def test_auto_asset_failure_keeps_synced_members_and_records_the_failure(
@@ -162,7 +166,7 @@ async def test_a_failed_step_joins_what_the_servers_refused(manager: Manager) ->
 
 async def test_a_new_collection_has_no_theme(manager: Manager) -> None:
     col = await created(manager, title="Theme Target")
-    theme = await manager.service.themes.status(col.id)
+    theme = col.assets.theme
     assert (theme.youtube_id, theme.status) == (None, AssetStatus.MISSING)
 
 
@@ -256,6 +260,32 @@ async def test_a_sync_labels_tags_requests_and_orders_home(manager: Manager) -> 
     # Members Radarr holds get the tag; the fake holds only First.
     assert radarr.tag_edits == [(77, [], True), (77, [1], False)]
     assert manager.provider.hub_orders[-1] == ["1"]
+
+
+async def test_home_holds_each_librarys_promoted_collections_in_their_order(
+    manager: Manager,
+) -> None:
+    async def promoted(title: str, library_id: str = "1:movies", **rule: Any) -> int:
+        return (
+            await created(
+                manager,
+                library_rule(titles(11), library_id, **{"visible_home": True, **rule}),
+                title=title,
+            )
+        ).id
+
+    last = await promoted("Last", home_order=3)
+    second = await promoted("B", home_order=1)
+    first = await promoted("A", home_order=1)
+    await promoted("Hidden", home_order=2, visible_home=False)
+    await promoted("Unordered")
+    await promoted("Shows", "1:shows", home_order=1)
+
+    assert not (await manager.service.rules.sync(last)).errors
+
+    assert manager.provider.hub_orders[-1] == [
+        copy_id(await stored(manager, identity)) for identity in (first, second, last)
+    ]
 
 
 async def test_collections_sharing_an_arr_tag_keep_each_others_members(
@@ -499,7 +529,7 @@ async def test_deleting_jellyfins_theme_marks_no_upload(
     configure(keyed_config, type=ServerType.JELLYFIN, collections_path=tmp_path)
     provider = JellyfinProvider(keyed_config)
     collections = FakeCollections(provider)
-    collections.themes = FolderThemes()
+    collections.themes = DeliveryChannel.FILE
     provider.collections = collections
     jellyfin = beside(manager, keyed_config, provider)
     identity = (await created(jellyfin, title="Box set")).id
@@ -509,11 +539,12 @@ async def test_deleting_jellyfins_theme_marks_no_upload(
         )
     monkeypatch.setattr(AssetRemover, "delete_collection_theme", AsyncMock())
 
-    result = await jellyfin.service.themes.remove(
+    await jellyfin.service.themes.remove(
         identity, AssetRemoval(forget=False, delete_from_server=True)
     )
 
-    assert result.theme.youtube_id is None
+    detail = await jellyfin.service.reader.get(identity)
+    assert detail.assets.theme.youtube_id is None
 
 
 async def test_requests_pass_over_what_an_unset_app_or_a_leaving_library_would_need(
@@ -633,7 +664,7 @@ async def test_a_sync_sends_the_chosen_theme_to_a_copy_without_it(
 
     await manager.service.rules.sync(identity)
 
-    assert len(manager.downloads.targets) == (0 if delivered else 1)
+    assert len(queued_targets(manager.downloads)) == (0 if delivered else 1)
 
 
 async def test_a_sync_regenerates_the_art_overture_drew(manager: Manager) -> None:
@@ -659,7 +690,7 @@ async def test_a_franchise_without_a_catalog_theme_queues_none(
     identity = await create(manager)
     async with database.write_session() as session:
         await session.merge(settings_row(collection_auto_match_theme=True))
-        session.add(CatalogCollection(tmdb_id=10, title="Saga"))
+        session.add(catalog_entry("collection", tmdb_id=10, title="Saga"))
         await enable_catalog(session)
         row = await session.get_one(MediaCollection, identity)
         row.tmdb_collection_id = 10
@@ -667,7 +698,7 @@ async def test_a_franchise_without_a_catalog_theme_queues_none(
 
     await manager.service.rules.sync(identity)
 
-    assert manager.downloads.targets == []
+    assert queued_targets(manager.downloads) == []
 
 
 async def test_a_collection_deleted_while_its_art_is_fetched_keeps_no_error(

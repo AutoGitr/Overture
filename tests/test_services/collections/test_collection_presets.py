@@ -14,7 +14,6 @@ lazy from urllib.parse import parse_qs, urlsplit
 lazy import pytest
 lazy from sqlmodel import select
 
-lazy from overture.collection_rules.formats import literal_template
 lazy from overture.db.models.collection_group import CollectionGroup
 lazy from overture.db.models.library import Library
 lazy from overture.db.models.media_collection import MediaCollection
@@ -22,12 +21,10 @@ lazy from overture.db.models.preset_use import PresetUse
 lazy from overture.domain import (
     FilterField,
     FilterOperator,
-    Integration,
     MediaType,
     PresetCategory,
     ServerAsset,
     SetDimension,
-    SourceType,
 )
 lazy from overture.schemas.collection_presets import (
     CollectionPresetFile,
@@ -44,15 +41,14 @@ lazy from overture.schemas.collection_presets import (
     PresetUseReview,
 )
 lazy from overture.schemas.collections import (
-    CollectionCreate,
     CollectionGenerator,
     CollectionGroupPolicy,
     CollectionLibraryCriteria,
     CollectionRuleWrite,
+    CollectionWrite,
 )
 lazy from overture.schemas.criteria import FilterGroup
 lazy from overture.services.catalog import issue as catalog_issue
-lazy from overture.services.collections.sources import source_integration
 lazy from overture.utils.errors import InvalidRequestError, NotFoundError, UpstreamError
 lazy from overture.utils.time import utc_now
 lazy from tests.helpers.collection_fakes import (
@@ -128,30 +124,23 @@ async def test_an_export_is_a_file_another_install_can_add(
         new_set=True,
     )
     await service.groups.sync("Decades", RecordedReport())
-    action = await service.editor.create(
-        CollectionCreate(
-            title="Action",
-            collection_group="Decades",
-            rule=library_rule(criteria=ACTION, minimum_items=1, request_missing=True),
-        )
+    action = await save(
+        manager,
+        library_rule(criteria=ACTION, minimum_items=1, request_missing=True),
+        title="Action",
+        group="Decades",
     )
-    local = await service.editor.create(
-        CollectionCreate(
-            collection_group="Films",
-            title="Local",
-            rule=library_rule(
-                criteria=where(FilterField.FOLDER, FilterOperator.CONTAINS, "/media")
-            ),
-        )
+    local = await save(
+        manager,
+        library_rule(
+            criteria=where(FilterField.FOLDER, FilterOperator.CONTAINS, "/media")
+        ),
+        title="Local",
     )
-    labelled = await service.editor.create(
-        CollectionCreate(
-            collection_group="Films",
-            title="Labelled",
-            rule=library_rule(
-                criteria=where(FilterField.LABEL, FilterOperator.IS, "x")
-            ),
-        )
+    labelled = await save(
+        manager,
+        library_rule(criteria=where(FilterField.LABEL, FilterOperator.IS, "x")),
+        title="Labelled",
     )
     generated = [
         row for row in await service.reader.listed() if row.generated_value is not None
@@ -275,17 +264,13 @@ async def test_the_gallery_lists_presets_by_category_with_what_keeps_them_from_u
     ):
         gallery = await manager.service.presets.gallery()
     assert gallery.error is None
-    # Charts come before Seasonal; what cannot be read comes last.
-    first, second, third, fourth = gallery.presets
+    # Charts come before Seasonal; what cannot be read is left out.
+    first, second = gallery.presets
     assert first.id == "charts"
     assert second.id == "holidays"
     assert second.file == holidays()
     assert second.setup == []
     assert second.preview_url == "https://image.tmdb.org/t/p/w342/poster.jpg"
-    assert {(third.id, third.problem), (fourth.id, fourth.problem)} == {
-        ("newer", "Needs a newer version of Overture"),
-        ("unknown", "Needs a newer version of Overture"),
-    }
 
     with patch(
         "overture.services.collections.presets.fetch_presets",
@@ -326,14 +311,6 @@ def test_a_file_tests_only_what_another_install_has() -> None:
         CollectionPresetFile()
 
 
-def test_sources_name_the_integration_they_read() -> None:
-    assert source_integration(SourceType.TMDB_ITEM) is None
-    assert source_integration(SourceType.TMDB_CHART) is Integration.TMDB
-    assert source_integration(SourceType.MDBLIST) is Integration.MDBLIST
-    assert source_integration(SourceType.RADARR_TAG) is Integration.RADARR
-    assert source_integration(SourceType.SONARR_TAG) is Integration.SONARR
-
-
 async def test_a_file_read_from_disk_is_listed_as_a_preset_is(
     manager: Manager,
 ) -> None:
@@ -346,14 +323,9 @@ async def test_a_file_read_from_disk_is_listed_as_a_preset_is(
     assert listing.setup == []
 
 
-def _template(template: str | None, text: str | None) -> str | None:
-    """A preset's template, or the one that keeps its *text* as it is."""
-    return template or (literal_template(text) if text else None)
-
-
 def _form_bodies(
     file: CollectionPresetFile,
-) -> tuple[list[tuple[str, CollectionGroupPolicy, bool]], list[CollectionCreate]]:
+) -> tuple[list[tuple[str, CollectionGroupPolicy, bool]], list[CollectionWrite]]:
     """The groups and collections the create form saves for each item of *file*.
 
     A set and a group's defaults are saved as the group; each collection takes
@@ -379,20 +351,13 @@ def _form_bodies(
         for group in file.groups
     ]
     collections = [
-        CollectionCreate(
+        CollectionWrite(
             title=collection.title,
             tmdb_collection_id=collection.tmdb_collection_id,
             # A preset may leave the group to the person adding it, who picks one.
             collection_group=collection.collection_group or "Picked",
             rule=CollectionRuleWrite(
-                **collection.model_dump(
-                    include=set(CollectionRuleWrite.model_fields)
-                    - {"sort_title_format", "summary_format"}
-                ),
-                sort_title_format=_template(
-                    collection.sort_title_format, collection.sort_title
-                ),
-                summary_format=_template(collection.summary_format, collection.summary),
+                **collection.model_dump(include=set(CollectionRuleWrite.model_fields)),
                 libraries=[
                     CollectionLibraryCriteria(
                         library_id=LIBRARIES[kind], criteria=criteria
@@ -472,7 +437,7 @@ async def test_a_collection_from_a_preset_takes_only_what_overturedb_changed(
                     "criteria": {MediaType.MOVIE: COMEDY},
                     "active_end_mmdd": "12-31",
                     "minimum_items": 3,
-                    "summary": "Films for {December}",
+                    "summary_format": "Films for {{December}}",
                 }
             )
         ],
@@ -493,9 +458,9 @@ async def test_a_collection_from_a_preset_takes_only_what_overturedb_changed(
     assert detail.rule is not None
     assert [library.criteria for library in detail.rule.libraries] == [COMEDY]
     assert detail.rule.minimum_items == 3
-    assert (detail.active_start_mmdd, detail.active_end_mmdd) == ("12-01", "12-31")
-    assert detail.sort_title_format == "~{title}"
-    # A preset's summary is kept as it is written, braces included.
+    rule = detail.rule
+    assert (rule.active_start_mmdd, rule.active_end_mmdd) == ("12-01", "12-31")
+    assert rule.sort_title_format == "~{title}"
     assert detail.summary == "Films for {December}"
 
 
@@ -606,32 +571,25 @@ async def test_an_export_names_what_cannot_travel(manager: Manager) -> None:
             )
         )
         unmanaged = stored_collection(
-            title="Unmanaged", server_item_id="u", last_synced_at=utc_now()
+            title="Unmanaged",
+            server_item_id="u",
         )
         session.add(unmanaged)
         await session.flush()
-    split = await service.editor.create(
-        CollectionCreate(
-            title="Split",
-            collection_group="Films",
-            rule=CollectionRuleWrite(
-                libraries=[
-                    CollectionLibraryCriteria(library_id="1:movies", criteria=ACTION),
-                    CollectionLibraryCriteria(
-                        library_id="1:extra",
-                        criteria=where(FilterField.YEAR, FilterOperator.GTE, 2000),
-                    ),
-                ]
-            ),
-        )
+    split = await save(
+        manager,
+        CollectionRuleWrite(
+            libraries=[
+                CollectionLibraryCriteria(library_id="1:movies", criteria=ACTION),
+                CollectionLibraryCriteria(
+                    library_id="1:extra",
+                    criteria=where(FilterField.YEAR, FilterOperator.GTE, 2000),
+                ),
+            ]
+        ),
+        title="Split",
     )
-    uploaded = await service.editor.create(
-        CollectionCreate(
-            title="Uploaded",
-            collection_group="Films",
-            rule=library_rule(criteria=ACTION),
-        )
-    )
+    uploaded = await save(manager, library_rule(criteria=ACTION), title="Uploaded")
     async with manager.database.write_session() as session:
         row = await session.get_one(MediaCollection, uploaded.id)
         session.add(seed_asset(row, ServerAsset.POSTER, upload_hash="kept"))
@@ -683,7 +641,7 @@ async def test_collections_sharing_a_title_cannot_share_a_file(
     ids = [
         (
             await manager.service.editor.create(
-                CollectionCreate(
+                CollectionWrite(
                     title="Saga",
                     collection_group="Films",
                     rule=library_rule(criteria=ACTION, library_id=library),
@@ -768,8 +726,10 @@ async def test_a_collection_takes_a_changed_franchise_and_sort_title(
 
     detail = await service.reader.get(collection.id)
     assert detail.tmdb_collection_id == 10
-    assert detail.sort_title_format == "!{title}"
-    assert (detail.active_start_mmdd, detail.active_end_mmdd) == ("12-01", "12-26")
+    rule = detail.rule
+    assert rule is not None
+    assert rule.sort_title_format == "!{title}"
+    assert (rule.active_start_mmdd, rule.active_end_mmdd) == ("12-01", "12-26")
 
 
 async def test_a_group_takes_a_changed_default_and_keeps_a_set_overturedb_drops(

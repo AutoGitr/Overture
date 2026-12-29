@@ -6,7 +6,10 @@ export type ChoosableCollection = {
   group: string;
 };
 
-export function toggleSelectedValue<T extends string | number>(values: T[], value: T): T[] {
+export function toggleSelectedValue<T extends string | number>(
+  values: readonly T[],
+  value: T,
+): T[] {
   return values.includes(value)
     ? values.filter((current) => current !== value)
     : [...values, value];
@@ -18,17 +21,6 @@ export function filterAvailableValues(
 ): string[] {
   const available = new Set(availableValues);
   return selectedValues.filter((value) => available.has(value));
-}
-
-export function selectedValuesForAll<T extends string>(
-  checked: boolean,
-  availableValues: readonly T[],
-): T[] {
-  return checked ? [...availableValues] : [];
-}
-
-export function allValuesSelected(selectedValues: string[], availableValues: string[]): boolean {
-  return selectedValues.length === availableValues.length && availableValues.length > 0;
 }
 
 /**
@@ -52,17 +44,12 @@ export function choosesCollections(choice: CollectionChoice): boolean {
   return choice.all || choice.groups.length > 0 || choice.ids.length > 0;
 }
 
-/**
- * Toggle one of the *available* groups. Every collection includes every group,
- * so unticking one of them chooses the rest instead.
- */
-export function toggleCollectionGroup(
+/** Choose *groups* beside the single collections none of them covers. */
+export function chooseCollectionGroups(
   choice: CollectionChoice,
-  group: string,
-  available: readonly string[],
+  groups: string[],
   collections: readonly ChoosableCollection[],
 ): CollectionChoice {
-  const groups = toggleSelectedValue(choice.all ? [...available] : choice.groups, group);
   return { all: false, groups, ids: chosenApart(choice.ids, collections, groups) };
 }
 
@@ -92,6 +79,14 @@ function chosenApart(
   return collections
     .filter((row) => chosen.has(row.id) && !groups.includes(row.group))
     .map((row) => row.id);
+}
+
+/** The groups and collections *choice* names, as a request does: the server refuses an empty list. */
+export function chosenCollections({ groups, ids }: CollectionChoice) {
+  return {
+    collection_groups: groups.length > 0 ? groups : null,
+    collection_ids: ids.length > 0 ? ids : null,
+  };
 }
 
 /** The titles of the chosen collections that still exist. */

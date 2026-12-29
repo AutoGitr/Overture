@@ -1,7 +1,6 @@
 """A TMDB-chosen item keeps its selections when sync adopts it, then downloads them."""
 
 lazy from pathlib import Path
-lazy from typing import override
 
 lazy import pytest
 lazy from PIL import Image
@@ -14,15 +13,13 @@ lazy from overture.db.ledger import read_asset, select_art
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.session import Database
 lazy from overture.domain import (
-    ArtType,
     JobOutcome,
     MediaType,
     ServerAsset,
     ThemeIdSource,
 )
 lazy from overture.media_servers.adapters import ServerItem
-lazy from overture.services.downloads.queue import DownloadQueue, JobTarget, QueuedJob
-lazy from overture.services.sync.reconciler import LibraryReconciler
+lazy from overture.services.downloads.queue import JobTarget
 lazy from overture.utils.art_urls import PublicArtUrl
 lazy from overture.utils.audio import ThemeAudioMetadata
 lazy from tests.helpers.factories import (
@@ -32,27 +29,14 @@ lazy from tests.helpers.factories import (
     theme_of,
 )
 lazy from tests.helpers.media_servers import copy_ids
-lazy from tests.helpers.publishers import NullEventPublisher
-lazy from tests.helpers.runtime_helpers import make_local_assets, row_id
-lazy from tests.helpers.sync_helpers import sync_full
+lazy from tests.helpers.runtime_helpers import (
+    idle_downloads,
+    queued_targets,
+    row_id,
+)
+lazy from tests.helpers.sync_helpers import make_reconciler, sync_full
 
 CHOSEN = "https://image.tmdb.org/t/p/original/chosen.jpg"
-
-
-class RecordingDownloads(DownloadQueue):
-    def __init__(self) -> None:
-        self.jobs: list[JobTarget] = []
-
-    @override
-    async def committed(self, session: AsyncSession) -> None:
-        pass
-
-    @override
-    async def queue_job(
-        self, session: AsyncSession, target: JobTarget, *, supersede: bool = True
-    ) -> QueuedJob:
-        self.jobs.append(target)
-        return QueuedJob(f"job-{len(self.jobs)}", created=True)
 
 
 def _server_item(folder: Path) -> ServerItem:
@@ -110,14 +94,8 @@ async def test_adoption_keeps_the_choices_and_downloads_them(
     monkeypatch.setattr(
         "overture.services.local_assets.theme.ffprobe_theme_metadata", probe
     )
-    downloads = RecordingDownloads()
-    reconciler = LibraryReconciler(
-        publisher=NullEventPublisher(),
-        local_assets=make_local_assets(app_config=app_config, database=database),
-        downloads=downloads,
-        app_config=app_config,
-        database=database,
-    )
+    downloads = idle_downloads()
+    reconciler = make_reconciler(app_config, database, downloads=downloads)
 
     _, outcomes = await sync_full(reconciler, [_server_item(folder)])
     # A later sync fills the slots the user left empty.
@@ -136,9 +114,9 @@ async def test_adoption_keeps_the_choices_and_downloads_them(
         read_asset(adopted, ServerAsset.BACKGROUND).url
         == "https://image.tmdb.org/t/p/original/server-bg.jpg"
     )
-    assert downloads.jobs == [
-        JobTarget.art(item_id, ArtType.POSTER, CHOSEN),
-        JobTarget.theme(item_id, "abcDEF123_4"),
+    assert queued_targets(downloads) == [
+        JobTarget(ServerAsset.POSTER, CHOSEN, media_item_id=item_id),
+        JobTarget(ServerAsset.THEME, "abcDEF123_4", media_item_id=item_id),
     ]
 
 
@@ -167,19 +145,13 @@ async def test_adoption_does_not_download_a_theme_discovered_in_the_local_file(
     monkeypatch.setattr(
         "overture.services.local_assets.theme.ffprobe_theme_metadata", probe
     )
-    downloads = RecordingDownloads()
-    reconciler = LibraryReconciler(
-        publisher=NullEventPublisher(),
-        local_assets=make_local_assets(app_config=app_config, database=database),
-        downloads=downloads,
-        app_config=app_config,
-        database=database,
-    )
+    downloads = idle_downloads()
+    reconciler = make_reconciler(app_config, database, downloads=downloads)
 
     _, outcomes = await sync_full(reconciler, [_server_item(tmp_path)])
 
     assert outcomes[JobOutcome.ERROR] == 0, outcomes.lines
-    assert downloads.jobs == []
+    assert queued_targets(downloads) == []
     async with isolated_session_factory() as session:
         (adopted,) = (await session.exec(select(MediaItem))).all()
         assert theme_of(adopted).youtube_id == "other1234567"

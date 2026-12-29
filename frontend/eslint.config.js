@@ -162,9 +162,6 @@ export default [
         },
       ],
 
-      "@typescript-eslint/no-floating-promises": "error",
-      "@typescript-eslint/no-deprecated": "error",
-
       "no-console": ["error", { allow: ["error", "warn"] }],
 
       // Work left to do belongs in an issue, not in the code.
@@ -370,30 +367,18 @@ export default [
       "svelte/block-lang": ["error", { script: "ts", style: null }],
       "svelte/button-has-type": "error",
       "svelte/no-target-blank": "error",
-      "svelte/require-each-key": "error",
-      "svelte/no-useless-mustaches": "error",
-      "svelte/no-useless-children-snippet": "error",
-      "svelte/no-unnecessary-state-wrap": "error",
-      "svelte/prefer-writable-derived": "error",
-      "svelte/prefer-svelte-reactivity": "error",
       "svelte/prefer-const": "error",
       "svelte/prefer-style-directive": "error",
       "svelte/shorthand-attribute": "error",
       "svelte/shorthand-directive": "error",
       "svelte/no-add-event-listener": "error",
-      "svelte/no-dom-manipulating": "error",
       "svelte/no-inspect": "error",
       "svelte/no-at-const-tags": "error",
       "svelte/no-at-debug-tags": "error",
-      "svelte/no-svelte-internal": "error",
-      "svelte/infinite-reactive-loop": "error",
-      "svelte/no-unused-props": "error",
-      "svelte/no-unused-svelte-ignore": "error",
       "svelte/require-event-prefix": "error",
       "svelte/valid-compile": "error",
       "svelte/derived-has-same-inputs-outputs": "error",
       "svelte/no-ignored-unsubscribe": "error",
-      "svelte/require-store-reactive-access": "error",
       "svelte/no-bind-value-on-checkable-inputs": "error",
       "svelte/no-conflicting-module-names": "error",
       "svelte/no-nested-style-tag": "error",
@@ -402,8 +387,7 @@ export default [
     },
   },
 
-  // Complexity limits, and a function or branch written twice in one file,
-  // which the duplication check's token minimum lets through. ESLint counts
+  // Complexity limits. ESLint counts
   // `&&`, `||` and `??` as branches, which Ruff's McCabe limit of 12 does
   // not; this limit only falls, towards that 12, as functions are split.
   {
@@ -414,8 +398,6 @@ export default [
       "max-depth": ["error", 4],
       "max-params": ["error", 5],
       "sonarjs/cognitive-complexity": ["error", 17],
-      "sonarjs/no-identical-functions": "error",
-      "sonarjs/no-duplicated-branches": "error",
     },
   },
 

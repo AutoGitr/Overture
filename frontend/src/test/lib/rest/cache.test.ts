@@ -1,8 +1,7 @@
-import { followLibrary } from "../../../lib/realtime/cache";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { QueryObserver } from "@tanstack/svelte-query";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   getItemOptions,
-  getCatalogCollectionIssueOptions,
   getCatalogEntryOptions,
   getSeasonsOptions,
   getTmdbItemOptions,
@@ -10,42 +9,28 @@ import {
   listCollectionsOptions,
   listItemsOptions,
   listCatalogEntriesOptions,
-  listSyncSchedulesOptions,
+  searchTmdbOptions,
 } from "../../../generated/rest/@tanstack/svelte-query.gen";
 import { client } from "../../../generated/rest/client.gen";
-import type {
-  CatalogEntryRow,
-  CollectionRead,
-  MediaItemListResponse,
-  MediaItemRead,
-} from "../../../generated/rest/types.gen";
+import type { MediaItemListResponse, MediaItemRead } from "../../../generated/rest/types.gen";
 import {
-  applyBulkItemOperation,
-  bulkSetCollectionMonitoredInCache,
   findCachedLibraryItem,
   invalidateSeasons,
-  patchCollection,
-  patchCollectionTheme,
   storeCatalogDetail,
-  refreshItem,
-  removeLibraryItem,
+  removeLibraryItems,
+  setLibraryItemsMonitored,
   upsertLibraryItem,
   invalidateCollectionLinks,
   invalidateReconnectData,
-  invalidateSchedules,
 } from "../../../lib/rest/cache";
-import { toLibrarySummary } from "../../../lib/rest/mediaItemSummary";
 import { queryClient } from "../../../lib/rest/queryClient";
-import { goToItem, navigate, route } from "../../../lib/router/routes";
 import { mockFetch } from "../../helpers/fetch";
 import {
-  asset,
-  collection as fixtureCollection,
   season as fixtureSeason,
   mediaItem,
   catalogDetail,
   catalogEntry,
-  catalogRow,
+  tmdbPreview,
 } from "../../helpers/fixtures";
 
 const movie = mediaItem({
@@ -65,86 +50,50 @@ const showKey = listItemsOptions({ query: { media_type: "show" } }).queryKey;
 
 function seedLibrary(movies: MediaItemRead[] = [], shows: MediaItemRead[] = []) {
   queryClient.setQueryData(movieKey, {
-    items: movies.map(toLibrarySummary),
-    total: movies.length,
+    items: movies,
   });
   queryClient.setQueryData(showKey, {
-    items: shows.map(toLibrarySummary),
-    total: shows.length,
+    items: shows,
   });
 }
 
-// What follows the library, as the app registers it when it starts.
-followLibrary();
-
 describe("REST cache helpers", () => {
-  beforeEach(async () => {
+  beforeEach(() => {
     queryClient.clear();
     client.setConfig({ baseUrl: location.origin });
-    await navigate("/movies", { replace: true });
   });
 
-  /** Open *item* as the detail view, the way a click in the sidebar does. */
-  async function openItem(item: MediaItemRead) {
-    await goToItem(item);
-    expect(route.params.itemSlug).toMatch(new RegExp(`^${item.id}-`));
-  }
-
-  it.each(["artwork", "themes"] as const)(
-    "refetches lists, details and seasons after clearing %s, whose status the server computes",
-    (operation) => {
-      const item = { ...show, art_status: "complete" as const };
-      seedLibrary([movie], [item]);
-      const detailKey = getItemOptions({ path: { item_id: item.id } }).queryKey;
-      const seasonsKey = getSeasonsOptions({ path: { item_id: item.id } }).queryKey;
-      queryClient.setQueryData(detailKey, item);
-      queryClient.setQueryData(seasonsKey, [fixtureSeason({ poster: { url: "season" } })]);
-      mockFetch({ items: [], total: 0 });
-
-      applyBulkItemOperation({ item_ids: [item.id], operation });
-
-      for (const key of [showKey, detailKey, seasonsKey]) {
-        expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
-      }
-      // Nothing is patched locally with a guessed status.
-      expect(findCachedLibraryItem(item.id)).toEqual(toLibrarySummary(item));
-    },
-  );
-
-  it("applies bulk deletion idempotently and leaves the deleted open item", async () => {
-    seedLibrary([movie], [show]);
-    await openItem(show);
+  it("removes titles from lists and details, and leaves the others", () => {
+    const other = mediaItem({ id: 3, title: "Heat", media_type: "movie" });
+    seedLibrary([movie, other], [show]);
     const detailKey = getItemOptions({ path: { item_id: show.id } }).queryKey;
     const seasonsKey = getSeasonsOptions({ path: { item_id: show.id } }).queryKey;
     queryClient.setQueryData(detailKey, show);
     queryClient.setQueryData(seasonsKey, [fixtureSeason()]);
 
-    // The same committed result arrives through REST and the live connection.
-    applyBulkItemOperation({ item_ids: [movie.id, show.id], operation: "delete" });
-    applyBulkItemOperation({ item_ids: [movie.id, show.id], operation: "delete" });
+    removeLibraryItems([movie.id, show.id]);
 
-    expect(queryClient.getQueryData(movieKey)).toEqual({ items: [], total: 0 });
-    expect(queryClient.getQueryData(showKey)).toEqual({ items: [], total: 0 });
+    expect(queryClient.getQueryData(movieKey)).toEqual({ items: [other] });
+    expect(queryClient.getQueryData(showKey)).toEqual({ items: [] });
     expect(queryClient.getQueryData(detailKey)).toBeUndefined();
     expect(queryClient.getQueryData(seasonsKey)).toBeUndefined();
-    await vi.waitFor(() => expect(route.pathname).toBe("/shows"));
   });
 
-  it("applies bulk monitoring to lists and the details the open item follows, without requests", () => {
+  it("applies monitoring to lists and the details the open item follows, without requests", () => {
     seedLibrary([movie], [show]);
     const detailKey = getItemOptions({ path: { item_id: show.id } }).queryKey;
     queryClient.setQueryData(detailKey, show);
     const { calls } = mockFetch({});
 
-    applyBulkItemOperation({ item_ids: [show.id], operation: "unmonitor" });
+    setLibraryItemsMonitored({ item_ids: [show.id], monitored: false });
 
     expect(findCachedLibraryItem(show.id)?.monitored).toBe(false);
     expect(queryClient.getQueryData(detailKey)).toMatchObject({ monitored: false });
-    expect(findCachedLibraryItem(movie.id)).toEqual(toLibrarySummary(movie));
+    expect(findCachedLibraryItem(movie.id)).toEqual(movie);
     expect(calls).toHaveLength(0);
   });
 
-  it("upserts items and keeps list totals stable for existing entries", () => {
+  it("upserts items and replaces an entry the list holds", () => {
     seedLibrary([movie], []);
 
     upsertLibraryItem({ ...movie, title: "Alien: Director Cut" });
@@ -152,13 +101,11 @@ describe("REST cache helpers", () => {
 
     expect(queryClient.getQueryData<MediaItemListResponse>(movieKey)).toMatchObject({
       items: [{ id: 1, title: "Alien: Director Cut" }],
-      total: 1,
     });
     expect(queryClient.getQueryData<MediaItemListResponse>(showKey)).toMatchObject({
       items: [{ id: 2 }],
-      total: 1,
     });
-    expect(findCachedLibraryItem(2)).toEqual(toLibrarySummary(show));
+    expect(findCachedLibraryItem(2)).toEqual(show);
   });
 
   it("preserves item order in-place when updating existing entries", () => {
@@ -181,55 +128,18 @@ describe("REST cache helpers", () => {
 
     expect(queryClient.getQueryData<MediaItemListResponse>(movieKey)).toMatchObject({
       items: [],
-      total: 0,
     });
     expect(queryClient.getQueryData<MediaItemListResponse>(showKey)).toMatchObject({
       items: [{ id: 1, media_type: "show" }],
-      total: 1,
     });
   });
 
-  it("removes items and leaves the removed open item", async () => {
+  it("treats an item the server removed as gone", () => {
     seedLibrary([movie], [show]);
-    await openItem(movie);
-
-    removeLibraryItem(movie.id);
-
-    expect(queryClient.getQueryData<MediaItemListResponse>(movieKey)).toMatchObject({
-      items: [],
-      total: 0,
-    });
-    expect(queryClient.getQueryData<MediaItemListResponse>(showKey)).toMatchObject({
-      items: [{ id: 2 }],
-      total: 1,
-    });
-    await vi.waitFor(() => expect(route.pathname).toBe("/movies"));
-  });
-
-  it("treats an item the server removed as gone", async () => {
-    seedLibrary([movie], [show]);
-    await openItem(movie);
 
     upsertLibraryItem({ ...movie, server_removed_at: "2026-01-01T00:00:00Z" });
 
     expect(findCachedLibraryItem(movie.id)).toBeUndefined();
-    await vi.waitFor(() => expect(route.pathname).toBe("/movies"));
-  });
-
-  it("refreshes an item through Query and patches its list entry", async () => {
-    seedLibrary([movie], []);
-    queryClient.setQueryData(getItemOptions({ path: { item_id: movie.id } }).queryKey, movie);
-    const { fetchMock } = mockFetch({ ...movie, title: "Alien Redux" });
-
-    await refreshItem(movie.id);
-
-    expect(fetchMock).toHaveBeenCalledOnce();
-    expect(
-      queryClient.getQueryData(getItemOptions({ path: { item_id: movie.id } }).queryKey),
-    ).toMatchObject({
-      title: "Alien Redux",
-    });
-    expect(findCachedLibraryItem(movie.id)?.title).toBe("Alien Redux");
   });
 
   it("marks an item's seasons stale without touching other items", async () => {
@@ -249,60 +159,6 @@ describe("REST cache helpers", () => {
     expect(queryClient.getQueryState(seasonsKey)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(otherKey)?.isInvalidated).toBe(false);
   });
-
-  it("sets the monitoring of several collections in every list", () => {
-    const key = listCollectionsOptions().queryKey;
-    queryClient.setQueryData(key, [
-      fixtureCollection({ id: 1, monitored: false }),
-      fixtureCollection({ id: 2, monitored: false }),
-      fixtureCollection({ id: 3, monitored: false }),
-    ]);
-
-    bulkSetCollectionMonitoredInCache([1, 3], true);
-
-    expect(
-      queryClient.getQueryData<CollectionRead[]>(key)?.map((collection) => collection.monitored),
-    ).toEqual([true, false, true]);
-  });
-
-  it("patches collection lists, a theme without the rest of its assets", () => {
-    const collection = fixtureCollection({
-      id: 1,
-      title: "Action",
-      monitored: false,
-      assets: { poster: { url: "https://img.test/p.jpg" } },
-    });
-    const key = listCollectionsOptions().queryKey;
-    queryClient.setQueryData(key, [collection]);
-    const theme = asset("theme", { youtube_id: "abc123", status: "partial" });
-
-    patchCollectionTheme(collection.id, theme);
-    patchCollection(collection.id, { monitored: true });
-
-    expect(queryClient.getQueryData<CollectionRead[]>(key)).toMatchObject([
-      { monitored: true, assets: { poster: collection.assets.poster, theme } },
-    ]);
-  });
-
-  it("refreshes the issue contributing a patched collection", () => {
-    const issueKey = (id: number) =>
-      getCatalogCollectionIssueOptions({ path: { collection_id: id } }).queryKey;
-    queryClient.setQueryData(issueKey(1), {
-      url: "https://github.com/old",
-      notes: [],
-      reason: null,
-    });
-    queryClient.setQueryData(issueKey(2), {
-      url: "https://github.com/other",
-      notes: [],
-      reason: null,
-    });
-
-    patchCollection(1, { title: "Renamed" });
-
-    expect(queryClient.getQueryState(issueKey(1))?.isInvalidated).toBe(true);
-    expect(queryClient.getQueryState(issueKey(2))?.isInvalidated).toBe(false);
-  });
 });
 
 describe("TMDB matches", () => {
@@ -312,22 +168,12 @@ describe("TMDB matches", () => {
   beforeEach(() => {
     queryClient.clear();
     queryClient.setQueryData<MediaItemListResponse>(libraryKey, {
-      items: [toLibrarySummary(movie)],
-      total: 1,
+      items: [movie],
     });
-    queryClient.setQueryData(tmdbKey, {
-      media_type: "movie",
-      tmdb_id: 603,
-      title: "The Matrix",
-      year: 1999,
-      tvdb_id: null,
-      imdb_id: null,
-      poster_url: null,
-      poster_preview_url: null,
-      background_url: null,
-      existing_item_id: null,
-      seasons: [],
-    });
+    queryClient.setQueryData(
+      tmdbKey,
+      tmdbPreview({ media_type: "movie", tmdb_id: 603, title: "The Matrix", year: 1999 }),
+    );
   });
 
   it("go stale when an item is stored", () => {
@@ -338,11 +184,34 @@ describe("TMDB matches", () => {
     expect(queryClient.getQueryState(tmdbKey)?.isInvalidated).toBe(true);
   });
 
+  it("are read again at once by the results on show, but not by an open title", async () => {
+    const searchKey = searchTmdbOptions({
+      query: { media_type: "movie", query: "matrix" },
+    }).queryKey;
+    queryClient.setQueryData(searchKey, { results: [], matched: null });
+    const reads = vi.fn(async (_key: string) => {});
+    const watch = (name: string, queryKey: readonly unknown[]) =>
+      new QueryObserver(queryClient, {
+        queryKey,
+        queryFn: async () => {
+          await reads(name);
+          return [];
+        },
+        staleTime: Infinity,
+      }).subscribe(() => {});
+    onTestFinished(watch("results", searchKey));
+    onTestFinished(watch("title", tmdbKey));
+
+    upsertLibraryItem(mediaItem({ id: 7, media_type: "movie", tmdb_id: 603 }));
+
+    await vi.waitFor(() => expect(reads.mock.calls).toEqual([["results"]]));
+  });
+
   it("go stale when an item is removed", () => {
-    removeLibraryItem(999);
+    removeLibraryItems([999]);
     expect(queryClient.getQueryState(tmdbKey)?.isInvalidated).toBe(false);
 
-    removeLibraryItem(movie.id);
+    removeLibraryItems([movie.id]);
     expect(queryClient.getQueryState(tmdbKey)?.isInvalidated).toBe(true);
   });
 });
@@ -366,85 +235,6 @@ describe("catalog draft cache", () => {
       expect(queryClient.getQueryState(catalogKey)?.isInvalidated).toBe(true);
       expect(queryClient.getQueryState(tmdbKey)?.isInvalidated).toBe(false);
     }
-  });
-
-  it("shows draft artwork in cached sidebar rows immediately and restores it on discard", () => {
-    queryClient.clear();
-    const target = { media_type: "show", entry_key: "tmdb-12" } as const;
-    const listKey = listCatalogEntriesOptions({ query: { media_type: "show" } }).queryKey;
-    const movieListKey = listCatalogEntriesOptions({ query: { media_type: "movie" } }).queryKey;
-    const row = catalogRow({
-      ...target,
-      tmdb_id: 12,
-      poster_url: "https://image.test/old.jpg",
-      poster_preview_url: "https://image.test/old-preview.jpg",
-      library_item_id: 7,
-    });
-    const other = catalogRow({ entry_key: "tmdb-12", tmdb_id: 12 });
-    const detail = catalogDetail({
-      ...target,
-      entry: catalogEntry({ media_type: "show", tmdb_id: 12, poster_url: row.poster_url }),
-      library_item_id: 7,
-    });
-    queryClient.setQueryData(listKey, [row]);
-    queryClient.setQueryData(movieListKey, [other]);
-
-    storeCatalogDetail(target, {
-      ...detail,
-      draft: {
-        ...detail.entry,
-        poster_url: "https://image.test/draft.jpg",
-        background_url: "https://image.test/background.jpg",
-        seasons: [{ season_num: 1, poster_url: "https://image.test/season.jpg" }],
-      },
-    });
-    expect(queryClient.getQueryData(listKey)).toEqual([
-      expect.objectContaining({
-        poster_url: "https://image.test/draft.jpg",
-        poster_preview_url: null,
-        background_url: "https://image.test/background.jpg",
-        season_posters: 1,
-        has_draft: true,
-        library_item_id: 7,
-      }),
-    ]);
-    expect(queryClient.getQueryData(movieListKey)).toEqual([other]);
-
-    storeCatalogDetail(target, detail);
-    expect(queryClient.getQueryData(listKey)).toEqual([
-      expect.objectContaining({ poster_url: row.poster_url, season_posters: 0, has_draft: false }),
-    ]);
-  });
-
-  it("shows a collection row the draft's poster of the style its list shows", () => {
-    queryClient.clear();
-    const target = { media_type: "collection", entry_key: "tmdb-10" } as const;
-    const listKey = listCatalogEntriesOptions({
-      query: { media_type: "collection", posters: "matte" },
-    }).queryKey;
-    const row = catalogRow({
-      ...target,
-      tmdb_id: 10,
-      poster_url: "https://image.test/matte.jpg",
-      poster_preview_url: "https://image.test/matte-preview.jpg",
-    });
-    const entry = catalogEntry({
-      media_type: "collection",
-      tmdb_id: 10,
-      poster_url: null,
-      poster_url_matte: row.poster_url,
-    });
-    queryClient.setQueryData(listKey, [row]);
-
-    storeCatalogDetail(target, catalogDetail({ ...target, entry, draft: { ...entry } }));
-
-    const [patched] = queryClient.getQueryData<CatalogEntryRow[]>(listKey) ?? [];
-    expect(patched).toMatchObject({
-      poster_url: row.poster_url,
-      poster_preview_url: row.poster_preview_url,
-      has_draft: true,
-    });
-    expect(patched).not.toHaveProperty("poster_url_matte");
   });
 
   it("updates every identity alias for the same entry while keeping other media types separate", () => {
@@ -486,7 +276,7 @@ describe("what the server says changed", () => {
 
   beforeEach(() => {
     queryClient.clear();
-    queryClient.setQueryData(movieKey, { items: [], total: 0 });
+    queryClient.setQueryData(movieKey, { items: [] });
     queryClient.setQueryData(itemKey, movie);
     queryClient.setQueryData(collectionsKey, []);
     queryClient.setQueryData(["a key of no operation"], 1);
@@ -507,54 +297,18 @@ describe("what the server says changed", () => {
     expect(invalidated(["a key of no operation"])).toBe(false);
   });
 
-  it("re-reads only the changed kind's schedules", async () => {
-    const syncKey = listSyncSchedulesOptions().queryKey;
-    queryClient.setQueryData(syncKey, []);
-
-    await invalidateSchedules("assets");
-    expect(invalidated(syncKey)).toBe(false);
-    await invalidateSchedules("sync");
-    expect(invalidated(syncKey)).toBe(true);
-  });
-
   it("patches lists that are still loading once they arrive, not before", () => {
     queryClient.clear();
     const entriesKey = listCatalogEntriesOptions({ query: { media_type: "movie" } }).queryKey;
     const cache = queryClient.getQueryCache();
     for (const queryKey of [movieKey, entriesKey, itemKey]) cache.build(queryClient, { queryKey });
 
-    removeLibraryItem(5);
-    applyBulkItemOperation({ item_ids: [1], operation: "monitor" });
+    removeLibraryItems([5]);
+    setLibraryItemsMonitored({ item_ids: [1], monitored: true });
     storeCatalogDetail({ media_type: "movie", entry_key: "tmdb-348" }, catalogDetail());
 
     expect(queryClient.getQueryData(movieKey)).toBeUndefined();
     expect(queryClient.getQueryData(entriesKey)).toBeUndefined();
     expect(queryClient.getQueryData(itemKey)).toBeUndefined();
-  });
-
-  it("patches only the collection named", () => {
-    const other = fixtureCollection({ id: 2, title: "Other" });
-    queryClient.setQueryData(collectionsKey, [fixtureCollection({ id: 1 }), other]);
-
-    patchCollection(1, { title: "Renamed" });
-
-    expect(queryClient.getQueryData(collectionsKey)).toMatchObject([{ title: "Renamed" }, other]);
-  });
-
-  it("shows a collection row its individual poster unless its list asked for a style", () => {
-    const listKey = listCatalogEntriesOptions({ query: { media_type: "collection" } }).queryKey;
-    const target = { media_type: "collection", entry_key: "tmdb-10" } as const;
-    queryClient.setQueryData(listKey, [catalogRow({ ...target, poster_url: null })]);
-    const individual = "https://image.test/individual.jpg";
-
-    storeCatalogDetail(
-      target,
-      catalogDetail({
-        ...target,
-        entry: catalogEntry({ media_type: "collection", poster_url_individual: individual }),
-      }),
-    );
-
-    expect(queryClient.getQueryData(listKey)).toMatchObject([{ poster_url: individual }]);
   });
 });

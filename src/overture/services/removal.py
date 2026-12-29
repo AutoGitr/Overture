@@ -16,9 +16,8 @@ lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
 lazy from overture.db.session import Database
 lazy from overture.db.stored import stored_id
-lazy from overture.domain import ArtType, ServerAsset
+lazy from overture.domain import ArtType, DeliveryChannel, ServerAsset
 lazy from overture.media_servers.collections import (
-    FolderThemes,
     UploadThemes,
 )
 lazy from overture.media_servers.registry import ProviderRegistry
@@ -117,11 +116,9 @@ class AssetRemover:
     def _collection_theme_unavailable(self) -> tuple[str | None, str | None]:
         """Why no server keeps a collection theme as a file, and why none on itself."""
         themes = [
-            collections.themes
-            for provider in self._providers.collection_providers()
-            if (collections := provider.collections) is not None
+            provider.collections.themes for provider in self._providers.providers()
         ]
-        as_file = any(isinstance(support, FolderThemes) for support in themes)
+        as_file = DeliveryChannel.FILE in themes
         uploaded = any(isinstance(support, UploadThemes) for support in themes)
         if not as_file and not uploaded:
             return (_NO_COLLECTION_THEMES, _NO_COLLECTION_THEMES)
@@ -143,7 +140,6 @@ class AssetRemover:
             None,
             database=self._database,
             provider_registry=self._providers,
-            discover=False,
         )
 
     async def _season_copies(self, season_id: int) -> list[ServerCopy]:
@@ -151,9 +147,9 @@ class AssetRemover:
         async with self._database.read_session() as session:
             known = await CopyRepository(session).season_copies(season_id)
         return [
-            ServerCopy(self._providers.get(server_id), server_item_id)
+            ServerCopy(provider, server_item_id)
             for server_id, server_item_id in known.items()
-            if self._providers.configured_server_id(server_id)
+            if (provider := self._providers.find(server_id)) is not None
         ]
 
     async def delete_item_art_files(
@@ -214,9 +210,9 @@ class AssetRemover:
     def _collection_copies(self, row: MediaCollection) -> list[ServerCopy]:
         """Each configured server's copies of a collection."""
         return [
-            ServerCopy(self._providers.get(part.server_id), part.copy_id)
+            ServerCopy(provider, part.copy_id)
             for part in row.copies
-            if self._providers.configured_server_id(part.server_id)
+            if (provider := self._providers.find(part.server_id)) is not None
         ]
 
     async def delete_collection_art(
@@ -249,10 +245,8 @@ class AssetRemover:
         if reason:
             raise ConflictError(reason)
         for copy in self._collection_copies(row):
-            if copy.provider.collections is not None and isinstance(
-                themes := copy.provider.collections.themes, UploadThemes
-            ):
-                await themes.delete(copy.server_item_id)
+            if isinstance(themes := copy.provider.collections.themes, UploadThemes):
+                await themes.delete_theme(copy.server_item_id)
                 deleted.add((copy.provider.server_id, copy.server_item_id))
 
     async def delete_collection_theme_file(self, folder: Path, root: Path) -> bool:

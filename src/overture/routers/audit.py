@@ -2,8 +2,10 @@
 
 lazy from overture.dependencies import AuditDep
 lazy from overture.routers.auth import media_server_router
-lazy from overture.schemas.audit import AuditRequest, FixAuditRequest
+lazy from overture.routers.responses import errors
+lazy from overture.schemas.audit import AuditRequest
 lazy from overture.schemas.common import StatusResponse
+lazy from overture.schemas.job_snapshots import FindingSelection
 
 router = media_server_router(prefix="/audit", tags=["audit"])
 
@@ -17,26 +19,16 @@ async def start_audit(
     return await audit.start(body)
 
 
-@router.post("/scan/stop")
-async def stop_audit(audit: AuditDep) -> StatusResponse:
-    """Stop a running audit."""
-    return audit.stop()
-
-
-@router.post("/fix")
+@router.post(
+    "/fix", responses=errors({409: "The audit it names is stale; audit again"})
+)
 async def fix_audit_findings(
-    body: FixAuditRequest,
+    body: FindingSelection,
     audit: AuditDep,
 ) -> StatusResponse:
-    """Start fixing selected findings, then verify each one.
+    """Start fixing findings of an audit, then verify each one.
 
-    Images are unlocked and refreshed; themes have their server theme deleted
-    before their item is refreshed.
+    A title's images are unlocked and refreshed, and its themes deleted from
+    the server first; a collection's images and themes are uploaded again.
     """
     return await audit.fix(body)
-
-
-@router.post("/fix/stop")
-async def stop_audit_fix(audit: AuditDep) -> StatusResponse:
-    """Stop fixing audit findings."""
-    return audit.stop_fix()

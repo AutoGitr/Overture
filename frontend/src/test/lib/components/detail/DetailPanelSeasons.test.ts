@@ -4,7 +4,14 @@ import DetailPanel from "../../../../lib/components/detail/DetailPanel.svelte";
 import { queryClient } from "../../../../lib/rest/queryClient";
 import { navigate, route } from "../../../../lib/router/routes";
 import { settingsState } from "../../../../lib/stores/settingsState.svelte";
-import { appSettings, mediaItem, mediaSummary, season } from "../../../helpers/fixtures";
+import {
+  appSettings,
+  itemSubject,
+  mediaItem,
+  mediaSummary,
+  season,
+  tmdbPreview,
+} from "../../../helpers/fixtures";
 import { mockFetchRoutes, mockOutage } from "../../../helpers/fetch";
 import { renderWithQueryClient, retryEach } from "../../../helpers/render";
 
@@ -29,31 +36,30 @@ describe("DetailPanel seasons", () => {
 
   it("offers the header's buttons for the season shown, and none once it is left", async () => {
     const { rerender } = renderWithQueryClient(DetailPanel, {
-      item: show,
-      view: { mode: "art", artSubTab: "seasons", drillSeasonNum: 1 },
+      subject: itemSubject(show),
+      view: "season:1",
     });
     expect(
       await screen.findByRole("button", { name: "Paste URL & save as season poster" }),
     ).toBeInTheDocument();
 
-    await rerender({
-      item: show,
-      view: { mode: "art", artSubTab: "seasons", drillSeasonNum: null },
-    });
+    await rerender({ subject: itemSubject(show), view: "seasons" });
 
     await waitFor(() => expect(screen.queryByRole("button", { name: /Paste URL/ })).toBeNull());
     expect(screen.queryByRole("button", { name: /Upload image/ })).toBeNull();
   });
 
   it("goes from season to season, and back to all of them", async () => {
-    const view = { mode: "art", artSubTab: "seasons", drillSeasonNum: 1 as number } as const;
-    const { rerender } = renderWithQueryClient(DetailPanel, { item: show, view });
+    const { rerender } = renderWithQueryClient(DetailPanel, {
+      subject: itemSubject(show),
+      view: "season:1",
+    });
     expect(await screen.findByText("Season 1")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Prev" })).toBeDisabled();
     await fireEvent.click(screen.getByRole("button", { name: "Next" }));
     await expect.poll(() => route.pathname).toBe("/shows/7-firefly/art/seasons/2");
 
-    await rerender({ item: show, view: { ...view, drillSeasonNum: 2 } });
+    await rerender({ subject: itemSubject(show), view: "season:2" });
     expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
     await fireEvent.click(screen.getByRole("button", { name: "Prev" }));
     await expect.poll(() => route.pathname).toBe("/shows/7-firefly/art/seasons/1");
@@ -67,35 +73,34 @@ describe("DetailPanel seasons", () => {
       "/api/tmdb/show/1437/art/season_poster/sources": { current_url: null, sources: {} },
     });
     renderWithQueryClient(DetailPanel, {
-      preview: {
-        media_type: "show",
-        tmdb_id: 1437,
-        title: "Firefly",
-        year: 2002,
-        tvdb_id: null,
-        imdb_id: null,
-        poster_url: null,
-        poster_preview_url: null,
-        background_url: null,
-        existing_item_id: null,
-        seasons: [{ season_num: 1, title: "Season 1", poster_url: null, poster_preview_url: null }],
+      subject: {
+        kind: "tmdb",
+        preview: tmdbPreview({
+          media_type: "show",
+          tmdb_id: 1437,
+          title: "Firefly",
+          year: 2002,
+          seasons: [
+            { season_num: 1, title: "Season 1", poster_url: null, poster_preview_url: null },
+          ],
+        }),
       },
-      view: { mode: "art", artSubTab: "seasons", drillSeasonNum: 1 },
+      view: "season:1",
     });
     await fireEvent.click(await screen.findByRole("button", { name: "Firefly" }));
     await expect.poll(() => route.pathname).toBe("/shows/tmdb-1437-firefly/art/seasons");
   });
 
   it("returns to the seasons when the show has none of that number", async () => {
-    renderWithQueryClient(DetailPanel, {
-      item: show,
-      view: { mode: "art", artSubTab: "seasons", drillSeasonNum: 9 },
-    });
+    renderWithQueryClient(DetailPanel, { subject: itemSubject(show), view: "season:9" });
     await expect.poll(() => route.pathname).toBe("/shows/7-firefly/art/seasons");
   });
 
   it("shows no art panel until the title itself has loaded", () => {
-    renderWithQueryClient(DetailPanel, { summary: mediaSummary({ id: 7, title: "Firefly" }) });
+    renderWithQueryClient(DetailPanel, {
+      subject: { kind: "item", shown: mediaSummary({ id: 7, title: "Firefly" }), item: null },
+      view: "poster",
+    });
     expect(screen.getByRole("heading", { name: "Firefly" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Paste URL/ })).toBeNull();
   });
@@ -105,10 +110,7 @@ describe("DetailPanel seasons", () => {
       "/api/library/items/7/seasons": [season({ id: 1, media_item_id: 7, season_num: 1 })],
       "/api/library/items/7/art/season_poster/sources": { current_url: null, sources: {} },
     });
-    renderWithQueryClient(DetailPanel, {
-      item: show,
-      view: { mode: "art", artSubTab: "seasons", drillSeasonNum: 1 },
-    });
+    renderWithQueryClient(DetailPanel, { subject: itemSubject(show), view: "season:1" });
     await screen.findByRole("button", { name: "Retry season" });
     outage.restore();
     await retryEach("season");

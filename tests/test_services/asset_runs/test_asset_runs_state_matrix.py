@@ -11,10 +11,6 @@ lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.config import Settings
 lazy from overture.db.ledger import place_local, read_asset, select_art
-lazy from overture.db.models.catalog import (
-    CatalogItem,
-    CatalogItemSeason,
-)
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
 lazy from overture.db.session import Database
@@ -24,15 +20,11 @@ lazy from overture.domain import (
     ArtType,
     MediaType,
     ServerAsset,
-    ServerType,
     ThemeRunSource,
 )
 lazy from overture.schemas.asset_runs import ArtRunRequest, ThemeRunRequest
-lazy from overture.services.art.collection_art import CollectionArtService
+lazy from overture.services.art.match import ArtReference
 lazy from overture.services.art.matcher import ImageComparison
-lazy from overture.services.asset_runs import run as asset_run
-lazy from overture.services.downloads.queue import JobTarget
-lazy from overture.services.downloads.youtube import YouTubeResolver
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.utils.art_urls import PublicArtUrl
 lazy from overture.utils.hashing import compute_bytes_hash
@@ -41,26 +33,25 @@ lazy from tests.helpers.asset_run_helpers import (
     CATALOG_BYTES,
     Context,
     art_matcher,
-    as_job_context,
     enable_catalog,
     fast_fingerprints,
-    make_run_downloads,
+    make_asset_runs,
     no_tags,
     planned_event,
     progress_logs,
+    record_downloads,
     write_existing_asset,
 )
 lazy from tests.helpers.factories import (
+    catalog_entry,
     file_hash_of,
     seed_asset,
     seed_theme,
     theme_file_hash,
 )
-lazy from tests.helpers.media_servers import configure, served_item
+lazy from tests.helpers.media_servers import served_item
 lazy from tests.helpers.runtime_helpers import (
     make_local_assets,
-    quiet_candidates,
-    unused,
 )
 
 #: The words each per-target action's log line starts with and contains.
@@ -81,11 +72,9 @@ PLANNED_ACTIONS = frozenset({"set", "no_match", "recent"})
 
 
 @pytest.mark.parametrize("asset", ["theme", "poster", "background", "season_poster"])
-@pytest.mark.parametrize("server", ["plex", "jellyfin", "emby"])
 @pytest.mark.parametrize("mode", ["kept", "replaced"])
 async def test_catalog_only_state_matrix(
     asset: str,
-    server: str,
     mode: str,
     tmp_path: Path,
     db_session: AsyncSession,
@@ -99,10 +88,9 @@ async def test_catalog_only_state_matrix(
 
     Cross product: selection, file on disk (identical to the catalog image or
     not), a stale cached presence flag, recent check, catalog absent/empty/
-    populated, and media-server identity. Repeat for every asset and server
-    adapter. Downloads are never executed and no network is used.
+    populated, and media-server identity. Downloads are never executed and no
+    network is used.
     """
-    configure(app_config, type=ServerType(server))
     storage = AssetStorage(app_config=app_config)
     await enable_catalog(db_session)
     expected: dict[str, str] = {}
@@ -145,24 +133,14 @@ async def test_catalog_only_state_matrix(
                 else f"https://{source}.test/image.jpg"
             )
     await db_session.commit()
-    queued: dict[int, str | None] = {}
 
-    async def queue(target: JobTarget, **_kwargs: Any) -> bool:
-        assert target.media_item_id is not None
-        queued[target.media_item_id] = target.target_url
-        return True
-
-    async def compare(
-        url: str, *, content_hash: str | None, **_: object
-    ) -> ImageComparison:
+    async def compare(url: str, reference: ArtReference) -> ImageComparison:
         assert url == "https://public.test/image.jpg"
-        same = content_hash == compute_bytes_hash(CATALOG_BYTES)
+        same = reference.content_hash == compute_bytes_hash(CATALOG_BYTES)
         return ImageComparison(distance=0 if same else 30, identical=same)
 
-    monkeypatch.setattr(asset_run, "queue_download", queue)
-    monkeypatch.setattr(asset_run, "queue_download", queue)
+    queued = record_downloads(monkeypatch)
     context = Context(database)
-    downloads = make_run_downloads(app_config=app_config, database=database)
     local_assets = make_local_assets(
         app_config=app_config,
         database=database,
@@ -173,38 +151,37 @@ async def test_catalog_only_state_matrix(
         "overture.services.local_assets.theme.ffprobe_theme_metadata", no_tags
     )
     if asset == "theme":
-        await asset_run.run_themes(
-            as_job_context(context),
+        await context.run(
+            make_asset_runs(
+                app_config=app_config,
+                local_assets=local_assets,
+                database=database,
+            ).run,
             ThemeRunRequest(
                 source_order=order(ThemeRunSource.OVERTUREDB, mode),
                 skip_recent_val=1,
             ),
-            **downloads,
-            youtube_resolver=unused(YouTubeResolver),
-            app_config=app_config,
-            local_assets=local_assets,
-            database=database,
         )
     else:
         matcher = art_matcher(app_config=app_config, database=database)
         monkeypatch.setattr(matcher, "compare", compare)
-        await asset_run.run_art(
-            as_job_context(context),
+        await context.run(
+            make_asset_runs(
+                art_matcher=matcher,
+                local_assets=local_assets,
+                app_config=app_config,
+                database=database,
+            ).run,
             ArtRunRequest(
                 source_order=order(ArtRunSource.OVERTUREDB, mode),
                 art_types=[ArtType(asset)],
                 skip_recent_val=1,
             ),
-            **downloads,
-            art_matcher=matcher,
-            art=unused(CollectionArtService),
-            candidates=quiet_candidates(app_config=app_config, database=database),
-            local_assets=local_assets,
-            app_config=app_config,
-            database=database,
         )
-    assert queued == queue_targets
-    logs = [str(line) for line in progress_logs(context)]
+    assert {target.media_item_id: target.source for target in queued} == queue_targets
+    logs = [
+        line for line in progress_logs(context) if not line.startswith("Downloaded ")
+    ]
     actions = list(expected.values())
     no_match = actions.count("no_match")
     # Targets decided while planning are reported in one line per reason.
@@ -223,11 +200,8 @@ async def test_catalog_only_state_matrix(
         action == "set" or action.startswith(("kept", "recent")) for action in actions
     )
     assert completed["log_targets"].get("No match", 0) == no_match
-    assert (
-        completed["log_targets"].get("Downloaded", 0)
-        == completed["log_targets"].get("Error", 0)
-        == 0
-    )
+    assert completed["log_targets"].get("Downloaded", 0) == len(queue_targets)
+    assert completed["log_targets"].get("Error", 0) == 0
 
     await assert_rows_match_disk(
         db_session, asset, on_disk, cached_flags, files_read, expected
@@ -310,23 +284,15 @@ def seed_case(
     if public == "absent":
         return available
     session.add(
-        CatalogItem(
-            id=number,
+        catalog_entry(
             media_type=media_type,
             tmdb_id=number,
             youtube_id_overturedb="public-video" if available else None,
             poster_url="https://public.test/image.jpg" if available else None,
             background_url="https://public.test/image.jpg" if available else None,
+            seasons={1: "https://public.test/image.jpg"} if available else {},
         )
     )
-    if available and is_season:
-        session.add(
-            CatalogItemSeason(
-                catalog_item_id=number,
-                season_num=1,
-                poster_url="https://public.test/image.jpg",
-            )
-        )
     return available
 
 

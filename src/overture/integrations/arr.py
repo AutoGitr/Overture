@@ -2,32 +2,26 @@
 
 lazy from collections.abc import Iterable, Sequence
 lazy from dataclasses import dataclass
-lazy from typing import Any, Literal, Unpack
+lazy from typing import Any, Literal, Unpack, override
 
 lazy import httpx2
 lazy from pydantic import (
     BaseModel,
+    ConfigDict,
     Field,
     SecretStr,
     TypeAdapter,
-    ValidationError,
 )
 
 lazy from overture.domain import Integration
 lazy from overture.integrations.http import (
-    ClientFactory,
-    LazyClient,
-    RequestLimiter,
+    JsonClient,
     RequestOptions,
-    create_client,
-    request_with_retry,
 )
 lazy from overture.schemas.collections import ArrTagRead
 lazy from overture.utils.errors import (
     ConflictError,
     NotFoundError,
-    UnavailableError,
-    UpstreamError,
 )
 
 
@@ -40,17 +34,18 @@ class ArrTagMatches:
     imdb_ids: tuple[str, ...] = ()
 
 
-@dataclass(frozen=True, slots=True)
-class ArrTitle:
+class ArrTitle(BaseModel):
     """A movie or series the Arr server holds, by its own and external IDs."""
 
-    id: int
-    tmdb_id: int | None
-    tvdb_id: int | None
-    imdb_id: str | None
-    tags: frozenset[int]
+    model_config = ConfigDict(frozen=True, validate_by_name=True)
+
+    id: int = 0
+    tmdb_id: int | None = Field(default=None, validation_alias="tmdbId")
+    tvdb_id: int | None = Field(default=None, validation_alias="tvdbId")
+    imdb_id: str | None = Field(default=None, validation_alias="imdbId")
+    tags: frozenset[int] = frozenset()
     #: Its folder, as the Arr server sees it.
-    path: str | None
+    path: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,18 +64,9 @@ class _TagRecord(BaseModel):
     label: str = Field(min_length=1)
 
 
-class _MediaRecord(BaseModel):
-    id: int = 0
-    tmdb_id: int | None = Field(default=None, validation_alias="tmdbId")
-    tvdb_id: int | None = Field(default=None, validation_alias="tvdbId")
-    imdb_id: str | None = Field(default=None, validation_alias="imdbId")
-    tags: list[int] = Field(default_factory=list[int])
-    path: str | None = None
-
-
 _TAG = TypeAdapter(_TagRecord)
 _TAG_LIST = TypeAdapter(list[_TagRecord])
-_MEDIA_LIST = TypeAdapter(list[_MediaRecord])
+_TITLE_LIST = TypeAdapter(list[ArrTitle])
 
 
 class _FolderRecord(BaseModel):
@@ -103,7 +89,7 @@ def _known[T](ids: Iterable[T | None]) -> tuple[T, ...]:
     return tuple(dict.fromkeys(value for value in ids if value))
 
 
-class ArrClient:
+class ArrClient(JsonClient):
     """Client for a Radarr or Sonarr v3 instance."""
 
     def __init__(
@@ -113,81 +99,44 @@ class ArrClient:
         base_url: str,
         api_key: SecretStr,
         verify_tls: bool = True,
-        client_factory: ClientFactory = create_client,
+        transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
+        super().__init__(
+            kind.value.capitalize(),
+            base_url=base_url,
+            headers={"X-Api-Key": api_key.get_secret_value()},
+            verify=verify_tls,
+            transport=transport,
+        )
         self._kind = kind
-        self._label = kind.value.capitalize()
         titles = "movie" if kind is Integration.RADARR else "series"
         self._endpoint = f"/api/v3/{titles}"
         self._configured = bool(base_url and api_key.get_secret_value())
-        self._limiter = RequestLimiter()
-
-        async def build() -> httpx2.AsyncClient:
-            return client_factory(
-                base_url=base_url,
-                headers={"X-Api-Key": api_key.get_secret_value()},
-                verify=verify_tls,
-            )
-
-        self._client = LazyClient(build, name=self._label)
 
     @property
     def configured(self) -> bool:
         """Whether this Arr instance has a URL and API key."""
         return self._configured
 
-    async def close(self) -> None:
-        """Close the owned HTTP client."""
-        await self._client.close()
-
-    async def _request(
+    @override
+    async def send(
         self, method: str, path: str, **options: Unpack[RequestOptions]
     ) -> bytes:
-        """Send one request and return the body it is answered with.
+        """Send one request, as :meth:`JsonClient.send` does.
 
         Raises:
             ConflictError: When the server has no URL or API key.
-            UpstreamError: When the server refuses the request.
-            UnavailableError: When the server does not answer.
         """
         if not self._configured:
             raise ConflictError(self._kind.setup)
-        try:
-            response = await request_with_retry(
-                await self._client.get(), method, path, limiter=self._limiter, **options
-            )
-            response.raise_for_status()
-        except httpx2.HTTPStatusError as exc:
-            raise UpstreamError(
-                f"{self._label} refused the request (HTTP {exc.response.status_code})"
-            ) from exc
-        except httpx2.HTTPError as exc:
-            raise UnavailableError(
-                f"Could not reach {self._label}: {type(exc).__name__}"
-            ) from exc
-        return response.content
-
-    async def _read[T](
-        self,
-        answer: TypeAdapter[T],
-        path: str,
-        *,
-        method: str = "GET",
-        **options: Unpack[RequestOptions],
-    ) -> T:
-        """Return what the server answers at *path*, checked to be an *answer*."""
-        body = await self._request(method, path, **options)
-        try:
-            return answer.validate_json(body)
-        except ValidationError as exc:
-            raise UpstreamError(f"{self._label} returned an unreadable answer") from exc
+        return await super().send(method, path, **options)
 
     async def list_tags(self) -> list[ArrTagRead]:
         """Return all tags configured on the Arr server, sorted by label."""
         return sorted(
             (
                 ArrTagRead(id=record.id, label=record.label.strip())
-                for record in await self._read(_TAG_LIST, "/api/v3/tag")
+                for record in await self.read(_TAG_LIST.validate_json, "/api/v3/tag")
             ),
             key=lambda tag: tag.label.casefold(),
         )
@@ -209,7 +158,9 @@ class ArrClient:
 
     async def quality_profiles(self) -> list[ArrTagRead]:
         """The quality profiles requests can use, by name."""
-        profiles = await self._read(_PROFILE_LIST, "/api/v3/qualityprofile")
+        profiles = await self.read(
+            _PROFILE_LIST.validate_json, "/api/v3/qualityprofile"
+        )
         return sorted(
             (ArrTagRead(id=profile.id, label=profile.name) for profile in profiles),
             key=lambda profile: profile.label.casefold(),
@@ -217,23 +168,13 @@ class ArrClient:
 
     async def root_folders(self) -> list[str]:
         """The folders the server adds titles to."""
-        folders = await self._read(_FOLDER_LIST, "/api/v3/rootfolder")
+        folders = await self.read(_FOLDER_LIST.validate_json, "/api/v3/rootfolder")
         return [folder.path for folder in folders]
 
     async def titles(self) -> list[ArrTitle]:
         """Every movie or series the server holds."""
-        return [
-            ArrTitle(
-                id=record.id,
-                tmdb_id=record.tmdb_id,
-                tvdb_id=record.tvdb_id,
-                imdb_id=record.imdb_id,
-                tags=frozenset(record.tags),
-                path=record.path,
-            )
-            for record in await self._read(_MEDIA_LIST, self._endpoint)
-            if record.id > 0
-        ]
+        titles = await self.read(_TITLE_LIST.validate_json, self._endpoint)
+        return [title for title in titles if title.id > 0]
 
     async def add(self, external_id: int, request: ArrRequest) -> None:
         """Add a movie by TMDB ID, or a series by TVDB ID, and maybe search for it.
@@ -242,19 +183,18 @@ class ArrClient:
         another title first, and adding it would request the wrong one.
         """
         if self._kind is Integration.RADARR:
-            id_field = "tmdbId"
+            source = "tmdb"
             options: dict[str, Any] = {"searchForMovie": request.search}
         else:
-            id_field = "tvdbId"
+            source = "tvdb"
             options = {"monitor": "all", "searchForMissingEpisodes": request.search}
-        prefix = "tmdb" if self._kind is Integration.RADARR else "tvdb"
-        results = await self._read(
-            _LOOKUP,
+        results = await self.read(
+            _LOOKUP.validate_json,
             f"{self._endpoint}/lookup",
-            params={"term": f"{prefix}:{external_id}"},
+            params={"term": f"{source}:{external_id}"},
         )
         found = next(
-            (result for result in results if result.get(id_field) == external_id),
+            (result for result in results if result.get(f"{source}Id") == external_id),
             None,
         )
         if found is None:
@@ -269,15 +209,15 @@ class ArrClient:
         }
         if self._kind is Integration.SONARR:
             body["seasonFolder"] = True
-        await self._request("POST", self._endpoint, json=body)
+        await self.send("POST", self._endpoint, json=body)
 
     async def tag_id(self, label: str) -> int:
         """The ID of a tag, created when the server lacks it."""
         for tag in await self.list_tags():
             if tag.label.casefold() == label.casefold():
                 return tag.id
-        created = await self._read(
-            _TAG, "/api/v3/tag", method="POST", json={"label": label}
+        created = await self.read(
+            _TAG.validate_json, "/api/v3/tag", method="POST", json={"label": label}
         )
         return created.id
 
@@ -288,7 +228,7 @@ class ArrClient:
         if not title_ids:
             return
         key = "movieIds" if self._kind is Integration.RADARR else "seriesIds"
-        await self._request(
+        await self.send(
             "PUT",
             f"{self._endpoint}/editor",
             json={

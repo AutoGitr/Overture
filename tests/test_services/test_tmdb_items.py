@@ -1,8 +1,7 @@
 """TMDB results open unsaved and are stored by their first selection."""
 
-lazy from collections.abc import Sequence
-lazy from dataclasses import replace
-lazy from datetime import date
+lazy from collections.abc import Callable, Sequence
+lazy from functools import partial
 lazy from typing import Literal, override
 
 lazy import pytest
@@ -12,7 +11,6 @@ lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.config import Settings
 lazy from overture.db.ledger import read_asset, select_art
-lazy from overture.db.models.catalog import CatalogItem
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
 lazy from overture.db.models.settings import AppSettings
@@ -30,28 +28,30 @@ lazy from overture.domain import (
     TmdbSearchBy,
 )
 lazy from overture.integrations.mediux import MediuxClient
-lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.integrations.tmdb import (
     TMDBClient,
-    TmdbCollection,
-    TmdbDetails,
-    TmdbNamed,
     TmdbNamedKind,
-    TmdbPerson,
-    TmdbSeason,
-    TmdbTitle,
+)
+lazy from overture.integrations.tmdb_wire import (
+    CollectionAnswer,
+    DetailsAnswer,
+    FoundRecord,
+    PersonRecord,
+    TitleRecord,
 )
 lazy from overture.schemas.art import ArtCandidate, SaveArtRequest
 lazy from overture.schemas.catalog import CatalogDraftUpdate
 lazy from overture.schemas.themes import SelectThemeRequest, ThemeSearchResult
 lazy from overture.schemas.tmdb import TmdbItemResult
+lazy from overture.services import tmdb_items
 lazy from overture.services.art import service as art_module
 lazy from overture.services.art.candidates import ArtCandidates
+lazy from overture.services.art.choice import ArtSelector
 lazy from overture.services.art.matcher import ArtMatcher
 lazy from overture.services.catalog.browse import CatalogBrowser
-lazy from overture.services.downloads.queue import DownloadQueue, JobTarget, QueuedJob
-lazy from overture.services.image_workers import ImageWorkers
+lazy from overture.services.downloads.queue import DownloadQueue, JobTarget
 lazy from overture.services.removal import AssetRemover
+lazy from overture.services.servers.images import RemoteImages
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.services.storage.image_cache import ImageCache
 lazy from overture.services.themes import ThemesService
@@ -66,11 +66,11 @@ lazy from overture.utils.errors import (
 lazy from overture.utils.locks import KeyedLock
 lazy from tests.helpers.asset_run_helpers import disable_catalog, enable_catalog
 lazy from tests.helpers.factories import (
-    CatalogItemFactory,
-    MediaItemFactory,
+    catalog_entry,
     seed_asset,
     theme_of,
 )
+lazy from tests.helpers.media_servers import make_item
 lazy from tests.helpers.mediux import FakeMediux, asset, image_url, no_mediux
 lazy from tests.helpers.publishers import NullEventPublisher
 lazy from tests.helpers.runtime_helpers import (
@@ -78,44 +78,44 @@ lazy from tests.helpers.runtime_helpers import (
     NoopTmdb,
     NoopYoutube,
     art_service,
+    delete_before_announcing,
+    idle_downloads,
+    queued_targets,
     unused,
 )
 
 IMAGE = "https://image.tmdb.org/t/p/original"
-MATRIX = TmdbDetails(
-    media_type=MediaType.MOVIE,
-    tmdb_id=603,
-    title="The Matrix",
-    year=1999,
-    tvdb_id=None,
-    imdb_id="tt0133093",
-    poster_url=f"{IMAGE}/matrix.jpg",
-    background_url=None,
-    seasons=(),
+MATRIX = DetailsAnswer.model_validate(
+    {
+        "id": 603,
+        "title": "The Matrix",
+        "release_date": "1999-03-31",
+        "imdb_id": "tt0133093",
+        "poster_path": "/matrix.jpg",
+    }
 )
-SHOW = TmdbDetails(
-    media_type=MediaType.SHOW,
-    tmdb_id=1399,
-    title="Show",
-    year=2011,
-    tvdb_id=121361,
-    imdb_id=None,
-    poster_url=None,
-    background_url=None,
-    seasons=(
-        TmdbSeason(season_num=0, title="Specials", episode_count=2, poster_url=None),
-        TmdbSeason(season_num=1, title="Season 1", episode_count=10, poster_url=None),
-        TmdbSeason(season_num=2, title="Announced", episode_count=0, poster_url=None),
-    ),
+SHOW = DetailsAnswer.model_validate(
+    {
+        "id": 1399,
+        "name": "Show",
+        "first_air_date": "2011-04-17",
+        "external_ids": {"tvdb_id": 121361},
+        "seasons": [
+            {"season_number": 0, "name": "Specials", "episode_count": 2},
+            {"season_number": 1, "name": "Season 1", "episode_count": 10},
+            {"season_number": 2, "name": "Announced", "episode_count": 0},
+        ],
+    }
 )
-COLLECTION = TmdbCollection(
-    tmdb_id=2344,
-    title="The Matrix Collection",
-    poster_url=None,
-    parts=(
-        TmdbTitle(604, "The Matrix Reloaded", 2003, date(2003, 5, 15), None),
-        TmdbTitle(603, "The Matrix", 1999, date(1999, 3, 31), None),
-    ),
+COLLECTION = CollectionAnswer.model_validate(
+    {
+        "id": 2344,
+        "name": "The Matrix Collection",
+        "parts": [
+            {"id": 604, "title": "The Matrix Reloaded", "release_date": "2003-05-15"},
+            {"id": 603, "title": "The Matrix", "release_date": "1999-03-31"},
+        ],
+    }
 )
 POSTER = SaveArtRequest(url=f"{IMAGE}/chosen.jpg", width=1000, height=1500)
 
@@ -133,23 +133,23 @@ class FakeTmdb(NoopTmdb):
     @override
     async def search(
         self, kind: Literal["movie", "tv", "collection"], query: str
-    ) -> tuple[TmdbTitle, ...]:
+    ) -> tuple[TitleRecord, ...]:
         self._check("search", kind)
         if kind == "collection":
-            return (COLLECTION.summary,)
-        return (MATRIX.summary,) if kind == "movie" else (SHOW.summary,)
+            return (COLLECTION,)
+        return (MATRIX,) if kind == "movie" else (SHOW,)
 
     @override
     async def get_details(
         self, media_type: MediaType, tmdb_id: int
-    ) -> TmdbDetails | None:
+    ) -> DetailsAnswer | None:
         self._check("details", tmdb_id)
         return {(MediaType.MOVIE, 603): MATRIX, (MediaType.SHOW, 1399): SHOW}.get(
             (media_type, tmdb_id)
         )
 
     @override
-    async def get_collection(self, collection_id: int) -> TmdbCollection | None:
+    async def get_collection(self, collection_id: int) -> CollectionAnswer | None:
         self._check("collection", collection_id)
         return COLLECTION if collection_id == COLLECTION.tmdb_id else None
 
@@ -197,10 +197,8 @@ def _asset_services(
             database=database,
             asset_storage=asset_storage,
             matcher=unused(ArtMatcher),
-            image_workers=unused(ImageWorkers),
             downloads=downloads_svc,
             publisher=NullEventPublisher(),
-            provider_registry=NoopProviderRegistry(),
             candidates=ArtCandidates(
                 database=database,
                 provider_registry=NoopProviderRegistry(),
@@ -208,7 +206,7 @@ def _asset_services(
                 mediux=mediux or no_mediux(),
                 app_config=app_config,
             ),
-            image_clients=unused(ProxyClientManager),
+            images=unused(RemoteImages),
             image_cache=unused(ImageCache),
             remover=remover,
         ),
@@ -232,7 +230,7 @@ def _service(
     mediux: MediuxClient | None = None,
 ) -> TmdbItemsService:
     tmdb_client = tmdb or FakeTmdb()
-    downloads = downloads or RecordingDownloads()
+    downloads = downloads or idle_downloads()
     art, themes = _asset_services(
         app_config=app_config,
         database=database,
@@ -245,6 +243,12 @@ def _service(
         database=database,
         tmdb_client=tmdb_client,
         art=art,
+        art_selector=ArtSelector(
+            app_config=app_config,
+            database=database,
+            images=unused(RemoteImages),
+            image_cache=unused(ImageCache),
+        ),
         themes=themes,
         downloads=downloads,
         asset_locks=KeyedLock[int | str](),
@@ -258,19 +262,20 @@ async def _items(db_session: AsyncSession) -> list[MediaItem]:
     return list((await db_session.exec(select(MediaItem))).all())
 
 
+@pytest.fixture
+def make_service(
+    tmdb_config: Settings, database: Database
+) -> Callable[..., TmdbItemsService]:
+    return partial(_service, app_config=tmdb_config, database=database)
+
+
 async def test_a_title_search_lists_movies_then_collections(
-    db_session: AsyncSession,
-    media_item_factory: MediaItemFactory,
-    *,
-    tmdb_config: Settings,
-    database: Database,
+    make_service: Callable[..., TmdbItemsService], db_session: AsyncSession
 ) -> None:
-    db_session.add(media_item_factory(id=7, tmdb_id=603))
+    db_session.add(make_item(id=7, tmdb_id=603))
     await db_session.commit()
 
-    response = await _service(app_config=tmdb_config, database=database).search(
-        MediaType.MOVIE, " matrix "
-    )
+    response = await make_service().search(MediaType.MOVIE, " matrix ")
 
     assert [
         (result.kind, result.tmdb_id, getattr(result, "existing_item_id", None))
@@ -279,10 +284,10 @@ async def test_a_title_search_lists_movies_then_collections(
 
 
 async def test_a_number_is_looked_up_as_an_id_and_searched_as_a_title(
-    *, tmdb_config: Settings, database: Database
+    make_service: Callable[..., TmdbItemsService],
 ) -> None:
     tmdb = FakeTmdb()
-    service = _service(app_config=tmdb_config, database=database, tmdb=tmdb)
+    service = make_service(tmdb=tmdb)
 
     movies = await service.search(MediaType.MOVIE, "603")
     movie_calls = sorted(tmdb.calls, key=str)
@@ -306,35 +311,41 @@ async def test_a_number_is_looked_up_as_an_id_and_searched_as_a_title(
 
 
 async def test_a_collection_lists_its_movies_oldest_first(
-    *, tmdb_config: Settings, database: Database
+    make_service: Callable[..., TmdbItemsService],
 ) -> None:
-    response = await _service(app_config=tmdb_config, database=database).collection(
-        2344
-    )
+    response = await make_service().collection(2344)
 
     assert [item.tmdb_id for item in response.items] == [603, 604]
 
 
 @pytest.mark.parametrize("draft_poster", [f"{IMAGE}/draft.jpg", None])
 async def test_catalog_members_use_only_catalog_or_draft_artwork(
+    make_service: Callable[..., TmdbItemsService],
     draft_poster: str | None,
     db_session: AsyncSession,
     *,
-    tmdb_config: Settings,
     database: Database,
 ) -> None:
     class Tmdb(FakeTmdb):
         @override
-        async def get_collection(self, collection_id: int) -> TmdbCollection:
-            return replace(
-                COLLECTION,
-                parts=tuple(
-                    replace(part, poster_url=f"{IMAGE}/tmdb-{part.tmdb_id}.jpg")
-                    for part in (
-                        *COLLECTION.parts,
-                        TmdbTitle(605, "Missing", 2005, None, None),
-                    )
-                ),
+        async def get_collection(self, collection_id: int) -> CollectionAnswer:
+            return CollectionAnswer.model_validate(
+                {
+                    "id": collection_id,
+                    "parts": [
+                        {
+                            "id": tmdb_id,
+                            "title": title,
+                            "release_date": f"{year}-01-01",
+                            "poster_path": f"/tmdb-{tmdb_id}.jpg",
+                        }
+                        for tmdb_id, title, year in (
+                            (603, "The Matrix", 1999),
+                            (604, "The Matrix Reloaded", 2003),
+                            (605, "Missing", 2005),
+                        )
+                    ],
+                }
             )
 
     library = MediaItem(media_type=MediaType.MOVIE, tmdb_id=605, title="Library movie")
@@ -343,15 +354,13 @@ async def test_catalog_members_use_only_catalog_or_draft_artwork(
     db_session.add_all(
         [
             library,
-            CatalogItem(
-                media_type=MediaType.MOVIE,
+            catalog_entry(
                 tmdb_id=603,
                 title="Catalog Matrix",
                 year=1999,
                 poster_url=f"{IMAGE}/catalog.jpg",
             ),
-            CatalogItem(
-                media_type=MediaType.MOVIE,
+            catalog_entry(
                 tmdb_id=604,
                 title="Unillustrated movie",
                 year=2003,
@@ -361,7 +370,7 @@ async def test_catalog_members_use_only_catalog_or_draft_artwork(
     await db_session.commit()
     await enable_catalog(db_session)
     browser = CatalogBrowser(database=database)
-    service = _service(app_config=tmdb_config, database=database, tmdb=Tmdb())
+    service = make_service(tmdb=Tmdb())
 
     async def members() -> dict[int, TmdbItemResult]:
         response = await service.collection(2344, artwork_source=ArtSource.OVERTUREDB)
@@ -401,25 +410,19 @@ async def test_catalog_members_use_only_catalog_or_draft_artwork(
 
 
 async def test_catalog_member_artwork_requires_an_enabled_catalog(
-    db_session: AsyncSession, *, tmdb_config: Settings, database: Database
+    make_service: Callable[..., TmdbItemsService], db_session: AsyncSession
 ) -> None:
     await disable_catalog(db_session)
     with pytest.raises(ConflictError, match="disabled"):
-        await _service(app_config=tmdb_config, database=database).collection(
-            2344, artwork_source=ArtSource.OVERTUREDB
-        )
+        await make_service().collection(2344, artwork_source=ArtSource.OVERTUREDB)
 
 
 async def test_the_preview_names_a_stored_item_matched_by_any_id(
-    db_session: AsyncSession,
-    media_item_factory: MediaItemFactory,
-    *,
-    tmdb_config: Settings,
-    database: Database,
+    make_service: Callable[..., TmdbItemsService], db_session: AsyncSession
 ) -> None:
-    db_session.add(media_item_factory(id=9, media_type=MediaType.SHOW, tvdb_id=121361))
+    db_session.add(make_item(id=9, media_type=MediaType.SHOW, tvdb_id=121361))
     await db_session.commit()
-    service = _service(app_config=tmdb_config, database=database)
+    service = make_service()
 
     show = await service.preview(MediaType.SHOW, 1399)
     movie = await service.preview(MediaType.MOVIE, 603)
@@ -432,9 +435,9 @@ async def test_the_preview_names_a_stored_item_matched_by_any_id(
 
 
 async def test_the_first_artwork_stores_the_item_and_records_only_the_choice(
-    db_session: AsyncSession, *, tmdb_config: Settings, database: Database
+    make_service: Callable[..., TmdbItemsService], db_session: AsyncSession
 ) -> None:
-    service = _service(app_config=tmdb_config, database=database)
+    service = make_service()
 
     first = await service.save_art(MediaType.MOVIE, 603, ArtType.POSTER, None, POSTER)
     again = await service.save_art(
@@ -461,9 +464,9 @@ async def test_the_first_artwork_stores_the_item_and_records_only_the_choice(
 
 
 async def test_a_refused_choice_stores_nothing(
-    db_session: AsyncSession, *, tmdb_config: Settings, database: Database
+    make_service: Callable[..., TmdbItemsService], db_session: AsyncSession
 ) -> None:
-    service = _service(app_config=tmdb_config, database=database)
+    service = make_service()
 
     with pytest.raises(InvalidRequestError):
         await service.save_art(
@@ -478,9 +481,9 @@ async def test_a_refused_choice_stores_nothing(
 
 
 async def test_a_season_poster_stores_the_show_with_its_seasons(
-    db_session: AsyncSession, *, tmdb_config: Settings, database: Database
+    make_service: Callable[..., TmdbItemsService], db_session: AsyncSession
 ) -> None:
-    service = _service(app_config=tmdb_config, database=database)
+    service = make_service()
 
     with pytest.raises(InvalidRequestError):
         await service.save_art(MediaType.SHOW, 1399, ArtType.SEASON_POSTER, 2, POSTER)
@@ -500,9 +503,9 @@ async def test_a_season_poster_stores_the_show_with_its_seasons(
 
 
 async def test_the_first_theme_stores_the_item_with_the_video_details(
-    db_session: AsyncSession, *, tmdb_config: Settings, database: Database
+    make_service: Callable[..., TmdbItemsService], db_session: AsyncSession
 ) -> None:
-    response = await _service(app_config=tmdb_config, database=database).select_theme(
+    response = await make_service().select_theme(
         MediaType.MOVIE, 603, SelectThemeRequest(youtube_id="abcDEF123_4")
     )
 
@@ -517,32 +520,27 @@ async def test_the_first_theme_stores_the_item_with_the_video_details(
     ) == ("abcDEF123_4", ThemeIdSource.SELECTION, "Main Theme", 95)
 
 
-async def test_unsaved_items_see_overturedb_artwork(
-    db_session: AsyncSession,
-    catalog_item_factory: CatalogItemFactory,
-    *,
-    tmdb_config: Settings,
-    database: Database,
+async def test_unsaved_items_see_what_overturedb_holds(
+    make_service: Callable[..., TmdbItemsService], db_session: AsyncSession
 ) -> None:
     await enable_catalog(db_session)
     db_session.add(
-        catalog_item_factory(
+        catalog_entry(
             tmdb_id=603,
             poster_url=f"{IMAGE}/curated.jpg",
             youtube_id_overturedb="abcDEF123_4",
         )
     )
     await db_session.commit()
-    service = _service(app_config=tmdb_config, database=database)
+    service = make_service()
 
     sources = await service.art_sources(MediaType.MOVIE, 603, ArtType.POSTER, None)
-    catalog = await service.catalog_sources(MediaType.MOVIE, 603)
+    preview = await service.preview(MediaType.MOVIE, 603)
 
     assert [c.url for c in sources.sources[ArtSource.OVERTUREDB]] == [
         f"{IMAGE}/curated.jpg"
     ]
-    assert catalog.item is not None
-    assert catalog.item.youtube_id_overturedb == "abcDEF123_4"
+    assert preview.youtube_id_overturedb == "abcDEF123_4"
     assert await _items(db_session) == []
 
 
@@ -567,16 +565,15 @@ async def test_tmdb_must_be_configured_and_reachable(
 
 async def test_a_stored_item_without_a_folder_records_choices_only(
     db_session: AsyncSession,
-    media_item_factory: MediaItemFactory,
     *,
     tmdb_config: Settings,
     database: Database,
 ) -> None:
     db_session.add(
-        media_item_factory(id=5, folder_path=None, server_item_id=None, library_id=None)
+        make_item(id=5, folder_path=None, server_item_id=None, library_id=None)
     )
     await db_session.commit()
-    downloads = RecordingDownloads()
+    downloads = idle_downloads()
     art_service, themes = _asset_services(
         app_config=tmdb_config, database=database, tmdb=FakeTmdb(), downloads=downloads
     )
@@ -599,38 +596,17 @@ async def test_a_stored_item_without_a_folder_records_choices_only(
         None,
         "selected",
     )
-    assert downloads.jobs == []
+    assert queued_targets(downloads) == []
     (item,) = await _items(db_session)
     assert read_asset(item, ServerAsset.POSTER).url == POSTER.url
     assert theme_of(item).youtube_id_source == ThemeIdSource.SELECTION
 
 
-class RecordingDownloads(DownloadQueue):
-    def __init__(self) -> None:
-        self.jobs: list[JobTarget] = []
-        self.committed_jobs: list[JobTarget] = []
-
-    @override
-    async def committed(self, session: AsyncSession) -> None:
-        self.committed_jobs = list(self.jobs)
-
-    @override
-    async def queue_job(
-        self, session: AsyncSession, target: JobTarget, *, supersede: bool = True
-    ) -> QueuedJob:
-        self.jobs.append(target)
-        return QueuedJob(f"job-{len(self.jobs)}", created=True)
-
-
-async def test_tmdb_item_with_folder_enqueues_download_and_wakes_worker(
-    db_session: AsyncSession,
-    media_item_factory: MediaItemFactory,
-    *,
-    tmdb_config: Settings,
-    database: Database,
+async def test_tmdb_item_with_folder_queues_what_is_chosen(
+    make_service: Callable[..., TmdbItemsService], db_session: AsyncSession
 ) -> None:
     db_session.add(
-        media_item_factory(
+        make_item(
             id=7,
             tmdb_id=603,
             media_type=MediaType.MOVIE,
@@ -639,31 +615,29 @@ async def test_tmdb_item_with_folder_enqueues_download_and_wakes_worker(
         )
     )
     await db_session.commit()
-    downloads = RecordingDownloads()
-    service = _service(
-        app_config=tmdb_config,
-        database=database,
-        tmdb=FakeTmdb(),
-        downloads=downloads,
-    )
+    downloads = idle_downloads()
+    service = make_service(tmdb=FakeTmdb(), downloads=downloads)
 
     art = await service.save_art(MediaType.MOVIE, 603, ArtType.POSTER, None, POSTER)
     assert art.selection.status == "enqueued"
-    assert art.selection.job_id == "job-1"
-    assert downloads.committed_jobs == downloads.jobs
-    assert downloads.jobs == [JobTarget.art(7, ArtType.POSTER, POSTER.url)]
+    assert art.selection.job_id == downloads.active[0].id
+    assert queued_targets(downloads) == [
+        JobTarget(ServerAsset.POSTER, str(POSTER.url), media_item_id=7)
+    ]
 
     theme = await service.select_theme(
         MediaType.MOVIE, 603, SelectThemeRequest(youtube_id="abcDEF123_4")
     )
     assert theme.selection.status == "enqueued"
-    assert theme.selection.job_id == "job-2"
-    assert downloads.committed_jobs == downloads.jobs
-    assert downloads.jobs[1] == JobTarget.theme(7, "abcDEF123_4")
+    assert theme.selection.job_id == downloads.active[1].id
+    assert queued_targets(downloads)[1] == JobTarget(
+        ServerAsset.THEME, "abcDEF123_4", media_item_id=7
+    )
 
 
 async def test_catalog_collection_art_uses_saved_candidate_policy(
-    tmdb_config: Settings, database: Database
+    make_service: Callable[..., TmdbItemsService],
+    database: Database,
 ) -> None:
     class CollectionArtTmdb(FakeTmdb):
         @override
@@ -696,9 +670,7 @@ async def test_catalog_collection_art_uses_saved_candidate_policy(
                 ),
             ]
 
-    service = _service(
-        app_config=tmdb_config, database=database, tmdb=CollectionArtTmdb()
-    )
+    service = make_service(tmdb=CollectionArtTmdb())
     result = await service.art_sources(
         CatalogMediaType.COLLECTION, 10, ArtType.POSTER, None
     )
@@ -752,18 +724,19 @@ class FakeTmdbFinder(FakeTmdb):
         self._found = found
 
     @override
-    async def get_person(self, person_id: int) -> TmdbPerson | None:
-        return TmdbPerson(
-            tmdb_id=person_id,
-            name="Tom Hanks",
-            known_for_department="Acting",
-            profile_url=None,
+    async def get_person(self, person_id: int) -> PersonRecord | None:
+        return PersonRecord.model_validate(
+            {
+                "id": person_id,
+                "name": "Tom Hanks",
+                "known_for_department": "Acting",
+            }
         )
 
     @override
     async def search_named(
         self, kind: TmdbNamedKind, query: str
-    ) -> tuple[TmdbNamed, ...]:
+    ) -> tuple[FoundRecord, ...]:
         return ()
 
     @override
@@ -773,48 +746,49 @@ class FakeTmdbFinder(FakeTmdb):
     @override
     async def list_titles(
         self, list_id: int, media_type: MediaType
-    ) -> tuple[TmdbTitle, ...]:
-        return (MATRIX.summary,)
+    ) -> tuple[TitleRecord, ...]:
+        return (MATRIX,)
 
     @override
-    async def search_people(self, query: str) -> tuple[TmdbPerson, ...]:
+    async def search_people(self, query: str) -> tuple[PersonRecord, ...]:
         self._check("search_people", query)
         if not self._found:
             return ()
         return (
-            TmdbPerson(
-                tmdb_id=6384,
-                name="Keanu Reeves",
-                known_for_department="Acting",
-                profile_url=None,
+            PersonRecord.model_validate(
+                {
+                    "id": 6384,
+                    "name": "Keanu Reeves",
+                    "known_for_department": "Acting",
+                }
             ),
         )
 
     @override
     async def person_titles(
         self, person_id: int, media_type: MediaType
-    ) -> tuple[TmdbTitle, ...]:
+    ) -> tuple[TitleRecord, ...]:
         self._check("person_titles", person_id)
-        return (MATRIX.summary,)
+        return (MATRIX,)
 
     @override
-    async def get_named(self, kind: TmdbNamedKind, tmdb_id: int) -> TmdbNamed | None:
+    async def get_named(self, kind: TmdbNamedKind, tmdb_id: int) -> FoundRecord | None:
         self._check(f"get_{kind}", tmdb_id)
-        return TmdbNamed(tmdb_id=tmdb_id, name="Village Roadshow")
+        return FoundRecord.model_validate({"id": tmdb_id, "name": "Village Roadshow"})
 
     @override
     async def discover(
         self, media_type: MediaType, by: TmdbNamedKind, tmdb_id: int
-    ) -> tuple[TmdbTitle, ...]:
+    ) -> tuple[TitleRecord, ...]:
         self._check(f"discover_{by}", tmdb_id)
-        return (MATRIX.summary,)
+        return (MATRIX,)
 
 
 async def test_a_search_lists_the_titles_of_a_person_company_or_list(
-    tmdb_config: Settings, database: Database
+    make_service: Callable[..., TmdbItemsService],
 ) -> None:
     tmdb = FakeTmdbFinder()
-    service = _service(app_config=tmdb_config, database=database, tmdb=tmdb)
+    service = make_service(tmdb=tmdb)
 
     by_person = await service.search(MediaType.MOVIE, "keanu", TmdbSearchBy.PERSON)
     by_company = await service.search(
@@ -837,11 +811,9 @@ async def test_a_search_lists_the_titles_of_a_person_company_or_list(
 
 
 async def test_a_search_that_names_nobody_lists_nothing(
-    tmdb_config: Settings, database: Database
+    make_service: Callable[..., TmdbItemsService],
 ) -> None:
-    service = _service(
-        app_config=tmdb_config, database=database, tmdb=FakeTmdbFinder(found=False)
-    )
+    service = make_service(tmdb=FakeTmdbFinder(found=False))
 
     for by in (TmdbSearchBy.PERSON, TmdbSearchBy.KEYWORD):
         response = await service.search(MediaType.MOVIE, "nobody", by)
@@ -851,9 +823,9 @@ async def test_a_search_that_names_nobody_lists_nothing(
 
 
 async def test_a_number_finds_the_person_with_that_id_first(
-    tmdb_config: Settings, database: Database
+    make_service: Callable[..., TmdbItemsService],
 ) -> None:
-    service = _service(app_config=tmdb_config, database=database, tmdb=FakeTmdbFinder())
+    service = make_service(tmdb=FakeTmdbFinder())
 
     people = await service.search_people("31")
 
@@ -864,10 +836,10 @@ async def test_a_number_finds_the_person_with_that_id_first(
 
 
 async def test_a_digit_that_is_no_number_is_searched_only_as_text(
-    tmdb_config: Settings, database: Database
+    make_service: Callable[..., TmdbItemsService],
 ) -> None:
     tmdb = FakeTmdbFinder()
-    service = _service(app_config=tmdb_config, database=database, tmdb=tmdb)
+    service = make_service(tmdb=tmdb)
 
     titles = await service.search(MediaType.SHOW, "²")
     people = await service.search_people("²")
@@ -878,18 +850,14 @@ async def test_a_digit_that_is_no_number_is_searched_only_as_text(
 
 
 async def test_saving_art_for_a_new_tmdb_item_applies_catalog_theme_need(
-    db_session: AsyncSession,
-    catalog_item_factory: CatalogItemFactory,
-    *,
-    tmdb_config: Settings,
-    database: Database,
+    make_service: Callable[..., TmdbItemsService], db_session: AsyncSession
 ) -> None:
     await enable_catalog(db_session)
     db_session.add(
-        catalog_item_factory(tmdb_id=603, media_type=MediaType.MOVIE, no_theme=True)
+        catalog_entry(tmdb_id=603, media_type=MediaType.MOVIE, no_theme=True)
     )
     await db_session.commit()
-    service = _service(app_config=tmdb_config, database=database, tmdb=FakeTmdb())
+    service = make_service(tmdb=FakeTmdb())
 
     response = await service.save_art(
         MediaType.MOVIE, 603, ArtType.POSTER, None, POSTER
@@ -902,40 +870,32 @@ async def test_saving_art_for_a_new_tmdb_item_applies_catalog_theme_need(
 
 
 async def test_a_collection_tmdb_lacks_is_not_found(
-    tmdb_config: Settings, database: Database
+    make_service: Callable[..., TmdbItemsService],
 ) -> None:
-    service = _service(app_config=tmdb_config, database=database)
+    service = make_service()
 
     with pytest.raises(NotFoundError, match="no collection 1"):
         await service.collection(1)
 
 
 async def test_a_season_the_stored_show_lacks_takes_no_poster(
-    db_session: AsyncSession,
-    media_item_factory: MediaItemFactory,
-    *,
-    tmdb_config: Settings,
-    database: Database,
+    make_service: Callable[..., TmdbItemsService], db_session: AsyncSession
 ) -> None:
-    db_session.add(media_item_factory(id=7, media_type=MediaType.SHOW, tmdb_id=1399))
+    db_session.add(make_item(id=7, media_type=MediaType.SHOW, tmdb_id=1399))
     await db_session.commit()
-    service = _service(app_config=tmdb_config, database=database)
+    service = make_service()
 
     with pytest.raises(InvalidRequestError, match="has no season 1"):
         await service.save_art(MediaType.SHOW, 1399, ArtType.SEASON_POSTER, 1, POSTER)
 
 
 async def test_an_item_deleted_once_its_choice_is_stored_is_not_found(
-    tmdb_config: Settings, database: Database
+    make_service: Callable[..., TmdbItemsService],
+    monkeypatch: pytest.MonkeyPatch,
+    database: Database,
 ) -> None:
-    class Deleting(RecordingDownloads):
-        @override
-        async def committed(self, session: AsyncSession) -> None:
-            async with database.write_session() as deleting:
-                [item] = (await deleting.exec(select(MediaItem))).all()
-                await deleting.delete(item)
-
-    service = _service(app_config=tmdb_config, database=database, downloads=Deleting())
+    delete_before_announcing(monkeypatch, tmdb_items, database)
+    service = make_service()
 
     with pytest.raises(NotFoundError, match="Item not found"):
         await service.save_art(MediaType.MOVIE, 603, ArtType.POSTER, None, POSTER)

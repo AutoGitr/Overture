@@ -31,17 +31,7 @@ FRAMEWORK_DECORATORS = [
 USED_UNSEEN = {
     # The migrations call it, which are not read here.
     "auto_string": "migrations/versions/*.py",
-    # OvertureDB runs the vendored catalog contract with these.
-    "validate_entries": "OvertureDB's scripts/catalog.py",
-    "dump_catalog": "OvertureDB's scripts/catalog.py",
-    "dump_presets": "OvertureDB's scripts/catalog.py",
-    "preset_repo_path": "OvertureDB's scripts/catalog.py",
-    "preset_image_url": "OvertureDB's scripts/preset_contribution.py",
-    "ART_HOSTS": "OvertureDB's tests",
-    "YEAR_RANGE": "OvertureDB's scripts/import_themerrdb.py",
-    "TITLE_MAX_LENGTH": "OvertureDB's scripts/import_themerrdb.py",
-    # Seams that let tests run a scheduled job, or wait for one, at once.
-    "trigger_job": "tests of scheduled jobs",
+    # A seam that lets tests wait for a scheduled run.
     "wait_for_pending_runs": "tests of saved schedules",
 }
 
@@ -52,7 +42,8 @@ def test_nothing_is_left_unused() -> None:
     )
     scan.scavenge(
         [str(ROOT / "src/overture"), str(ROOT / "scripts")],
-        exclude=["*/migrations/versions/*"],
+        # OvertureDB uses parts of the contract that Overture does not.
+        exclude=["*/migrations/versions/*", "*/catalog_contract/*"],
     )
     unused = [
         f"{Path(item.filename).relative_to(ROOT)}:{item.first_lineno} {item.message}"
@@ -84,7 +75,7 @@ def test_no_module_constant_is_left_unused() -> None:
         path.relative_to(ROOT): path.read_text(encoding="utf-8")
         for folder in ("src/overture", "scripts")
         for path in (ROOT / folder).rglob("*.py")
-        if "versions" not in path.parts
+        if not {"versions", "catalog_contract"} & set(path.parts)
     }
     words = {path: Counter(re.findall(r"\w+", text)) for path, text in sources.items()}
     everywhere = sum(words.values(), Counter[str]())

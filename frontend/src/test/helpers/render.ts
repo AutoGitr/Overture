@@ -1,6 +1,12 @@
 import Construct from "./Construct.svelte";
 import { expect } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import {
+  type SvelteComponentOptions,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/svelte";
 import type { Component } from "svelte";
 import QueryHarness from "./QueryHarness.svelte";
 
@@ -33,7 +39,8 @@ export function renderWithQueryClient<Props extends Record<string, unknown>>(
       ]),
     ),
   ) as Props;
-  return render(component, bound, { wrapper: QueryHarness });
+  const options = { props: bound } as SvelteComponentOptions<Component<Props>>;
+  return render(component, options, { wrapper: QueryHarness });
 }
 
 /** Retry each failed read named by *labels*, and expect it to say nothing once it answers. */

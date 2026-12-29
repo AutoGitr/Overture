@@ -18,7 +18,11 @@
   const bodyId = $props.id();
 </script>
 
-<section class={["option-card workflow-card", kind]} aria-label={title}>
+<section
+  class="option-card workflow-card"
+  style:--section-accent="var(--asset-{kind})"
+  aria-label={title}
+>
   <div class="heading-row">
     <span class="form-label">{title}</span>
     <label class="checkbox-group">
@@ -38,14 +42,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
-  }
-
-  .art {
-    --section-accent: var(--asset-art);
-  }
-
-  .theme {
-    --section-accent: var(--asset-theme);
   }
 
   .heading-row .form-label {

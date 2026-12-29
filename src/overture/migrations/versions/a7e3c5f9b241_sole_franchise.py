@@ -53,7 +53,3 @@ def upgrade() -> None:
                 "WHERE id = ? AND tmdb_collection_id = ?",
                 (collection_id, min(franchises)),
             )
-
-
-def downgrade() -> None:
-    """The franchises stay cleared: a collection's next criteria save sets one."""

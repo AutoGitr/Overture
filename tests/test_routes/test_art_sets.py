@@ -11,7 +11,6 @@ lazy from overture.db.session import Database
 lazy from overture.domain import MediaType
 lazy from overture.main import create_app
 lazy from overture.services.auth.credentials import CSRF_COOKIE
-lazy from overture.utils.time import utc_now
 lazy from tests.helpers.collection_helpers import managing_rule, stored_collection
 lazy from tests.helpers.media_servers import served_item
 lazy from tests.helpers.mediux import FakeMediux, image, image_url, set_row, set_title
@@ -38,7 +37,6 @@ async def sets_client(
             server_item_id="c",
             title="Saga",
             tmdb_collection_id=10,
-            last_synced_at=utc_now(),
         )
     )
     await db_session.flush()

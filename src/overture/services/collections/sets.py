@@ -4,9 +4,9 @@ lazy from collections import Counter
 lazy from collections.abc import Mapping, Sequence
 lazy from dataclasses import dataclass
 
-lazy from overture.collection_rules.fields import DIMENSIONS
+lazy from overture.collection_rules.fields import FIELDS, dimension_field
 lazy from overture.collection_rules.formats import format_set_title, strip_affixes
-lazy from overture.domain import FilterOperator, MediaType, SetDimension
+lazy from overture.domain import FieldKind, FilterOperator, MediaType, SetDimension
 lazy from overture.repositories.collection_items import CollectionItem
 lazy from overture.schemas.collections import CollectionGeneratorBase, SetValueAlias
 lazy from overture.schemas.criteria import (
@@ -19,6 +19,7 @@ lazy from overture.services.collections.criteria import (
     CriteriaContext,
     evaluate,
     field_value,
+    held_values,
 )
 
 
@@ -74,7 +75,7 @@ def count_values(
                 if (criteria := value.criteria.get(media_type)) is not None
             }
         )
-    field = DIMENSIONS[generator.dimension].field
+    field = dimension_field(generator.dimension)
     aliases = alias_keys(generator)
     counts: Counter[str] = Counter()
     for item in items:
@@ -86,20 +87,17 @@ def count_values(
             )
         else:
             value = field_value(item, field, context.collections.get(item.id, ()))
-            if isinstance(value, str):
-                found = {value}
-            elif isinstance(value, int | float) and not isinstance(value, bool):
-                found = {str(int(value))}
-            elif isinstance(value, Sequence):
-                found = {str(entry) for entry in value}
-            else:
-                found = set[str]()
+            found = (
+                {str(int(value))}
+                if isinstance(value, int | float)
+                else held_values(value)
+            )
         counts.update({aliases.get(value.casefold(), value) for value in found})
     return counts
 
 
 def _condition(dimension: SetDimension, value: str) -> FieldCondition | SourceCondition:
-    field = DIMENSIONS[dimension].field
+    field = dimension_field(dimension)
     if field is None:
         return SourceCondition(source=TmdbCollectionSource(collection_id=int(value)))
     return FieldCondition(field=field, operator=FilterOperator.IS, value=value)
@@ -133,7 +131,7 @@ def set_values(
     Include and exclude lists match a value, its name or its collection's
     title, ignoring case. A custom set keeps the order it lists its values in.
     """
-    spec = DIMENSIONS[generator.dimension]
+    field = dimension_field(generator.dimension)
     aliased = alias_names(generator)
     names = {**names, **aliased}
     # An alias names its collection exactly; other values fill the template.
@@ -174,7 +172,7 @@ def set_values(
             (listed[value], "")
             if value in listed
             else (int(value.split("|")[0]), "")
-            if spec.numeric
+            if field is not None and FIELDS[field].kind is FieldKind.NUMBER
             else (0, titles[value].casefold())
         )
     )

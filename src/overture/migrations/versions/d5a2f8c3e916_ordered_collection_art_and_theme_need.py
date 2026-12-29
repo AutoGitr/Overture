@@ -39,37 +39,18 @@ _AUTO_ART = (
     "generate",
 )
 _STYLES = ("individual", "matte", "overlay")
-#: The order the single choices tried their sources in.
-_SOURCE_ORDER = ("overturedb", "tmdb", "generate")
 
 
 def _enum(name: str, values: tuple[str, ...]) -> sa.Enum:
     return sa.Enum(*values, name=name, native_enum=False)
 
 
-def _check(column: str, values: tuple[str, ...]) -> str:
-    return f"{column} IN ({', '.join(f"'{value}'" for value in values)})"
-
-
 def _auto_art_order(choice: str) -> str:
     return json.dumps([] if choice == "off" else choice.split("_"))
 
 
-def _auto_art_choice(stored: str) -> str:
-    # A single choice tries OvertureDB before TMDB and generates last, so an
-    # order that differs keeps the sources it names in that order.
-    order: list[str] = json.loads(stored)
-    return "_".join(source for source in _SOURCE_ORDER if source in order) or "off"
-
-
 def _style_order(style: str) -> str:
     return json.dumps([style])
-
-
-def _style_choice(stored: str) -> str:
-    # No single choice takes no OvertureDB poster; Individual is the default.
-    styles: list[str] = json.loads(stored)
-    return next(iter(styles), "individual")
 
 
 def _retype(
@@ -131,26 +112,3 @@ def upgrade() -> None:
             )
     with op.batch_alter_table("app_settings") as batch:
         batch.alter_column("collection_themes", server_default=None)
-
-
-def downgrade() -> None:
-    """Keep the first style and the sources each order names, in the old order."""
-    for table, prefix in _POLICY_TABLES:
-        with op.batch_alter_table(table) as batch:
-            batch.drop_column(f"{prefix}themes")
-        downgrades: tuple[tuple[str, tuple[str, ...], Callable[[str], str]], ...] = (
-            (f"{prefix}auto_art", _AUTO_ART, _auto_art_choice),
-            (f"{prefix}overturedb_posters", _STYLES, _style_choice),
-        )
-        for column, values, convert in downgrades:
-            _retype(
-                table,
-                column,
-                convert,
-                before=sa.JSON(),
-                after=_enum("enum", values),
-                checks=(
-                    f"ck_{table}_{column}_json",
-                    (f"ck_{table}_{column}", _check(column, values)),
-                ),
-            )

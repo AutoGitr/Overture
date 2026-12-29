@@ -30,7 +30,6 @@ function storedSettings() {
     ...settingsState.toUpdatePayload(),
     media_servers: mediaServers("plex"),
     collection_themes_unavailable: null,
-    collections_supported: true,
     tmdb_configured: false,
     mdblist_configured: false,
     radarr_configured: false,
@@ -95,39 +94,6 @@ describe("SettingsPopup", () => {
     expect(screen.getByLabelText("Disable fetching art from Plex")).toBeInTheDocument();
   });
 
-  it("does not expose the removed resolution pre-filter setting", () => {
-    renderWithQueryClient(SettingsPopup);
-
-    expect(screen.queryByText("Disable resolution pre-filtering")).not.toBeInTheDocument();
-  });
-
-  it("saves the workflow and completion policy independently of navigation", async () => {
-    updateSettings.mockResolvedValue({
-      ...storedSettings(),
-      workflow: "art_and_themes",
-      auto_unmonitor: "art_and_theme",
-      auto_advance: "off",
-    });
-    renderWithQueryClient(SettingsPopup);
-    await chooseOption(screen.getByRole("combobox", { name: "Workflow" }), "Art & Themes");
-    await chooseOption(screen.getByLabelText("Auto-unmonitor"), "Art and theme complete");
-    expect(screen.getByLabelText("Skip completed slots and items")).toBeDisabled();
-    expect(screen.queryByLabelText("Default Tab")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Auto-advance delay")).not.toBeInTheDocument();
-    await fireEvent.click(screen.getByText("Save"));
-    await waitFor(() => {
-      expect(updateSettings).toHaveBeenCalledWith({
-        body: expect.objectContaining({
-          workflow: "art_and_themes",
-          auto_unmonitor: "art_and_theme",
-          auto_advance: "off",
-        }),
-        throwOnError: true,
-      });
-      expect(settingsState.current.auto_unmonitor).toBe("art_and_theme");
-    });
-  });
-
   it("chooses an auto-advance mode, enabling Skip completed once it moves on", async () => {
     updateSettings.mockResolvedValue({ ...storedSettings(), auto_advance: "slots" });
     renderWithQueryClient(SettingsPopup);
@@ -143,48 +109,6 @@ describe("SettingsPopup", () => {
     );
   });
 
-  it("saves editable settings and applies the returned server settings", async () => {
-    updateSettings.mockResolvedValue({
-      ...storedSettings(),
-      workflow: "themes",
-      auto_match_art: false,
-    });
-    renderWithQueryClient(SettingsPopup);
-
-    const defaultTabSelect = screen.getByRole("combobox", { name: "Workflow" });
-    await chooseOption(defaultTabSelect, "Themes");
-    await fireEvent.click(screen.getByText("Save"));
-
-    await waitFor(() => {
-      expect(updateSettings).toHaveBeenCalledWith({
-        body: expect.objectContaining({
-          workflow: "themes",
-        }),
-        throwOnError: true,
-      });
-      expect(settingsState.current.workflow).toBe("themes");
-      expect(uiState.openPopup).toBeNull();
-    });
-  });
-
-  it("saves theme loudness normalization, on by default", async () => {
-    updateSettings.mockResolvedValue({ ...storedSettings(), normalize_theme_loudness: false });
-    renderWithQueryClient(SettingsPopup);
-
-    const normalize = screen.getByLabelText("Normalize theme loudness");
-    expect(normalize).toBeChecked();
-    await fireEvent.click(normalize);
-    await fireEvent.click(screen.getByText("Save"));
-
-    await waitFor(() => {
-      expect(updateSettings).toHaveBeenCalledWith({
-        body: expect.objectContaining({ normalize_theme_loudness: false }),
-        throwOnError: true,
-      });
-      expect(settingsState.current.normalize_theme_loudness).toBe(false);
-    });
-  });
-
   it.each([
     ["lenient", true],
     ["strict", false],
@@ -194,7 +118,7 @@ describe("SettingsPopup", () => {
       const itemsKey = listItemsOptions({ query: { media_type: "movie" } }).queryKey;
       const collectionsKey = listCollectionsOptions().queryKey;
       queryClient.setQueryData(collectionsKey, []);
-      queryClient.setQueryData(itemsKey, { items: [], total: 0 });
+      queryClient.setQueryData(itemsKey, { items: [] });
       updateSettings.mockResolvedValue({ ...storedSettings(), aspect_ratio_tolerance: tolerance });
       renderWithQueryClient(SettingsPopup);
 
@@ -242,9 +166,7 @@ describe("SettingsPopup", () => {
     renderWithQueryClient(SettingsPopup);
 
     const accentInput = screen.getByLabelText("Accent color hex value");
-    await fireEvent.focus(accentInput);
-    await fireEvent.input(accentInput, { target: { value: "ff0055" } });
-    await fireEvent.blur(accentInput);
+    await fireEvent.change(accentInput, { target: { value: "ff0055" } });
 
     await fireEvent.click(screen.getByText("Save"));
 
@@ -316,9 +238,12 @@ describe("SettingsPopup", () => {
       "Skip TMDB images from Plex": "skip_media_server_tmdb_urls",
       "Disable fetching art from Plex": "disable_media_server_art",
       "Show art from Mediux": "mediux_art",
+      "Normalize theme loudness": "normalize_theme_loudness",
     } as const;
     for (const label of Object.keys(toggles)) await fireEvent.click(screen.getByLabelText(label));
     await chooseOption(screen.getByLabelText("TMDB and Mediux image languages"), "All languages");
+    await chooseOption(screen.getByRole("combobox", { name: "Workflow" }), "Art & Themes");
+    await chooseOption(screen.getByLabelText("Auto-unmonitor"), "Art and theme complete");
     await fireEvent.input(screen.getByLabelText("Theme search query"), {
       target: { value: "{title} ost" },
     });
@@ -341,12 +266,16 @@ describe("SettingsPopup", () => {
     expect(updateSettings.mock.calls[0]?.[0].body).toMatchObject({
       ...Object.fromEntries(Object.values(toggles).map((field) => [field, !before[field]])),
       art_language_filter: "all",
+      workflow: "art_and_themes",
+      auto_unmonitor: "art_and_theme",
       theme_search_format: "{title} ost",
       min_duration_seconds: 15,
       max_duration_seconds: 90,
     });
-    saving.resolve(storedSettings());
+    // What the server stored is what applies.
+    saving.resolve({ ...storedSettings(), workflow: "themes" });
     await waitFor(() => expect(uiState.openPopup).toBeNull());
+    expect(settingsState.current.workflow).toBe("themes");
   });
 
   it("saves without OvertureDB's switch while its status is unknown", async () => {

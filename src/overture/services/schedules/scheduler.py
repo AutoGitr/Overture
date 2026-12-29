@@ -14,13 +14,8 @@ lazy from overture.utils.time import utc_now
 logger = logging.getLogger(__name__)
 
 
-@dataclass(slots=True, frozen=True)
-class ScheduledJobInfo:
-    """Stable runtime information exposed for one scheduled job."""
-
-    enabled: bool
-    next_run: datetime | None = None
-    cron_expression: str | None = None
+#: How late a run may start, after a pause of the process or its host.
+_GRACE = timedelta(minutes=5)
 
 
 @dataclass(slots=True)
@@ -29,17 +24,12 @@ class ScheduledJob:
 
     job_id: str
     func: Callable[[], Coroutine[Any, Any, None]]
-    next_run_time: datetime
-    #: The cron expression it runs on, or the time between two runs.
-    repeat: str | timedelta
+    cron_expression: str
+    next_run: datetime
 
 
 class SchedulerService:
-    """Application-owned background task scheduler.
-
-    Manages and executes cron-based and interval-based background jobs
-    using native asyncio without external scheduler dependencies.
-    """
+    """Runs registered jobs on their cron expressions, each one at a time."""
 
     def __init__(self, *, app_config: Settings) -> None:
         """Create the scheduler without starting it."""
@@ -94,154 +84,77 @@ class SchedulerService:
     def set_cron_job(
         self,
         job_id: str,
+        name: str,
         *,
         enabled: bool,
         func: Callable[[], Coroutine[Any, Any, None]],
         cron_expression: str,
-    ) -> bool:
-        """Register or disable one cron job."""
+    ) -> None:
+        """Register or disable one cron job, which the log calls *name*."""
         if self._closed:
             raise RuntimeError("Scheduler is closed")
         if not enabled:
             self.remove_job(job_id)
-            return False
+            logger.info("%s disabled", name)
+            return
 
         normalized = validate_cron_expression(cron_expression)
-        next_run = next_run_after(
-            normalized, utc_now(), tz=self._app_config.tzinfo
+        self._jobs[job_id] = ScheduledJob(
+            job_id=job_id,
+            func=func,
+            cron_expression=normalized,
+            next_run=self._run_after(normalized, utc_now()),
+        )
+        self._wake_event.set()
+        logger.info("%s scheduled (%s)", name, normalized)
+
+    def remove_job(self, job_id: str) -> None:
+        """Remove a scheduled job if present."""
+        if self._jobs.pop(job_id, None) is not None:
+            self._wake_event.set()
+
+    def next_run(self, job_id: str) -> datetime | None:
+        """Return when a job runs next, or ``None`` when it is not scheduled."""
+        job = self._jobs.get(job_id)
+        return None if job is None else job.next_run
+
+    def _run_after(self, cron_expression: str, moment: datetime) -> datetime:
+        return next_run_after(
+            cron_expression, moment, tz=self._app_config.tzinfo
         ).astimezone(UTC)
 
-        self._jobs[job_id] = ScheduledJob(
-            job_id=job_id,
-            func=func,
-            repeat=normalized,
-            next_run_time=next_run,
-        )
-        self._wake_event.set()
-        return True
-
-    def set_interval_job(
-        self,
-        job_id: str,
-        *,
-        enabled: bool,
-        func: Callable[[], Coroutine[Any, Any, None]],
-        minutes: int,
-    ) -> bool:
-        """Register or disable one minute-based interval job."""
-        if self._closed:
-            raise RuntimeError("Scheduler is closed")
-        if enabled and minutes <= 0:
-            raise ValueError("Scheduled interval must be positive")
-        if not enabled:
-            self.remove_job(job_id)
-            return False
-
-        interval = timedelta(minutes=minutes)
-        self._jobs[job_id] = ScheduledJob(
-            job_id=job_id,
-            func=func,
-            repeat=interval,
-            next_run_time=utc_now() + interval,
-        )
-        self._wake_event.set()
-        return True
-
-    def remove_job(self, job_id: str) -> bool:
-        """Remove a scheduled job if present."""
-        if job_id not in self._jobs:
-            return False
-        del self._jobs[job_id]
-        self._wake_event.set()
-        return True
-
-    def trigger_job(self, job_id: str) -> asyncio.Task[None]:
-        """Trigger a registered job immediately and return its running task."""
-        if self._closed:
-            raise RuntimeError("Scheduler is closed")
-        job = self._jobs.get(job_id)
-        if job is None:
-            raise KeyError(f"Job '{job_id}' not found")
-        return self._dispatch(job)
-
-    def job_info(
-        self,
-        job_id: str,
-        *,
-        include_trigger: bool = False,
-    ) -> ScheduledJobInfo:
-        """Return stable runtime information for one scheduled job."""
-        job = self._jobs.get(job_id)
-        if job is None:
-            return ScheduledJobInfo(
-                enabled=False,
-                next_run=None,
-                cron_expression=None,
-            )
-        return ScheduledJobInfo(
-            enabled=True,
-            next_run=job.next_run_time,
-            cron_expression=job.repeat
-            if include_trigger and isinstance(job.repeat, str)
-            else None,
-        )
-
-    def _dispatch(self, job: ScheduledJob) -> asyncio.Task[None]:
-        if (
-            active := self._callbacks.get(job.job_id)
-        ) is not None and not active.done():
-            return active
-
+    def _dispatch(self, job: ScheduledJob) -> None:
+        """Start a due job, unless its last run is still going."""
+        if job.job_id in self._callbacks:
+            return
         task = asyncio.create_task(job.func(), name=f"scheduler-job-{job.job_id}")
         self._callbacks[job.job_id] = task
 
-        def on_done(t: asyncio.Task[None]) -> None:
-            if self._callbacks.get(job.job_id) is t:
-                del self._callbacks[job.job_id]
-            if not t.cancelled():
-                exc = t.exception()
-                if exc is not None and not self._closed:
-                    logger.error(
-                        "Scheduled task %s failed",
-                        job.job_id,
-                        exc_info=exc,
-                    )
+        def on_done(ended: asyncio.Task[None]) -> None:
+            del self._callbacks[job.job_id]
+            if ended.cancelled():
+                return
+            exc = ended.exception()
+            if exc is not None and not self._closed:
+                logger.error("Scheduled task %s failed", job.job_id, exc_info=exc)
 
         task.add_done_callback(on_done)
-        return task
 
     async def _run_loop(self) -> None:
         while True:
             self._wake_event.clear()
             now = utc_now()
             for job in self._jobs.values():
-                if job.next_run_time > now:
+                if job.next_run > now:
                     continue
-                due = job.next_run_time
-                repeat = job.repeat
-                if isinstance(repeat, timedelta):
-                    # Coalesce missed runs without shifting the interval's phase.
-                    job.next_run_time += (
-                        (now - job.next_run_time) // repeat + 1
-                    ) * repeat
-                    due = job.next_run_time - repeat
-                else:
-                    if now - due > timedelta(minutes=5):
-                        due = next_run_after(
-                            repeat,
-                            now - timedelta(minutes=5, microseconds=1),
-                            tz=self._app_config.tzinfo,
-                        ).astimezone(UTC)
-                    job.next_run_time = next_run_after(
-                        repeat, now, tz=self._app_config.tzinfo
-                    ).astimezone(UTC)
-                # Preserve the five-minute grace period for delayed executions.
-                if timedelta(0) <= now - due <= timedelta(minutes=5):
+                # A run missed by more than the grace period is left out.
+                window = now - _GRACE - timedelta(microseconds=1)
+                due = self._run_after(job.cron_expression, window)
+                job.next_run = self._run_after(job.cron_expression, now)
+                if due <= now:
                     self._dispatch(job)
 
-            earliest = min(
-                (job.next_run_time for job in self._jobs.values()), default=None
-            )
+            earliest = min((job.next_run for job in self._jobs.values()), default=None)
             # Recheck wall-clock time after clock corrections or system suspend.
             timeout = (
                 min(60.0, max(0.0, (earliest - utc_now()).total_seconds()))

@@ -75,13 +75,7 @@ class LibraryFilters:
         )
         matched: list[set[int]] = [set() for _ in body.conditions]
         for scope in scopes:
-            context, _ = await self._membership.context(
-                media_type,
-                scope.library_id,
-                [combined],
-                scope.items,
-                collection_id=None,
-            )
+            context = await self._membership.scope_context(scope)
             for selected, condition in zip(matched, body.conditions, strict=True):
                 selected.update(
                     item.id

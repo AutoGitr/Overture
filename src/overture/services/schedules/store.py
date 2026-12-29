@@ -57,8 +57,7 @@ class ScheduleSpec[PayloadT: SchedulePayload]:
 
     kind: ScheduleKind
     payload_model: type[PayloadT]
-    default_cron: str = ""
-    default_enabled: bool = False
+    default_cron: str
 
 
 @dataclass(slots=True, frozen=True)
@@ -71,14 +70,11 @@ class Schedule[PayloadT: SchedulePayload]:
     updated_at: datetime | None
 
 
-BACKUP_SCHEDULE = ScheduleSpec(
-    ScheduleKind.BACKUP, BackupPayload, DEFAULT_BACKUP_CRON, default_enabled=True
-)
+BACKUP_SCHEDULE = ScheduleSpec(ScheduleKind.BACKUP, BackupPayload, DEFAULT_BACKUP_CRON)
 CATALOG_SCHEDULE = ScheduleSpec(
     ScheduleKind.CATALOG,
     CatalogPayload,
     DEFAULT_CATALOG_CRON,
-    default_enabled=True,
 )
 
 
@@ -93,29 +89,26 @@ async def _record[PayloadT: SchedulePayload](
     session: AsyncSession, spec: ScheduleSpec[PayloadT]
 ) -> SavedSchedule:
     """Return the schedule row to write to, creating it the first time."""
-    repo = SavedScheduleRepository(session)
-    record = await repo.singleton(spec.kind)
+    record = await SavedScheduleRepository(session).singleton(spec.kind)
     if record is None:
         now = utc_now()
         record = SavedSchedule(
             kind=spec.kind,
             name=spec.kind.value,
-            enabled=spec.default_enabled,
+            enabled=True,
             cron_expression=spec.default_cron,
             payload=spec.payload_model().model_dump(mode="json"),
             created_at=now,
             updated_at=now,
         )
-        repo.add(record)
+        session.add(record)
         await session.flush()
     return record
 
 
 async def catalog_enabled(session: AsyncSession) -> bool:
     """Return whether OvertureDB catalog integration is enabled."""
-    return await SavedScheduleRepository(session).enabled(
-        ScheduleKind.CATALOG, default=CATALOG_SCHEDULE.default_enabled
-    )
+    return (await load_schedule(session, CATALOG_SCHEDULE)).enabled
 
 
 async def load_schedule[PayloadT: SchedulePayload](
@@ -131,7 +124,7 @@ async def load_schedule[PayloadT: SchedulePayload](
     record = await SavedScheduleRepository(session).singleton(spec.kind)
     if record is None:
         return Schedule(
-            enabled=spec.default_enabled,
+            enabled=True,
             cron_expression=spec.default_cron,
             payload=spec.payload_model(),
             updated_at=None,
@@ -165,7 +158,7 @@ async def save_schedule[PayloadT: SchedulePayload](
     if payload is not None:
         record.payload = payload.model_dump(mode="json")
     record.updated_at = utc_now()
-    SavedScheduleRepository(session).add(record)
+    session.add(record)
     return await load_schedule(session, spec)
 
 

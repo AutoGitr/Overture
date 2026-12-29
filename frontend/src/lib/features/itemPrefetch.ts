@@ -1,13 +1,11 @@
 import {
   getArtSourcesOptions,
-  getCatalogSourcesOptions,
-  getCatalogStatusOptions,
   getItemOptions,
   getSeasonsOptions,
 } from "../../generated/rest/@tanstack/svelte-query.gen";
 import type { ArtType } from "../../generated/rest/types.gen";
 import { queryClient } from "../rest/queryClient";
-import type { ArtSubTab } from "../router/routes";
+import type { Slot } from "../utils/artTypes";
 
 /**
  * The query for a slot's art candidates, as the art tab reads and a prefetch
@@ -25,26 +23,18 @@ export function artSourcesOptions(
   });
 }
 
-/** The tab an item's page opens on. */
-export type ItemLanding = ArtSubTab | "themes";
-
 /**
- * Fetch what an item's page shows when it opens on *landing*: its details and
- * that tab's candidates, the slowest of its requests. The page reports a
+ * Fetch what an item's page shows when it opens on *slot*: its details and
+ * that slot's candidates, the slowest of its requests. The page reports a
  * failure itself, so the prefetch drops it.
  */
-export function prefetchItemPage(itemId: number, landing: ItemLanding): void {
+export function prefetchItemPage(itemId: number, slot: Slot): void {
   const path = { item_id: itemId };
   const fetches: Promise<unknown>[] = [queryClient.query(getItemOptions({ path }))];
-  if (landing === "seasons") {
+  if (slot === "seasons") {
     fetches.push(queryClient.query(getSeasonsOptions({ path })));
-  } else if (landing === "themes") {
-    // The theme tab reads OvertureDB's candidates only while it is enabled.
-    if (queryClient.getQueryData(getCatalogStatusOptions().queryKey)?.enabled) {
-      fetches.push(queryClient.query(getCatalogSourcesOptions({ path })));
-    }
-  } else {
-    fetches.push(queryClient.query(artSourcesOptions(itemId, landing, null)));
+  } else if (slot === "poster" || slot === "background") {
+    fetches.push(queryClient.query(artSourcesOptions(itemId, slot, null)));
   }
   for (const fetch of fetches) fetch.catch(() => {});
 }

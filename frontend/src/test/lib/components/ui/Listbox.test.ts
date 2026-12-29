@@ -17,7 +17,6 @@ function renderList() {
     items,
     active: -1,
     onchoose,
-    onclose: vi.fn(),
   });
   return { onchoose, view, list: screen.getByRole("listbox") };
 }
@@ -25,24 +24,16 @@ function renderList() {
 afterEach(() => vi.restoreAllMocks());
 
 describe("Listbox", () => {
-  it("scrolls just far enough to show the highlighted option", async () => {
-    // Options 20px tall in a list with room for one and a half.
-    vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (
-      this: HTMLElement,
-    ) {
-      return Number(this.id.split("-", 2)[1]) * 20;
-    });
-    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(20);
-    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(30);
-    const { view, list } = renderList();
+  it("scrolls to the highlighted option", async () => {
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+    const { view } = renderList();
+    expect(scrolled).not.toHaveBeenCalled();
 
     await view.rerender({ active: 2 });
-    expect(list.scrollTop).toBe(30);
-    await view.rerender({ active: 1 });
-    expect(list.scrollTop).toBe(20);
+    expect(scrolled.mock.contexts).toEqual([screen.getByRole("option", { name: "Gamma" })]);
     // The list can get shorter before what it highlights follows.
     await view.rerender({ active: 9 });
-    expect(list.scrollTop).toBe(20);
+    expect(scrolled).toHaveBeenCalledOnce();
   });
 
   it("chooses an option by click, Enter or Space, and by no other key", async () => {

@@ -2,10 +2,9 @@
 
 lazy from collections.abc import Collection, Iterable, Sequence
 lazy from datetime import datetime
-lazy from itertools import batched
 
 lazy from sqlalchemy import ColumnElement
-lazy from sqlmodel import col, delete, or_, select, tuple_, update
+lazy from sqlmodel import col, delete, or_, select, tuple_
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.db.models.collection_group import CollectionGroup
@@ -16,7 +15,7 @@ lazy from overture.db.models.media_collection import (
     MediaCollectionMember,
 )
 lazy from overture.db.models.media_item import MediaItem
-lazy from overture.db.session import CHUNK_SIZE
+lazy from overture.db.session import CHUNK_SIZE, id_in
 lazy from overture.domain import MediaType, library_parts
 lazy from overture.repositories.copies import in_libraries
 
@@ -51,7 +50,7 @@ class CollectionRepository:
         return group
 
     async def get(self, collection_id: int) -> MediaCollection | None:
-        """Return a collection row, listed or not."""
+        """Return a collection row."""
         return (
             await self.session.exec(
                 select(MediaCollection).where(col(MediaCollection.id) == collection_id)
@@ -59,7 +58,7 @@ class CollectionRepository:
         ).first()
 
     async def group_members(self, group: CollectionGroup) -> list[MediaCollection]:
-        """Include unlisted collections so group operations leave no orphaned data."""
+        """Return the collections of a group."""
         return list(
             (
                 await self.session.exec(
@@ -114,34 +113,16 @@ class CollectionRepository:
             )
         ).first()
 
-    async def get_listed(self, collection_id: int) -> MediaCollection | None:
-        """Return a collection the last sync listed."""
-        row = await self.get(collection_id)
-        return row if row is not None and row.last_synced_at is not None else None
-
-    async def list_listed(self) -> list[MediaCollection]:
-        """Return the collections the last sync listed."""
-        return list(
-            (
-                await self.session.exec(
-                    select(MediaCollection).where(
-                        col(MediaCollection.last_synced_at).is_not(None)
-                    )
-                )
-            ).all()
-        )
-
     async def list_managed_franchise(
         self, tmdb_collection_id: int
     ) -> list[MediaCollection]:
-        """Return the managed, listed collections of a TMDB collection."""
+        """Return the managed collections of a TMDB collection."""
         return list(
             (
                 await self.session.exec(
                     select(MediaCollection)
                     .where(
                         col(MediaCollection.tmdb_collection_id) == tmdb_collection_id,
-                        col(MediaCollection.last_synced_at).is_not(None),
                         col(MediaCollection.id).in_(
                             select(CollectionRule.collection_id)
                         ),
@@ -152,18 +133,8 @@ class CollectionRepository:
         )
 
     async def list_all(self) -> list[MediaCollection]:
-        """Return every collection row, listed or not."""
+        """Return every collection."""
         return list((await self.session.exec(select(MediaCollection))).all())
-
-    async def mark_matched(self, collection_ids: set[int], when: datetime) -> None:
-        """Stamp ``last_matched_at`` on many collections with one statement."""
-        if not collection_ids:
-            return
-        await self.session.exec(
-            update(MediaCollection)
-            .where(col(MediaCollection.id).in_(collection_ids))
-            .values(last_matched_at=when)
-        )
 
     async def run_targets(
         self,
@@ -174,7 +145,7 @@ class CollectionRepository:
         include_unmonitored: bool,
         limit: int = CHUNK_SIZE,
     ) -> list[MediaCollection]:
-        """Return a bounded page of listed, managed collections in the scope.
+        """Return a bounded page of managed collections in the scope.
 
         The scope is *collection_ids* and the collections of
         *collection_groups*, or every collection when neither is given. Asset
@@ -182,7 +153,6 @@ class CollectionRepository:
         """
         stmt = select(MediaCollection).where(
             col(MediaCollection.id) > after,
-            col(MediaCollection.last_synced_at).is_not(None),
             col(MediaCollection.id).in_(select(CollectionRule.collection_id)),
         )
         chosen: list[ColumnElement[bool]] = []
@@ -211,32 +181,30 @@ class CollectionRepository:
     async def collection_ids_by_item(
         self, item_ids: Collection[int]
     ) -> dict[int, list[int]]:
-        """Link movies to a listed collection matching their TMDB franchise."""
+        """Link movies to a collection matching their TMDB franchise."""
         found: dict[int, list[int]] = {}
-        for batch in batched(item_ids, CHUNK_SIZE, strict=False):
-            stmt = (
-                select(
-                    col(MediaCollectionMember.media_item_id),
-                    col(MediaCollectionMember.collection_id),
-                )
-                .join(
-                    MediaCollection,
-                    col(MediaCollection.id) == col(MediaCollectionMember.collection_id),
-                )
-                .join(
-                    MediaItem,
-                    col(MediaItem.id) == col(MediaCollectionMember.media_item_id),
-                )
-                .where(
-                    col(MediaCollectionMember.media_item_id).in_(batch),
-                    col(MediaCollection.last_synced_at).is_not(None),
-                    col(MediaCollection.tmdb_collection_id)
-                    == col(MediaItem.tmdb_collection_id),
-                )
-                .order_by(col(MediaCollection.id))
+        stmt = (
+            select(
+                col(MediaCollectionMember.media_item_id),
+                col(MediaCollectionMember.collection_id),
             )
-            for item_id, collection_id in await self.session.exec(stmt):
-                found.setdefault(item_id, []).append(collection_id)
+            .join(
+                MediaCollection,
+                col(MediaCollection.id) == col(MediaCollectionMember.collection_id),
+            )
+            .join(
+                MediaItem,
+                col(MediaItem.id) == col(MediaCollectionMember.media_item_id),
+            )
+            .where(
+                id_in(MediaCollectionMember.media_item_id, item_ids),
+                col(MediaCollection.tmdb_collection_id)
+                == col(MediaItem.tmdb_collection_id),
+            )
+            .order_by(col(MediaCollection.id))
+        )
+        for item_id, collection_id in await self.session.exec(stmt):
+            found.setdefault(item_id, []).append(collection_id)
         return found
 
     async def replace_members(
@@ -388,33 +356,9 @@ class CollectionRepository:
 
     async def delete_ids(self, collection_ids: Sequence[int]) -> None:
         """Delete collections; their members go with them."""
-        for batch in batched(collection_ids, CHUNK_SIZE, strict=False):
-            await self.session.exec(
-                delete(MediaCollection).where(col(MediaCollection.id).in_(batch))
-            )
-
-    async def bulk_set_monitored(
-        self,
-        collection_ids: list[int],
-        *,
-        monitored: bool,
-        timestamp: datetime,
-    ) -> int:
-        """Set the monitored flag of listed, managed collections; count the matches."""
-        updated = 0
-        for batch in batched(set(collection_ids), CHUNK_SIZE, strict=False):
-            result = await self.session.exec(
-                update(MediaCollection)
-                .where(
-                    col(MediaCollection.id).in_(batch),
-                    col(MediaCollection.last_synced_at).is_not(None),
-                    # Collections Overture does not manage stay as they are.
-                    col(MediaCollection.id).in_(select(CollectionRule.collection_id)),
-                )
-                .values(monitored=monitored, updated_at=timestamp)
-            )
-            updated += result.rowcount or 0
-        return updated
+        await self.session.exec(
+            delete(MediaCollection).where(id_in(MediaCollection.id, collection_ids))
+        )
 
     async def titles_of(self, collection_ids: Iterable[int]) -> dict[int, str]:
         """The titles of the collections *collection_ids* names that exist."""
@@ -442,21 +386,6 @@ class CollectionRepository:
             for server_item_id, collection_id in rows
             if server_item_id and collection_id is not None
         }
-
-    async def managed_ids(self, collection_ids: list[int]) -> set[int]:
-        """The given collections Overture manages, which are those with a rule."""
-        managed: set[int] = set()
-        for batch in batched(set(collection_ids), CHUNK_SIZE, strict=False):
-            managed.update(
-                (
-                    await self.session.exec(
-                        select(CollectionRule.collection_id).where(
-                            col(CollectionRule.collection_id).in_(batch)
-                        )
-                    )
-                ).all()
-            )
-        return managed
 
     async def rule(self, collection_id: int) -> CollectionRule | None:
         """Return the collection's sole rule."""

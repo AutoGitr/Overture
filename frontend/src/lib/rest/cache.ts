@@ -1,46 +1,25 @@
 import {
   getItemOptions,
   getCollectionOptions,
-  getCatalogCollectionIssueQueryKey,
   getCatalogEntryOptions,
   getCatalogItemIssueQueryKey,
   getSeasonsOptions,
-  listAssetsSchedulesQueryKey,
-  listSyncSchedulesQueryKey,
 } from "../../generated/rest/@tanstack/svelte-query.gen";
 import type {
-  AssetRead,
-  BulkItemOperation,
+  ApiTag,
   CatalogEntryDetail,
   CatalogMediaType,
-  CatalogEntryRow,
   CollectionDetail,
   CollectionPosterStyle,
   CollectionRead,
+  ItemsMonitored,
   MediaItemListResponse,
   MediaItemRead,
   MediaItemSummary,
 } from "../../generated/rest/types.gen";
-import type { ApiTag, SchedulesChangedEvent } from "../../generated/ws";
-import { collectionPosterField } from "../utils/collections/collectionPosters";
-import { toLibrarySummary } from "./mediaItemSummary";
 import { queryClient, queryOperationId } from "./queryClient";
 
 export type CatalogTarget = { media_type: CatalogMediaType; entry_key: string };
-
-/** What outside the query cache follows the library's items. */
-export type LibraryObserver = {
-  itemUpdated: (item: MediaItemRead) => void;
-  /** Items are gone; *isGone* says which. */
-  itemsRemoved: (isGone: (itemId: number) => boolean) => void;
-};
-
-let observer: LibraryObserver | null = null;
-
-/** Register what follows the library, so this layer stays below stores and routes. */
-export function observeLibrary(next: LibraryObserver): void {
-  observer = next;
-}
 
 type TaggedQueryKey = readonly [
   {
@@ -79,8 +58,8 @@ function patchLibraryQueries(
     }
 
     const patched = update(response, queryKey);
-    changes.added ||= patched.total > response.total;
-    changes.removed ||= patched.total < response.total;
+    changes.added ||= patched.items.length > response.items.length;
+    changes.removed ||= patched.items.length < response.items.length;
     queryClient.setQueryData(queryKey, patched);
   }
   return changes;
@@ -109,34 +88,23 @@ function outdateTmdbMatches(): void {
 
 export function upsertLibraryItem(item: MediaItemRead): void {
   if (item.server_removed_at) {
-    removeLibraryItem(item.id);
+    removeLibraryItems([item.id]);
     return;
   }
 
-  const summary = toLibrarySummary(item);
   const { added } = patchLibraryQueries((response, queryKey) => {
     const existing = response.items.some((current) => current.id === item.id);
     const listType = queryKey[0].query?.media_type;
     const belongs = !listType || listType === item.media_type;
     if (existing) {
       if (!belongs) {
-        return {
-          items: response.items.filter((current) => current.id !== item.id),
-          total: Math.max(0, response.total - 1),
-        };
+        return { items: response.items.filter((current) => current.id !== item.id) };
       }
       return {
-        ...response,
-        items: response.items.map((current) => (current.id === item.id ? summary : current)),
+        items: response.items.map((current) => (current.id === item.id ? item : current)),
       };
     }
-    if (belongs) {
-      return {
-        items: [...response.items, summary],
-        total: response.total + 1,
-      };
-    }
-    return response;
+    return belongs ? { items: [...response.items, item] } : response;
   });
 
   // The open item follows this query, so its detail view updates from here too.
@@ -146,20 +114,33 @@ export function upsertLibraryItem(item: MediaItemRead): void {
     queryKey: getCatalogItemIssueQueryKey({ path: { item_id: item.id } }),
     exact: true,
   });
-  observer?.itemUpdated(item);
   if (added) outdateTmdbMatches();
 }
 
-export function removeLibraryItem(itemId: number): void {
-  observer?.itemsRemoved((id) => id === itemId);
-  const { removed } = patchLibraryQueries((response) => {
-    const items = response.items.filter((item) => item.id !== itemId);
-    return items.length === response.items.length
-      ? response
-      : { items, total: Math.max(0, response.total - 1) };
-  });
+const isAbout = (queryKey: readonly unknown[], id: string, itemIds: ReadonlySet<unknown>) =>
+  isTaggedQuery(queryKey, id) && itemIds.has(queryKey[0].path?.item_id);
+
+export function removeLibraryItems(itemIds: readonly number[]): void {
+  const ids = new Set(itemIds);
+  const { removed } = patchLibraryQueries((response) => ({
+    items: response.items.filter((item) => !ids.has(item.id)),
+  }));
   if (removed) outdateTmdbMatches();
-  queryClient.removeQueries({ queryKey: getItemOptions({ path: { item_id: itemId } }).queryKey });
+  queryClient.removeQueries({
+    predicate: ({ queryKey }) =>
+      isAbout(queryKey, "getItem", ids) || isAbout(queryKey, "getSeasons", ids),
+  });
+}
+
+export function setLibraryItemsMonitored({ item_ids, monitored }: ItemsMonitored): void {
+  const ids = new Set(item_ids);
+  patchLibraryQueries((response) => ({
+    items: response.items.map((item) => (ids.has(item.id) ? { ...item, monitored } : item)),
+  }));
+  queryClient.setQueriesData<MediaItemRead>(
+    { predicate: ({ queryKey }) => isAbout(queryKey, "getItem", ids) },
+    (item) => (item ? { ...item, monitored } : item),
+  );
 }
 
 export function findCachedLibraryItem(itemId: number): MediaItemSummary | undefined {
@@ -178,14 +159,6 @@ export function findCachedCollection(collectionId: number): CollectionRead | und
   return undefined;
 }
 
-export async function refreshItem(itemId: number | string): Promise<MediaItemRead> {
-  const options = getItemOptions({ path: { item_id: Number(itemId) } });
-  await queryClient.invalidateQueries({ queryKey: options.queryKey, exact: true });
-  const item = await queryClient.query(options);
-  upsertLibraryItem(item);
-  return item;
-}
-
 /** Mark an item's seasons stale; mounted views refetch themselves. */
 export async function invalidateSeasons(itemId: number | string): Promise<void> {
   return queryClient.invalidateQueries({
@@ -202,45 +175,7 @@ export async function invalidateArtSets(): Promise<void> {
   });
 }
 
-/** Replace each collection of the loaded lists by what *update* makes of it. */
-function patchListedCollections(update: (collection: CollectionRead) => CollectionRead): void {
-  queryClient.setQueriesData<CollectionRead[]>(
-    { predicate: ({ queryKey }) => isTaggedQuery(queryKey, "listCollections") },
-    (collections) => collections?.map(update),
-  );
-}
-
-export function patchCollection(
-  collectionId: number,
-  update: Partial<CollectionRead> | ((collection: CollectionRead) => Partial<CollectionRead>),
-): void {
-  const apply = <T extends CollectionRead>(collection: T): T => ({
-    ...collection,
-    ...(typeof update === "function" ? update(collection) : update),
-  });
-  patchListedCollections((collection) =>
-    collection.id === collectionId ? apply(collection) : collection,
-  );
-  queryClient.setQueriesData<CollectionDetail>(
-    { predicate: ({ queryKey }) => isTaggedQuery(queryKey, "getCollection") },
-    (collection) => (collection?.id === collectionId ? apply(collection) : collection),
-  );
-  // The issue contributing the collection carries its art and theme.
-  void queryClient.invalidateQueries({
-    queryKey: getCatalogCollectionIssueQueryKey({ path: { collection_id: collectionId } }),
-    exact: true,
-  });
-}
-
-/** Apply a collection's theme as a response returned it. */
-export function patchCollectionTheme(collectionId: number, theme: AssetRead): void {
-  patchCollection(collectionId, (collection) => ({
-    assets: { ...collection.assets, theme },
-  }));
-}
-
 export function storeCollectionDetail(collection: CollectionDetail): void {
-  patchCollection(collection.id, collection);
   queryClient.setQueryData(
     getCollectionOptions({ path: { collection_id: collection.id } }).queryKey,
     collection,
@@ -257,39 +192,6 @@ export function storeCatalogDetail(target: CatalogTarget, detail: CatalogEntryDe
         : current,
   );
   queryClient.setQueryData(getCatalogEntryOptions({ path: target }).queryKey, detail);
-  const shown = detail.draft ?? detail.entry;
-  const {
-    seasons,
-    poster_url_individual: _individual,
-    poster_url_matte: _matte,
-    poster_url_overlay: _overlay,
-    ...entry
-  } = shown;
-  for (const [queryKey, rows] of cachedResponses<CatalogEntryRow[]>("listCatalogEntries")) {
-    if (!(rows && isTaggedQuery(queryKey, "listCatalogEntries"))) continue;
-    // A collection's row shows its poster of the style its list asked for.
-    const posterUrl =
-      shown.media_type === "collection"
-        ? shown[collectionPosterField(queryKey[0].query?.posters ?? "individual")]
-        : shown.poster_url;
-    queryClient.setQueryData(
-      queryKey,
-      rows.map((row) =>
-        row.entry_key === detail.entry_key && row.media_type === detail.entry.media_type
-          ? {
-              ...row,
-              ...entry,
-              poster_url: posterUrl,
-              has_draft: detail.draft !== null,
-              season_posters: seasons?.length ?? 0,
-              poster_preview_url: row.poster_url === posterUrl ? row.poster_preview_url : null,
-              library_item_id: detail.library_item_id,
-              library_collection_id: detail.library_collection_id,
-            }
-          : row,
-      ),
-    );
-  }
   void queryClient.invalidateQueries({
     predicate: ({ queryKey }) =>
       isTaggedQuery(queryKey, "listCatalogEntries") ||
@@ -297,53 +199,6 @@ export function storeCatalogDetail(target: CatalogTarget, detail: CatalogEntryDe
       (isTaggedQuery(queryKey, "getTmdbCollection") &&
         queryKey[0].query?.artwork_source === "overturedb"),
   });
-}
-
-/** Apply a whole committed batch without per-item requests or list scans. */
-export function applyBulkItemOperation({ item_ids, operation }: BulkItemOperation): void {
-  if (operation === "artwork" || operation === "themes") {
-    // Clearing selections changes completeness, which only the backend computes.
-    void invalidateTags(["library"]);
-    return;
-  }
-  const ids = new Set<number | undefined>(item_ids);
-  patchLibraryQueries((response) => {
-    if (operation === "delete") {
-      const items = response.items.filter((item) => !ids.has(item.id));
-      return { items, total: Math.max(0, response.total - (response.items.length - items.length)) };
-    }
-    return {
-      ...response,
-      items: response.items.map((item) =>
-        ids.has(item.id) ? { ...item, monitored: operation === "monitor" } : item,
-      ),
-    };
-  });
-
-  const targets = (queryKey: readonly unknown[], id: string) =>
-    isTaggedQuery(queryKey, id) && ids.has(queryKey[0].path?.item_id);
-  if (operation === "delete") {
-    observer?.itemsRemoved((openId) => ids.has(openId));
-    outdateTmdbMatches();
-    queryClient.removeQueries({
-      predicate: ({ queryKey }) => targets(queryKey, "getItem") || targets(queryKey, "getSeasons"),
-    });
-  } else {
-    queryClient.setQueriesData<MediaItemRead>(
-      { predicate: ({ queryKey }) => targets(queryKey, "getItem") },
-      (item) => (item ? { ...item, monitored: operation === "monitor" } : item),
-    );
-  }
-}
-
-export function bulkSetCollectionMonitoredInCache(
-  collectionIds: number[],
-  monitored: boolean,
-): void {
-  const ids = new Set(collectionIds);
-  patchListedCollections((collection) =>
-    ids.has(collection.id) ? { ...collection, monitored } : collection,
-  );
 }
 
 /**
@@ -374,17 +229,7 @@ export async function invalidateTags(tags: readonly ApiTag[], throwOnError = fal
 
 export async function invalidateReconnectData(): Promise<void> {
   return invalidateTags(
-    ["library", "collections", "settings", "catalog", "sync", "backups", "assets"],
+    ["library", "collections", "settings", "catalog", "backups", "schedules"],
     true,
   );
-}
-
-const SCHEDULE_LISTS = {
-  sync: listSyncSchedulesQueryKey(),
-  assets: listAssetsSchedulesQueryKey(),
-} satisfies Record<SchedulesChangedEvent["kind"], readonly unknown[]>;
-
-/** Reload one kind's saved schedules, which the server said changed. */
-export async function invalidateSchedules(kind: SchedulesChangedEvent["kind"]): Promise<void> {
-  return queryClient.invalidateQueries({ queryKey: SCHEDULE_LISTS[kind] });
 }

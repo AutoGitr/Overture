@@ -8,10 +8,7 @@ Create Date: 2026-11-08 12:10:00.000000
 
 from collections.abc import Sequence
 
-import sqlalchemy as sa
 from alembic import op
-
-from overture.migrations.sqltypes import auto_string
 
 revision: str = "b8e3f5a0c612"
 down_revision: str | Sequence[str] | None = "a4d7c1e93f20"
@@ -26,10 +23,3 @@ def upgrade() -> None:
     for table in _TABLES:
         with op.batch_alter_table(table) as batch:
             batch.drop_column("server_link")
-
-
-def downgrade() -> None:
-    """Add the columns back empty; the next library sync writes them again."""
-    for table in _TABLES:
-        with op.batch_alter_table(table) as batch:
-            batch.add_column(sa.Column("server_link", auto_string(), nullable=True))

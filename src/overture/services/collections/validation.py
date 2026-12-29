@@ -219,14 +219,7 @@ class CollectionValidator:
         if generator.dimension is SetDimension.FRANCHISE:
             self._sources.require(SourceType.TMDB_COLLECTION, media_type)
         # Overture counts values itself, then Plex may evaluate each collection.
-        for criteria in (
-            generator.criteria,
-            *(
-                value.criteria[media_type]
-                for value in generator.custom_values
-                if media_type in value.criteria
-            ),
-        ):
+        for criteria in generator.criteria_of(media_type):
             self.criteria(library_id, media_type, criteria, smart=False)
             if smart:
                 self.criteria(library_id, media_type, criteria, smart=True)

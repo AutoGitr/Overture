@@ -2,7 +2,7 @@
 
 lazy from collections.abc import Sequence
 
-lazy from overture.catalog_contract.contract import entry_file_stem
+lazy from overture.catalog_contract.contract import Entry, entry_file_stem
 lazy from overture.db.ledger import (
     Destination,
     combined_status,
@@ -10,7 +10,6 @@ lazy from overture.db.ledger import (
     dimensions,
     read_asset,
 )
-lazy from overture.db.models.catalog import CatalogCollection
 lazy from overture.db.models.media_collection import CollectionLibrary, MediaCollection
 lazy from overture.db.models.settings import AppSettings, get_app_settings
 lazy from overture.db.stored import stored_id
@@ -22,7 +21,6 @@ lazy from overture.domain import (
     MetadataIssue,
     ServerAsset,
 )
-lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.media_servers.adapters import image_version
 lazy from overture.repositories.collection_items import CollectionItemRepository
 lazy from overture.repositories.collections import CollectionRepository
@@ -36,9 +34,15 @@ lazy from overture.schemas.collections import (
 lazy from overture.schemas.records import DatabaseRecord
 lazy from overture.services.asset_reads import assets_read
 lazy from overture.services.catalog.agreement import collection_agreement
+lazy from overture.services.catalog.entries import (
+    settles_theme,
+)
 lazy from overture.services.collection_policy.effective import (
     CollectionPolicy,
     resolve_policy,
+)
+lazy from overture.services.collection_policy.themes import (
+    collection_theme_unavailable,
 )
 lazy from overture.services.collections.access import (
     CollectionAccess,
@@ -46,12 +50,9 @@ lazy from overture.services.collections.access import (
 )
 lazy from overture.services.collections.membership import display_order
 lazy from overture.services.collections.rules import criteria_of, rule_read
-lazy from overture.services.downloads.collection_theme import (
-    collection_theme_unavailable,
-)
 lazy from overture.services.records import database_record
 lazy from overture.services.served import ServedBytes
-lazy from overture.services.servers.images import proxy_provider_image
+lazy from overture.services.servers.images import RemoteImages
 lazy from overture.utils.errors import NotFoundError
 lazy from overture.utils.image import has_incorrect_aspect_ratio
 
@@ -79,7 +80,7 @@ def collection_metadata_issues(row: MediaCollection) -> list[MetadataIssue]:
 
 def collection_read(
     row: MediaCollection,
-    catalog: CatalogCollection | None,
+    catalog: Entry | None,
     policy: CollectionPolicy,
     *,
     copies: Sequence[CollectionLibrary],
@@ -87,9 +88,8 @@ def collection_read(
 ) -> CollectionRead:
     """Map a stored collection, its catalog entry and its policy to public output.
 
-    The collection holds what its servers show; its rule holds the choices
-    Overture keeps it by, which an unmanaged collection has none of. *copies*
-    holds a part for each server copy on the configured servers, the lead first.
+    *copies* holds a part for each server copy on the configured servers, the lead
+    first.
     """
     lead = copies[0] if copies else None
     rule = row.rule
@@ -104,18 +104,8 @@ def collection_read(
         title=row.title,
         summary=row.summary,
         sort_title=row.sort_title,
-        sort_title_format=rule.sort_title_format if rule else None,
-        summary_format=rule.summary_format if rule else None,
         collection_group=row.group_name,
-        collection_mode=row.collection_mode,
         order_type=row.order_type,
-        collection_filtering=row.collection_filtering,
-        visible_home=row.visible_home,
-        visible_shared=row.visible_shared,
-        visible_library=row.visible_library,
-        active_start_mmdd=rule.active_start_mmdd if rule else None,
-        active_end_mmdd=rule.active_end_mmdd if rule else None,
-        delete_when_inactive=rule.delete_when_inactive if rule else None,
         withheld=not copies,
         metadata_issues=collection_metadata_issues(row),
         unsynced=row.unsynced,
@@ -149,14 +139,8 @@ def collection_read(
         ],
         monitored=row.monitored,
         tmdb_collection_id=row.tmdb_collection_id,
-        catalog_complete=bool(
-            catalog
-            and (
-                catalog.youtube_id_overturedb
-                or (settings.overturedb_no_theme and catalog.no_theme)
-            )
-        ),
-        catalog_themerrdb=bool(catalog and catalog.youtube_id_themerrdb),
+        catalog_complete=catalog is not None and settles_theme(catalog, settings),
+        catalog_themerrdb=bool(catalog and catalog["youtube_id_themerrdb"]),
         catalog_selections=collection_agreement(
             row, catalog, policy.overturedb_posters
         ),
@@ -176,28 +160,26 @@ def collection_read(
 class CollectionReader:
     """List collections and show one, with their catalog entries and policy."""
 
-    def __init__(
-        self, *, access: CollectionAccess, proxy_clients: ProxyClientManager
-    ) -> None:
+    def __init__(self, *, access: CollectionAccess, images: RemoteImages) -> None:
         self._access = access
-        self._proxy_clients = proxy_clients
+        self._images = images
 
     @property
     def supported(self) -> bool:
         """Whether any configured server has collections at all."""
-        return self._access.provider_registry.collections_supported
+        return self._access.provider_registry.configured
 
     async def listed(self) -> list[CollectionRead]:
-        """Return the collections the last sync listed.
+        """Return every collection.
 
         Separators are left out: each is part of its group, which keeps it.
         """
-        self._access.servers.require_collections()
+        self._access.provider_registry.require_configured()
         async with self._access.database.read_session() as session:
             repo = CollectionRepository(session)
             rows = [
                 row
-                for row in await repo.list_listed()
+                for row in await repo.list_all()
                 if row.kind is not CollectionKind.SEPARATOR
             ]
             settings = await get_app_settings(session)
@@ -224,7 +206,15 @@ class CollectionReader:
             stored = await records.rows(MediaCollection, collection_id)
             libraries = await records.library_names(stored)
             servers = await records.server_names(stored)
-        return database_record(stored, read, libraries=libraries, servers=servers)
+            tmdb_id = read.tmdb_collection_id or 0
+            catalog = await catalog_collections(session, {tmdb_id})
+        return database_record(
+            stored,
+            read,
+            libraries=libraries,
+            servers=servers,
+            catalog=catalog.get(tmdb_id),
+        )
 
     async def get(self, collection_id: int) -> CollectionDetail:
         """Return one collection with its members and catalog entry.
@@ -274,13 +264,9 @@ class CollectionReader:
             member_ids=[member.id for member in members],
             rule=rule_read(row) if row.rule else None,
             theme_unavailable=reason,
-            theme_writable=reason is None,
-            catalog_entry_key=entry_file_stem({"tmdb_id": entry.tmdb_id})
-            if entry
-            else None,
-            catalog_title=entry.title if entry else None,
-            youtube_id_overturedb=entry.youtube_id_overturedb if entry else None,
-            youtube_id_themerrdb=entry.youtube_id_themerrdb if entry else None,
+            catalog_entry_key=entry_file_stem(entry) if entry else None,
+            youtube_id_overturedb=entry["youtube_id_overturedb"] if entry else None,
+            youtube_id_themerrdb=entry["youtube_id_themerrdb"] if entry else None,
         )
 
     async def inherited_policy(self, name: str | None = None) -> CollectionDefaults:
@@ -289,9 +275,7 @@ class CollectionReader:
             policy = await self._access.policy(
                 session, await CollectionRepository(session).group(name)
             )
-        return CollectionDefaults.model_validate(
-            {key: getattr(policy, key) for key in CollectionDefaults.model_fields}
-        )
+        return CollectionDefaults.model_validate(policy, from_attributes=True)
 
     async def image(
         self, collection_id: int, art_type: ArtType, size: ImageSize | None
@@ -305,9 +289,9 @@ class CollectionReader:
         current_url = _server_image(row, art_type.server_asset, lead)
         if lead is None or current_url is None:
             raise NotFoundError("Collection image not found")
-        request = await self._access.servers.provider(
-            lead.server_id
-        ).build_collection_image_request(
-            lead.copy_id, art_type, size, current_url=current_url
+        provider = self._access.provider_registry.get(lead.server_id)
+        return await self._images.proxy(
+            await provider.collection_image_url(
+                lead.copy_id, art_type, size, current_url=current_url
+            )
         )
-        return await proxy_provider_image(request, proxy_clients=self._proxy_clients)

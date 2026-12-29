@@ -1,5 +1,4 @@
-import type { ServerType } from "../../../generated/rest/types.gen";
-import type { LogTone } from "./jobLog";
+import type { Tone } from "../tone";
 
 /** Results of one kind, which a results view shows or hides together. */
 export type ResultGroup<K extends string = string> = {
@@ -7,9 +6,7 @@ export type ResultGroup<K extends string = string> = {
   label: string;
   count: number;
   shown: boolean;
-  tone?: LogTone;
-  /** The kind of media server the results are about, which colours them. */
-  server?: ServerType;
+  tone?: Tone;
 };
 
 /** Sort *groups* in the order *order* lists their keys; unlisted ones follow by label. */

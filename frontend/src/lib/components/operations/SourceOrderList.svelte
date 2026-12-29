@@ -9,7 +9,6 @@
     required = [],
     labels,
     unavailable = {},
-    storageKey,
     ontoggle,
     onmove,
   }: {
@@ -20,72 +19,42 @@
     labels: Readonly<Record<T, string>>;
     /** Why each source that cannot be used now cannot be. */
     unavailable?: UnavailableSources;
-    storageKey: string;
     ontoggle: (source: T) => void;
     onmove: (source: T, target: T) => void;
   } = $props();
 
-  let draggedSource = $state<T | null>(null);
-  let pointerDragSource = $state<T | null>(null);
-  let pointerDragId = $state<number | null>(null);
-  let pointerDragStartY = $state(0);
+  let list: HTMLElement;
+  /** The source a pointer drags, from where it was pressed. */
+  let drag = $state<{ source: T; pointerId: number; startY: number } | null>(null);
 
   function sourceDisabled(source: T) {
     return unavailable[source] !== undefined;
   }
 
-  function resetPointerDrag() {
-    pointerDragSource = null;
-    pointerDragId = null;
-    pointerDragStartY = 0;
-  }
-
   function handlePointerDown(source: T, event: PointerEvent & { currentTarget: HTMLElement }) {
-    if (sourceDisabled(source) || event.button !== 0) return;
-    pointerDragSource = source;
-    pointerDragId = event.pointerId;
-    pointerDragStartY = event.clientY;
+    if (event.button !== 0) return;
+    drag = { source, pointerId: event.pointerId, startY: event.clientY };
     event.currentTarget.setPointerCapture(event.pointerId);
   }
 
+  /** Move the dragged source onto the row under the pointer, once it has really moved. */
   function handlePointerMove(event: PointerEvent) {
-    if (
-      pointerDragId !== event.pointerId ||
-      !pointerDragSource ||
-      Math.abs(event.clientY - pointerDragStartY) < 8
-    ) {
-      return;
-    }
+    if (drag?.pointerId !== event.pointerId || Math.abs(event.clientY - drag.startY) < 8) return;
     event.preventDefault();
-
-    const target = sourceOrder.find((candidate) => {
-      if (candidate === pointerDragSource) return false;
-      const row = document.querySelector(
-        `[data-source-order="${CSS.escape(storageKey)}-${CSS.escape(candidate)}"]`,
-      );
-      const rect = present(row, "The source's row").getBoundingClientRect();
-      return event.clientY >= rect.top && event.clientY <= rect.bottom;
+    const target = sourceOrder.find((_, index) => {
+      const { top, bottom } = present(
+        list.children[index],
+        "The source's row",
+      ).getBoundingClientRect();
+      return event.clientY >= top && event.clientY <= bottom;
     });
-    if (target && !sourceDisabled(target)) onmove(pointerDragSource, target);
+    if (target !== undefined && target !== drag.source && !sourceDisabled(target)) {
+      onmove(drag.source, target);
+    }
   }
 
   function handlePointerEnd(event: PointerEvent) {
-    if (pointerDragId === event.pointerId) resetPointerDrag();
-  }
-
-  function handleDragStart(source: T, event: DragEvent) {
-    if (sourceDisabled(source)) return;
-    draggedSource = source;
-    event.dataTransfer?.setData("text/plain", source);
-    if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
-  }
-
-  /** Move a dragged source; a drag from another list, which names the same sources, is not this one's. */
-  function handleDrop(target: T, event: DragEvent) {
-    event.preventDefault();
-    const source = draggedSource;
-    draggedSource = null;
-    if (source && !sourceDisabled(source)) onmove(source, target);
+    if (drag?.pointerId === event.pointerId) drag = null;
   }
 
   /** Arrow keys on the handle move a source past its enabled neighbour. */
@@ -102,7 +71,7 @@
   }
 </script>
 
-<div class="source-list" role="list">
+<div class="source-list" role="list" bind:this={list}>
   {#each sourceOrder as source (source)}
     {const disabled = $derived(sourceDisabled(source))}
     <div
@@ -110,17 +79,11 @@
         "source-row",
         {
           "source-row-disabled": disabled,
-          "source-row-dragging": pointerDragSource === source,
+          "source-row-dragging": drag?.source === source,
           "source-row-marker": required.includes(source),
         },
       ]}
-      data-source-order="{storageKey}-{source}"
       role="listitem"
-      draggable={!disabled}
-      ondragstart={(event) => handleDragStart(source, event)}
-      ondragover={(event) => event.preventDefault()}
-      ondrop={(event) => handleDrop(source, event)}
-      ondragend={() => (draggedSource = null)}
     >
       <button
         type="button"
@@ -173,11 +136,6 @@
     border: var(--border-subtle);
     border-radius: var(--radius-sm);
     background: var(--bg-secondary);
-    cursor: grab;
-  }
-
-  .source-row:active {
-    cursor: grabbing;
   }
 
   .source-row-disabled {

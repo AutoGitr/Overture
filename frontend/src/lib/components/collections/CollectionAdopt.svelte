@@ -5,8 +5,7 @@
   import { storeCollectionDetail } from "../../rest/cache";
   import { createNotifier } from "../../stores/notificationState.svelte";
   import { TEXT_LIMITS } from "../../../generated/settings";
-  import { groupOptions } from "../../features/collections/collectionGroups.svelte";
-  import { errorMessage } from "../../utils/errors";
+  import { groupOptions } from "../../features/collectionGroups.svelte";
   import DetailForm from "../detail/DetailForm.svelte";
   import FieldRow from "../ui/FieldRow.svelte";
   import PendingButton from "../ui/PendingButton.svelte";
@@ -21,8 +20,7 @@
   let group = $state("");
 
   async function adopt() {
-    feedback.clear();
-    try {
+    await feedback.attempt("Could not adopt the collection", async () => {
       storeCollectionDetail(
         await request.mutateAsync({
           path: { collection_id: collection.id },
@@ -30,14 +28,12 @@
         }),
       );
       feedback.success(`Overture now manages ${collection.title}.`);
-    } catch (error) {
-      feedback.error(errorMessage(error, "Could not adopt the collection"));
-    }
+    });
   }
 </script>
 
 <DetailForm
-  title="Adopt"
+  title="Unmanaged"
   description="This collection was made outside Overture, so nothing here changes it until Overture adopts it."
   busy={request.isPending}
 >

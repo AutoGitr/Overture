@@ -20,8 +20,8 @@
     {#each groups as group (group.key)}
       <button
         type="button"
-        class={["result-filter", group.tone]}
-        data-server={group.server}
+        class="result-filter"
+        data-tone={group.tone}
         aria-pressed={group.shown}
         title={group.shown ? `Hide ${group.label}` : `Show ${group.label}`}
         onclick={() => ontoggle(group.key)}
@@ -42,9 +42,6 @@
   }
 
   .result-filter {
-    --filter-colour: var(--server-colour, var(--text-secondary));
-    --filter-bg: var(--server-bg, var(--bg-secondary));
-
     display: inline-flex;
     align-items: center;
     gap: var(--space-1);
@@ -52,40 +49,15 @@
     padding: 2px var(--space-2);
     border: var(--border-subtle);
     border-radius: var(--radius-full);
-    background: var(--filter-bg);
-    color: var(--filter-colour);
+    background: var(--tone-bg, var(--bg-secondary));
+    color: var(--tone, var(--text-secondary));
     font-size: var(--text-xs);
     font-weight: 500;
   }
 
-  .result-filter.info {
-    --filter-colour: var(--info);
-    --filter-bg: var(--info-muted);
-  }
-
-  .result-filter.success {
-    --filter-colour: var(--success);
-    --filter-bg: var(--success-muted);
-  }
-
-  .result-filter.warning {
-    --filter-colour: var(--warning);
-    --filter-bg: var(--warning-muted);
-  }
-
-  .result-filter.danger {
-    --filter-colour: var(--danger);
-    --filter-bg: var(--danger-muted);
-  }
-
-  .result-filter.muted {
-    --filter-colour: var(--text-tertiary);
-    --filter-bg: var(--badge-muted-bg);
-  }
-
   @media (hover: hover) {
     .result-filter:hover {
-      border-color: var(--filter-colour);
+      border-color: var(--tone, var(--text-secondary));
     }
   }
 

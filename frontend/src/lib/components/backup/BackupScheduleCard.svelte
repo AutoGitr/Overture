@@ -10,12 +10,12 @@
   import { createNotifier } from "../../stores/notificationState.svelte";
   import { draftOf } from "../../utils/draft.svelte";
   import { present } from "../../utils/present";
-  import { errorMessage } from "../../utils/errors";
   import { formatInstant } from "../../utils/popupFormat";
   import CronScheduleField from "../schedules/CronScheduleField.svelte";
   import DataStatus from "../ui/DataStatus.svelte";
   import PendingButton from "../ui/PendingButton.svelte";
   import BackupSection from "./BackupSection.svelte";
+  import CheckRow from "../ui/CheckRow.svelte";
 
   const RETENTION_FIELDS = [
     { key: "latest", label: "Latest", min: 1 },
@@ -46,8 +46,7 @@
   );
 
   async function saveSchedule() {
-    feedback.clear();
-    try {
+    await feedback.attempt("Failed to save backup schedule", async () => {
       const updated = await saveScheduleRequest.mutateAsync({
         body: $state.snapshot(present(draft.current, "The backup schedule")),
       });
@@ -56,9 +55,7 @@
       // Saving applies the retention to the existing backups at once.
       await invalidateTags(["backups"]);
       feedback.success("Backup schedule saved.");
-    } catch (error) {
-      feedback.error(errorMessage(error, "Failed to save backup schedule"));
-    }
+    });
   }
 </script>
 
@@ -71,10 +68,7 @@
     {#if draft.current}
       {const schedule = $derived(draft.current)}
       <div class="schedule-fields">
-        <label class="form-row justify-between">
-          <span>Enable scheduled backups</span>
-          <input type="checkbox" bind:checked={schedule.enabled} />
-        </label>
+        <CheckRow label="Enable scheduled backups" bind:checked={schedule.enabled} />
 
         <CronScheduleField
           value={schedule.cron_expression}

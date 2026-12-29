@@ -31,7 +31,7 @@ together; a new minor version also changes `requires-python` and `uv.lock`.
 
 ```sh
 uv sync --locked --group dev
-uv run python -m scripts.provider_specs   # pinned media server API specs for tests
+uv run python -m scripts.provider_specs   # pinned provider API specs for tests
 (cd frontend && bun install --frozen-lockfile)
 uv run python -m scripts.sync_skills      # agent skills the installed packages ship
 git config core.hooksPath .githooks       # quick checks on every commit
@@ -59,11 +59,10 @@ bash scripts/pre-commit-check.sh
 
 It runs what CI runs on the changed files: lockfiles, generated files,
 formatting, lint, types, tests with 100% coverage, builds and the documentation
-site, then audits every lockfile for known vulnerabilities. Where Docker is
-available, it also compares the API with the latest release, as CI does. It
-leaves out the end-to-end tests and the container and native builds. `--fix`
-first syncs the lockfiles to their manifests (never upgrading), formats and
-regenerates contracts. The Git hook runs the quick part on staged changes.
+site. Where Docker is available, it also compares the API with the latest
+release, as CI does. It leaves out the end-to-end tests and the container and
+native builds. `--fix` first syncs the lockfiles to their manifests (never
+upgrading), formats and regenerates contracts. The Git hook runs the quick part on staged changes.
 
 | Task                                           | Command                                                       |
 | ---------------------------------------------- | ------------------------------------------------------------- |
@@ -91,27 +90,24 @@ The checks' budgets catch large regressions. To measure a change, compare
 before and after on the same machine:
 
 ```sh
-uv run python -m scripts.benchmarks --save before
+uv run pytest tests/benchmarks -p no:xdist --benchmark-save=before
 # make the change
-uv run python -m scripts.benchmarks --against before
+uv run pytest tests/benchmarks -p no:xdist --benchmark-compare
 ```
 
-It times the backend workloads in `tests/benchmarks/` (sync, listing, rule
-resolution, catalog import, realtime snapshot, startup) with their peak memory
-and output size, the frontend work in `frontend/src/test/bench/`, and the
-compressed bundle. Results go to `.benchmarks/`; moves under 5% are noise.
-`--only backend|frontend|bundle` measures one part and `--scale 0.1` shrinks
-the backend workloads. CI never runs them.
+The backend workloads are sync, listing, rule resolution, catalog import,
+realtime snapshot and startup; their peak memory and output size are in the
+saved run's `extra_info`. `OVERTURE_BENCHMARK_SCALE=0.1` shrinks them. In
+`frontend/`, `bunx vitest bench` times the frontend's work and
+`bun run check:bundle` measures the built bundle. CI runs only the last.
 
 ### Checking Overture against real media servers
 
-Tests replace the media servers and external services. To check against real
-ones, point `scripts.verify` at a synced instance and its servers:
+Tests replace the media servers. To check against real ones, point
+`scripts.verify` at a synced instance and its servers:
 
 ```sh
-OVERTURE_API_KEY=key \
-PLEX_TOKEN=... JELLYFIN_API_KEY=... EMBY_API_KEY=... \
-TMDB_READ_ACCESS_TOKEN=... MDBLIST_API_KEY=... \
+OVERTURE_API_KEY=key PLEX_TOKEN=... JELLYFIN_API_KEY=... EMBY_API_KEY=... \
   uv run python -m scripts.verify http://localhost:5885 \
   --plex https://plex.local:32400 --jellyfin http://jellyfin.local:8096 \
   --emby http://emby.local:8096 --report verify.md
@@ -119,35 +115,20 @@ TMDB_READ_ACCESS_TOKEN=... MDBLIST_API_KEY=... \
 
 It checks, reporting each failure and carrying on:
 
-- **Through Overture's API**: every field, operator, order, list source and set
-  dimension previews in each library; each managed collection's rule matches
-  the members its server copies hold; every collection image loads; and each
-  copy shows the art and theme Overture holds.
-- **Against each server directly**: libraries, items, collections, members,
-  values and counts match Overture's. On Plex, a count that differs is
-  narrowed to the title the two disagree on. Every server filter, field, sort
-  and operator Overture cannot use is listed.
-- **Against TMDB, MDBList, Radarr and Sonarr**, when their keys and
-  `--radarr`/`--sonarr` are given: charts, lists, search, tags, profiles and
-  import lists match what Overture offers. The report names each service left
-  unchecked and the variable that would check it.
+- **Libraries, items and collections** Overture lists are the ones each server
+  holds, with the server's members, titles, art and themes.
+- **Fields**: every field and operator previews in each library. Where Overture
+  and Plex can both test a condition, they must select as many titles.
+  Jellyfin's and Emby's own filters must list and count the same.
+- **Collections**: each managed collection's rule selects as many titles as its
+  server copies hold.
 
-It is read-only: Overture is reached with an API key, and every other service
-only gets GET requests. `--sources sources.json` adds sources to test. With
-`--write` it also creates, edits and deletes temporary "zz Overture verify"
-collections on each server and reads back how the server kept them. Give
+It is read-only: Overture is reached with an API key, and each server only gets
+GET requests. With `--write` it also creates, edits and deletes temporary "zz
+Overture verify" collections on each server, and reads back how the server kept
+their members, order, texts, locks and images. A server that is not given, or
+one of several of its kind, is checked through Overture alone. Give
 Overture's own address rather than a proxy, which may throttle its many reads.
-
-Add `--speed` to time instead of check. It reads each server as a full sync
-does and reports every kind of request by its time and size; one that takes
-longer than Overture waits for an answer is a problem. The slowest of each kind
-is sent again with other page and batch sizes, several at once, and without
-each field, beside the way Overture asks now. Jellyfin looks up each credited
-person on their own, so credits also show the time per credit, which compares
-servers whose titles credit more or fewer people. Overture's own API is timed, and
-TMDB when its token is given. Each comparison takes about 10 seconds;
-`--speed 60` gives a slow server more. Run it while the servers are otherwise
-idle, and before raising or lowering a page or batch size.
 
 Run it before each release and after changing
 `src/overture/services/collections/` or `src/overture/media_servers/`, and turn
@@ -198,7 +179,3 @@ that its license fits, and add it to `licenses/THIRD_PARTY_NOTICES.md`.
   the release notes.
 - Leave out credentials and private media details. Report vulnerabilities as
   described under [Support](../support.md#security).
-
-Repository labels are defined in `.github/labels.json`. Preview changes with
-`uv run --locked python -m scripts.sync_labels`; use `--apply` to reconcile
-them or `--check` to detect drift.

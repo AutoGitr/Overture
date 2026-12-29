@@ -17,11 +17,10 @@
 
   const id = $props.id();
   let form = $derived(editor.form);
-  let renamed = $derived(editor.actions.name.trim());
+  let renamed = $derived(editor.newName.trim());
 </script>
 
 <DetailForm
-  collapsible
   title="Setup"
   description={form.generator
     ? "One collection per value in its libraries, such as each decade, kept up to date."
@@ -34,7 +33,7 @@
         id="{id}-name"
         required
         maxlength={TEXT_LIMITS.groupName}
-        bind:value={editor.actions.name}
+        bind:value={editor.newName}
       />
       <button
         type="button"
@@ -56,10 +55,10 @@
       <LibraryOptions
         {libraries}
         selected={generator.library_ids}
-        ontoggle={(libraryId) =>
-          form.setLibrary(libraryId, !generator.library_ids.includes(libraryId))}
-        ontoggleall={(checked) => {
-          for (const library of libraries) form.setLibrary(library.id, checked);
+        onchange={(chosen) => {
+          for (const { id: libraryId } of libraries) {
+            form.setLibrary(libraryId, chosen.includes(libraryId));
+          }
         }}
       />
     </fieldset>

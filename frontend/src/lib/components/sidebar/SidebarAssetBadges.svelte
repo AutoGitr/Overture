@@ -6,14 +6,13 @@
     title,
     artStatus,
     themeStatus,
-    hideTheme = false,
     onart,
     onthemes,
   }: {
     title: string;
     artStatus: StatusTone;
-    themeStatus: StatusTone;
-    hideTheme?: boolean;
+    /** Null where the row can have no theme. */
+    themeStatus: StatusTone | null;
     onart: () => void | Promise<void>;
     onthemes: () => void | Promise<void>;
   } = $props();
@@ -25,16 +24,16 @@
     class="item-badge"
     aria-label="Open art for {title}"
     title="Art"
-    data-status={artStatus}
+    data-tone={artStatus}
     onclick={onart}><Image size={18} /></button
   >
-  {#if !hideTheme}
+  {#if themeStatus}
     <button
       type="button"
       class="item-badge"
       aria-label="Open themes for {title}"
       title="Theme music"
-      data-status={themeStatus}
+      data-tone={themeStatus}
       onclick={onthemes}><Music size={18} /></button
     >
   {/if}

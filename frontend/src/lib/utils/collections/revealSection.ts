@@ -17,22 +17,9 @@ function scrollParent(element: HTMLElement): HTMLElement {
   return document.documentElement;
 }
 
-/** Open the section's own collapsed parts; one inside another part's body stays as it is. */
-function expand(section: HTMLElement): void {
-  const toggles = [...section.querySelectorAll<HTMLButtonElement>("button[aria-controls]")];
-  const bodies = new Set(toggles.map((toggle) => toggle.getAttribute("aria-controls")));
-  for (const toggle of toggles) {
-    if (toggle.getAttribute("aria-expanded") !== "false") continue;
-    let parent = toggle.parentElement;
-    while (parent && parent !== section && !bodies.has(parent.id)) parent = parent.parentElement;
-    if (parent === section) toggle.click();
-  }
-}
-
 /**
- * Bring a page section into view: open its collapsed parts, put its top at the
- * top of the scrolling area and move focus there, so a section link lands on it
- * wherever it was. No other section is opened.
+ * Bring a page section into view: put its top at the top of the scrolling area
+ * and move focus there, so a section link lands on it wherever it was.
  *
  * The page below a late section may be too short for its top to reach the top,
  * so the section's container gets just enough space after it; and what loads
@@ -45,8 +32,7 @@ export async function revealSection(id: string): Promise<void> {
   settling = controller;
   const section = document.getElementById(id);
   if (!section) return;
-  expand(section);
-  // Opened parts render on the next tick; scrolling before would stop short.
+  // A section just opened renders on the next tick; scrolling before would stop short.
   await tick();
   // A section asked for meanwhile is the one to show.
   if (controller.signal.aborted) return;

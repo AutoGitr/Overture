@@ -20,8 +20,7 @@ lazy from overture.domain import (
     media_sort_key,
     text_sort_key,
 )
-lazy from overture.jobs.runner import JobContext, ManagedJob, run_managed_job
-lazy from overture.jobs.tally import FindingsTally
+lazy from overture.jobs.runner import ManagedJob
 lazy from overture.repositories.media_items import MediaItemRepository
 lazy from overture.schemas.renamer import AssetIssue, ScanRequest
 lazy from overture.services.local_assets.service import LocalAssets
@@ -338,8 +337,8 @@ async def _scan_folder(
 
 
 async def run_scan(
+    job: ManagedJob,
     params: ScanRequest,
-    context: JobContext,
     *,
     app_config: Settings,
     local_assets: LocalAssets,
@@ -350,57 +349,52 @@ async def run_scan(
     Planning refreshes the scope's recorded file state and lists every folder,
     so the total is fixed before the first folder is scanned.
     """
-    async with run_managed_job(context, FindingsTally()) as job:
-        await job.started()
-        await local_assets.reconcile(
-            item_ids=params.item_ids,
-            roots_by_media_type=None
-            if params.item_ids is not None
-            else {
-                MediaType.MOVIE: params.movie_folders,
-                MediaType.SHOW: params.show_folders,
-            },
-            source="renamer.scan",
-            read=job.read,
+    await local_assets.reconcile(
+        item_ids=params.item_ids,
+        roots_by_media_type=None
+        if params.item_ids is not None
+        else {
+            MediaType.MOVIE: params.movie_folders,
+            MediaType.SHOW: params.show_folders,
+        },
+        read=job.read,
+    )
+    if params.item_ids is None:
+        work = await owned_thread(
+            folders_in_roots, params.movie_folders, params.show_folders
         )
-        if params.item_ids is None:
-            work = await owned_thread(
-                folders_in_roots, params.movie_folders, params.show_folders
-            )
-        else:
-            async with database.read_session() as session:
-                found = await MediaItemRepository(session).item_folders(params.item_ids)
-            work = item_folders(found)
-        await job.planned(len(work))
-        async with aclosing(
-            in_order(
-                work,
-                lambda folder: _scan_folder(folder, params, app_config=app_config),
-                limit=_SCAN_CONCURRENCY,
-            )
-        ) as scanned:
-            async for folder, issues in scanned:
-                if job.stop_requested():
-                    break
-                await _report_folder(job, folder, issues)
+    else:
+        async with database.read_session() as session:
+            found = await MediaItemRepository(session).item_folders(params.item_ids)
+        work = item_folders(found)
+    await job.planned(len(work))
+    async with aclosing(
+        in_order(
+            work,
+            lambda folder: _scan_folder(folder, params, app_config=app_config),
+            limit=_SCAN_CONCURRENCY,
+        )
+    ) as scanned:
+        async for folder, issues in scanned:
+            await _report_folder(job, folder, issues)
 
 
 async def _report_folder(
-    job: ManagedJob[FindingsTally], folder: Path, found: list[AssetIssue] | Failure
+    job: ManagedJob, folder: Path, found: list[AssetIssue] | Failure
 ) -> None:
     """Report one scanned folder: its error, or its issues a batch at a time."""
     if isinstance(found, Failure):
         await job.report(JobOutcome.ERROR, folder.name, found.reason)
         return
     first, *rest = list(batched(found, _ISSUE_BATCH, strict=False)) or [()]
-    job.tally.collect(*first)
+    job.collect(*first)
     await job.report(
         JobOutcome.CHECKED,
         folder.name,
         f"{count_label(len(found), 'issue')} found" if found else "no issues found",
     )
     for issues in rest:
-        job.tally.collect(*issues)
+        job.collect(*issues)
         await job.progress()
 
 

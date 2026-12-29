@@ -18,7 +18,7 @@ lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.settings import AppSettings, get_app_settings
 lazy from overture.db.session import CHUNK_SIZE, Database
-lazy from overture.domain import ServerAsset
+lazy from overture.domain import CatalogMediaType, ServerAsset
 lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.repositories.catalog import CatalogRepository
 lazy from overture.services.collection_policy.destinations import place_collection
@@ -44,13 +44,13 @@ async def apply_needs(
     if items:
         matched = await catalog.own_items(items)
         trusted = any(
-            entry and entry.no_theme for entry in matched
+            entry and entry.get("no_theme") for entry in matched
         ) and await _trusts_no_theme(session, await get_app_settings(session))
         for item, entry in zip(items, matched, strict=True):
             set_needed(
                 item,
                 ServerAsset.THEME,
-                needed=not (trusted and entry and entry.no_theme),
+                needed=not (trusted and entry and entry.get("no_theme")),
             )
             session.add(item)
     if collections:
@@ -60,7 +60,11 @@ async def apply_needs(
             row.tmdb_collection_id for row in collections if row.tmdb_collection_id
         }
         trusted = bool(tmdb_ids) and await _trusts_no_theme(session, settings)
-        entries = await catalog.collections_by_tmdb_id(tmdb_ids) if trusted else {}
+        entries = (
+            await catalog.by_tmdb_id(CatalogMediaType.COLLECTION, tmdb_ids)
+            if trusted
+            else {}
+        )
         for row in collections:
             # A row made in this session has not loaded what decides its policy.
             if unloaded := {"group", "rule"} & inspect(row).unloaded:
@@ -71,7 +75,7 @@ async def apply_needs(
             set_needed(
                 row,
                 ServerAsset.THEME,
-                needed=policy.themes and not (entry and entry.no_theme),
+                needed=policy.themes and not (entry and entry.get("no_theme")),
             )
             session.add(row)
 

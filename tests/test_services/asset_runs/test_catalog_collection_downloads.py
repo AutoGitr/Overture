@@ -5,12 +5,9 @@ lazy from typing import Any
 
 lazy import pytest
 lazy from pydantic import ValidationError
-lazy from sqlmodel import select
 
 lazy from overture.config import Settings
 lazy from overture.db.ledger import Destination, place
-lazy from overture.db.models.catalog import CatalogCollection
-lazy from overture.db.models.download_job import DownloadJob
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.session import Database
 lazy from overture.domain import (
@@ -24,37 +21,34 @@ lazy from overture.domain import (
     ServerType,
     ThemeRunSource,
 )
-lazy from overture.media_servers.jellyfin import JellyfinProvider
-lazy from overture.media_servers.plex import PlexProvider
+lazy from overture.media_servers.jellyfin.provider import JellyfinProvider
+lazy from overture.media_servers.plex.provider import PlexProvider
+lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.schemas.asset_runs import (
     ArtRunRequest,
     AssetsRequest,
-    AssetsScheduleWrite,
     ThemeRunRequest,
 )
-lazy from overture.services.art.collection_art import CollectionArtService
-lazy from overture.services.art.matcher import ArtMatcher
-lazy from overture.services.asset_runs import run as asset_run
+lazy from overture.schemas.schedules import AssetsScheduleWrite
 lazy from overture.services.asset_runs.plan import AssetPlan, plan_run
 lazy from overture.services.downloads.queue import JobTarget
-lazy from overture.services.downloads.youtube import YouTubeResolver
 lazy from overture.utils.hashing import compute_bytes_hash
-lazy from overture.utils.time import utc_now
 lazy from tests.helpers.asset_run_helpers import (
-    RunDownloads,
+    Context,
     enable_catalog,
-    make_run_downloads,
+    make_asset_runs,
+    progress_logs,
+    record_downloads,
 )
 lazy from tests.helpers.collection_helpers import managing_rule, stored_collection
-lazy from tests.helpers.factories import seed_asset, seed_theme, theme_of
+lazy from tests.helpers.factories import catalog_entry, seed_asset, seed_theme, theme_of
 lazy from tests.helpers.media_servers import TEST_SERVER_ID, configure, server_of
 lazy from tests.helpers.runtime_helpers import (
     JobProbe,
     NoopProviderRegistry,
-    make_local_assets,
-    quiet_candidates,
-    unused,
+    idle_downloads,
+    queued_targets,
 )
 
 
@@ -69,7 +63,6 @@ async def _seed(database: Database, *, saved: str | None = None) -> None:
                     library_id="1:movies",
                     title="Saga",
                     tmdb_collection_id=10,
-                    last_synced_at=utc_now(),
                 ),
                 saved,
             )
@@ -77,7 +70,8 @@ async def _seed(database: Database, *, saved: str | None = None) -> None:
         await session.flush()
         session.add(managing_rule(1))
         session.add(
-            CatalogCollection(
+            catalog_entry(
+                "collection",
                 tmdb_id=10,
                 title="Saga",
                 youtube_id_overturedb="o" * 11,
@@ -102,28 +96,19 @@ def collection_total(plan: AssetPlan) -> int:
 
 async def _queued(
     params: ThemeRunRequest,
-    downloads: RunDownloads,
+    registry: ProviderRegistry,
     monkeypatch: pytest.MonkeyPatch,
     *,
     app_config: Settings,
     database: Database,
 ) -> list[JobTarget]:
     """Run an Assets theme job and return the downloads it queued."""
-    queued: list[JobTarget] = []
-
-    async def record(target: JobTarget, **_kwargs: Any) -> bool:
-        queued.append(target)
-        return True
-
-    monkeypatch.setattr(asset_run, "queue_download", record)
-    await asset_run.run_themes(
-        JobProbe(JobKind.ASSETS_THEMES, database).context,
+    queued = record_downloads(monkeypatch)
+    await JobProbe(JobKind.ASSETS_THEMES, database).run(
+        make_asset_runs(
+            provider_registry=registry, app_config=app_config, database=database
+        ).run,
         params,
-        **downloads,
-        youtube_resolver=unused(YouTubeResolver),
-        local_assets=make_local_assets(app_config=app_config, database=database),
-        app_config=app_config,
-        database=database,
     )
     return queued
 
@@ -150,19 +135,17 @@ async def test_collection_scope_uses_catalog_order_and_never_searches_youtube(
     )
     plan = await plan_run(params, database=database)
     assert plan.total == 1
-    downloads = make_run_downloads(
-        app_config=app_config,
-        database=database,
-        provider=PlexProvider(
+    registry = NoopProviderRegistry(
+        PlexProvider(
             server=server_of(app_config),
             server_id=TEST_SERVER_ID,
             app_config=app_config,
-        ),
+        )
     )
     queued = await _queued(
-        params, downloads, monkeypatch, app_config=app_config, database=database
+        params, registry, monkeypatch, app_config=app_config, database=database
     )
-    assert [target.target_url for target in queued] == (
+    assert [target.source for target in queued] == (
         [] if expected is None else [expected]
     )
     assert all(
@@ -184,27 +167,36 @@ async def test_collections_run_beside_libraries_only_when_chosen(
         assert collection_total(plan) == total
 
 
-async def test_deleting_a_collection_deletes_its_downloads(
+async def test_a_run_leaves_an_identical_download_to_whoever_queued_it(
     *, app_config: Settings, database: Database
 ) -> None:
     await _seed(database)
-    downloads = make_run_downloads(
-        app_config=app_config,
-        database=database,
-        provider=PlexProvider(
-            server=server_of(app_config),
-            server_id=TEST_SERVER_ID,
+    provider = PlexProvider(
+        server=server_of(app_config), server_id=TEST_SERVER_ID, app_config=app_config
+    )
+    downloads = idle_downloads()
+    theme = JobTarget(ServerAsset.THEME, "o" * 11, collection_id=1)
+    async with database.write_session() as session:
+        downloads.queue_job(session, theme, "Saga")
+    context = Context(database, JobKind.ASSETS_THEMES)
+
+    await context.run(
+        make_asset_runs(
+            downloads=downloads,
+            provider_registry=NoopProviderRegistry(provider),
             app_config=app_config,
+            database=database,
+        ).run,
+        ThemeRunRequest(
+            collection_ids=[1],
+            source_order=[CURRENT_SELECTION, ThemeRunSource.OVERTUREDB],
         ),
-    )["downloads"]
-    async with database.write_session() as session:
-        await downloads.queue_job(
-            session, JobTarget.collection_theme(1, "Saga", "chosenTheme")
-        )
-    async with database.write_session() as session:
-        await CollectionRepository(session).delete_ids([1])
-    async with database.read_session() as session:
-        assert (await session.exec(select(DownloadJob))).all() == []
+    )
+
+    # The run ended without waiting for it.
+    assert queued_targets(downloads) == [theme]
+    [line] = progress_logs(context)
+    assert line.endswith("an identical download is already queued or running")
 
 
 def test_run_requests_choose_collections_beside_libraries_and_items_alone() -> None:
@@ -233,7 +225,12 @@ def test_run_requests_choose_collections_beside_libraries_and_items_alone() -> N
 def test_schedules_take_collection_scopes_but_not_sidebar_items() -> None:
     def schedule(config: dict[str, Any]) -> AssetsScheduleWrite:
         return AssetsScheduleWrite.model_validate(
-            {"name": "Collections", "cron_expression": "0 3 * * *", "config": config}
+            {
+                "kind": "assets",
+                "name": "Collections",
+                "cron_expression": "0 3 * * *",
+                "config": config,
+            }
         )
 
     assert schedule({"collection_groups": ["Sagas"], "art": {}}).config.art
@@ -295,18 +292,16 @@ async def test_jellyfin_restores_a_missing_or_replaced_theme_and_keeps_an_unchan
         theme_path.unlink()
     elif disk_state == "replaced_after_sync":
         theme_path.write_bytes(b"replaced by another application")
-    downloads = make_run_downloads(
-        app_config=app_config,
-        database=database,
-        provider=JellyfinProvider(
+    registry = NoopProviderRegistry(
+        JellyfinProvider(
             server=server_of(app_config, ServerType.JELLYFIN),
             server_id=TEST_SERVER_ID,
             app_config=app_config,
-        ),
+        )
     )
     queued = await _queued(
         ThemeRunRequest(collection_ids=[1]),
-        downloads,
+        registry,
         monkeypatch,
         app_config=app_config,
         database=database,
@@ -315,7 +310,7 @@ async def test_jellyfin_restores_a_missing_or_replaced_theme_and_keeps_an_unchan
         row = await session.get(MediaCollection, 1)
         assert row is not None
         assert theme_of(row).youtube_id == "savedTheme1"
-    assert [target.target_url for target in queued] == expected
+    assert [target.source for target in queued] == expected
 
 
 async def test_runs_leave_unmanaged_collections_alone(*, database: Database) -> None:
@@ -343,32 +338,21 @@ async def test_a_run_leaves_generated_art_missing_from_a_copy_to_the_sync(
             (Destination(TEST_SERVER_ID, "opaque-server-id", DeliveryChannel.UPLOAD),),
         )
         session.add(row)
-    queued: list[JobTarget] = []
-
-    async def record(target: JobTarget, **_kwargs: Any) -> bool:
-        queued.append(target)
-        return True
-
-    monkeypatch.setattr(asset_run, "queue_download", record)
+    queued = record_downloads(monkeypatch)
     probe = JobProbe(JobKind.ASSETS_ART, database)
-    await asset_run.run_art(
-        probe.context,
-        ArtRunRequest(collection_ids=[1], source_order=[CURRENT_SELECTION]),
-        **make_run_downloads(
+    await probe.run(
+        make_asset_runs(
+            provider_registry=NoopProviderRegistry(
+                PlexProvider(
+                    server=server_of(app_config),
+                    server_id=TEST_SERVER_ID,
+                    app_config=app_config,
+                )
+            ),
             app_config=app_config,
             database=database,
-            provider=PlexProvider(
-                server=server_of(app_config),
-                server_id=TEST_SERVER_ID,
-                app_config=app_config,
-            ),
-        ),
-        art_matcher=unused(ArtMatcher),
-        art=unused(CollectionArtService),
-        candidates=quiet_candidates(app_config=app_config, database=database),
-        local_assets=make_local_assets(app_config=app_config, database=database),
-        app_config=app_config,
-        database=database,
+        ).run,
+        ArtRunRequest(collection_ids=[1], source_order=[CURRENT_SELECTION]),
     )
 
     assert queued == []
@@ -378,12 +362,10 @@ async def test_no_theme_is_queued_where_no_server_can_store_it(
     monkeypatch: pytest.MonkeyPatch, *, app_config: Settings, database: Database
 ) -> None:
     await _seed(database)
-    downloads = make_run_downloads(app_config=app_config, database=database)
-    downloads["provider_registry"] = NoopProviderRegistry(collections=False)
 
     queued = await _queued(
         ThemeRunRequest(all_collections=True),
-        downloads,
+        NoopProviderRegistry(),
         monkeypatch,
         app_config=app_config,
         database=database,

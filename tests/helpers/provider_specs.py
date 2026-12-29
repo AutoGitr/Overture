@@ -75,30 +75,42 @@ class ProviderSpec:
             case "integer":
                 converted = int(value)
             case "boolean":
-                assert value in {"true", "false"}
-                converted = value == "true"
+                # Plex writes a flag as a number.
+                flags = {"0", "1"} if self.provider == "plex" else {"true", "false"}
+                assert value in flags
+                converted = value in {"true", "1"}
             case "array":
                 converted = value.split(",")
             case _:
                 pass
         self.validate(converted, schema)
 
-    def response(
-        self,
-        request: httpx2.Request,
-        template: str,
-        payload: object = None,
-        *,
-        status: int = 200,
-    ) -> httpx2.Response:
-        path = request.url.path.removeprefix(self.prefix)
-        match = re.fullmatch(re.sub(r"\{[^}]+\}", "([^/]+)", template), path)
-        assert match is not None, (path, template)
-        path_values = dict(
-            zip(re.findall(r"\{([^}]+)\}", template), match.groups(), strict=True)
+    def _template(self, method: str, path: str) -> str:
+        """Return the published path that *path* calls."""
+        paths = self.document["paths"]
+        # A path named in full is the operation over one holding a placeholder.
+        for name in sorted(paths, key=lambda name: name.count("{")):
+            if method in paths[name] and re.fullmatch(
+                re.sub(r"\{[^}]+\}", "[^/]+", name), path
+            ):
+                return name
+        raise AssertionError(f"Undocumented: {method} {path}")
+
+    def check(self, request: httpx2.Request) -> None:
+        """Hold *request* to the parameters of the operation it calls."""
+        path, method = (
+            request.url.path.removeprefix(self.prefix),
+            request.method.lower(),
         )
+        template = self._template(method, path)
+        # A placeholder and its value stand between the same slashes.
+        path_values = {
+            name.strip("{}"): value
+            for name, value in zip(template.split("/"), path.split("/"), strict=True)
+            if name.startswith("{")
+        }
         path_item = self.document["paths"][template]
-        operation = path_item[request.method.lower()]
+        operation = path_item[method]
         query = dict(request.url.params)
         # Plex documents these as global parameters in API Info, not per operation.
         if self.provider == "plex":
@@ -139,12 +151,3 @@ class ProviderSpec:
                 self.validate(query, schema)
         else:
             assert not query, f"Undocumented query parameters: {query}"
-        response = self.resolve(operation["responses"][str(status)])
-        schema = response.get("content", {}).get("application/json", {}).get("schema")
-        if schema is not None:
-            self.validate(payload, schema)
-        return (
-            httpx2.Response(status, json=payload)
-            if payload is not None
-            else httpx2.Response(status)
-        )

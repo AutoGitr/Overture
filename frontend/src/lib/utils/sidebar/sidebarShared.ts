@@ -5,6 +5,7 @@ import type {
   CollectionRead,
   MediaItemSummary,
   MediaType,
+  ServerAsset,
 } from "../../../generated/rest/types.gen";
 import type { SELECTED_ART_SOURCE_LABELS } from "../../../generated/settings";
 import { UNMANAGED_GROUP } from "../../../generated/settings";
@@ -20,23 +21,26 @@ export type SidebarMode = "items" | "collections";
 /** How the library's collections are listed: inside their groups, or all at once. */
 export type CollectionListing = "groups" | "collections";
 export type SidebarSource = "library" | "overturedb";
-export type CatalogPresence = "all" | "present" | "missing";
 export type SidebarSortDir = "asc" | "desc";
 export type StatusTone = "success" | "warning" | "danger" | "downloading";
 
 /** The hosts a selected artwork is attributed to. */
 export type SelectedArtSource = keyof typeof SELECTED_ART_SOURCE_LABELS;
 
-/** Which list a search or filter applies to. */
+/** Which list a search applies to. */
 export type ListScope = "library" | "collections" | "overturedb";
+/** Which list a filter applies to: TMDB's results have their own. */
+export type FilterScope = ListScope | "tmdb";
 /** Which list a sort applies to; each remembers its own, and groups sort as groups. */
-export type SortScope = ListScope | "groups" | "tmdb";
+export type SortScope = FilterScope | "groups";
 
-/** A TMDB search result as its sorts see it, with its place in TMDB's order. */
+/** A TMDB search result as its sorts and filters see it, with its place in TMDB's order. */
 export type TmdbRow = {
   title: string;
   year: number | null;
   rank: number;
+  in_library: boolean;
+  in_overturedb: boolean;
 };
 
 /** A collection group as the sidebar lists it, with what its collections add up to. */
@@ -49,10 +53,13 @@ export type CollectionGroupRow = {
   synced: number | null;
 };
 
-export type MenuEntry<F extends string> = {
-  id: F;
-  label: string;
-  shortLabel: string;
+/** What each list's rows are. */
+export type ScopeRows = {
+  library: MediaItemSummary;
+  collections: CollectionRead;
+  overturedb: CatalogEntryRow;
+  groups: CollectionGroupRow;
+  tmdb: TmdbRow;
 };
 
 export type Predicate<T> = (entry: T) => boolean;
@@ -70,16 +77,17 @@ export function sortScope(source: SidebarSource, mode: SidebarMode): ListScope {
   return mode === "collections" ? "collections" : "library";
 }
 
-/** Catalog badges describe the selections the entry currently holds. */
+/** Catalog badges describe what the entry settles: a link it holds, or that there is no theme. */
 export function catalogStatus(entry: {
   media_type: CatalogEntryRow["media_type"];
   poster_url: string | null;
   background_url: string | null;
   youtube_id_overturedb: string | null;
   youtube_id_themerrdb: string | null;
+  no_theme?: boolean | null;
   seasons?: { season_num: number; poster_url: string | null }[] | null;
   season_posters?: number;
-}): Record<"poster" | "background" | "seasons" | "art" | "theme", StatusTone> {
+}): Record<ServerAsset | "art", StatusTone> {
   const poster = !!entry.poster_url;
   const background = !!entry.background_url;
   const seasons = entry.seasons?.some((season) => !!season.poster_url) ?? !!entry.season_posters;
@@ -87,9 +95,12 @@ export function catalogStatus(entry: {
   return {
     poster: poster ? "success" : "danger",
     background: background ? "success" : "danger",
-    seasons: seasons ? "success" : "danger",
+    season_poster: seasons ? "success" : "danger",
     art: artwork.every(Boolean) ? "success" : artwork.some(Boolean) ? "warning" : "danger",
-    theme: entry.youtube_id_overturedb || entry.youtube_id_themerrdb ? "success" : "danger",
+    theme:
+      entry.youtube_id_overturedb || entry.youtube_id_themerrdb || entry.no_theme
+        ? "success"
+        : "danger",
   };
 }
 
@@ -106,20 +117,13 @@ export function inRange(value: number | null, range: NumberRange): boolean {
   );
 }
 
-export function matchesTriState(value: boolean, filter: string, whenTrue: string): boolean {
-  return filter === "all" || value === (filter === whenTrue);
-}
-
 const STATUS_TONES: Record<AssetStatus, StatusTone> = {
   complete: "success",
   partial: "warning",
   missing: "danger",
 };
 
-/**
- * The tone of an asset status the backend reported: the sidebar badges and the
- * detail page's section icons draw it with the `data-status` styles in app.css.
- */
+/** The tone of an asset status the backend reported, on the sidebar and the detail page. */
 export function statusTone(status: AssetStatus, downloading: boolean): StatusTone {
   return downloading ? "downloading" : STATUS_TONES[status];
 }

@@ -16,7 +16,10 @@ lazy from overture.domain import CollectionKind, MediaType
 lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.schemas.collections import CollectionLibraryCriteria
 lazy from overture.schemas.criteria import FilterGroup
-lazy from overture.services.collection_policy.locks import COLLECTIONS_LOCK
+lazy from overture.services.collection_policy.locks import (
+    COLLECTIONS_LOCK,
+    collection_lock,
+)
 lazy from overture.services.collections.access import CollectionAccess
 lazy from overture.services.collections.editor import CollectionEditor
 lazy from overture.services.collections.rule_sync import RuleSync
@@ -75,7 +78,7 @@ class CollectionSeparators:
                 if separator is None:
                     return None
                 async with self._access.asset_locks.acquire(
-                    f"collection:{separator.id}"
+                    collection_lock(separator.id)
                 ):
                     deleted = await self._editor.delete_locked(separator)
                 outcome = SyncOutcome(
@@ -114,7 +117,7 @@ class CollectionSeparators:
             self._plex_libraries(await repo.group_members(group)),
             [
                 row
-                for row in await repo.list_listed()
+                for row in await repo.list_all()
                 if row.kind is not CollectionKind.SEPARATOR
             ],
         )
@@ -138,7 +141,6 @@ class CollectionSeparators:
                     title=group.name,
                     kind=CollectionKind.SEPARATOR,
                     group_id=group.id,
-                    last_synced_at=utc_now(),
                     libraries=[],
                 )
                 session.add(row)

@@ -11,7 +11,6 @@ import { serverZone } from "../../../lib/stores/serverZone.svelte";
 import { syncState } from "../../../lib/stores/jobStates.svelte";
 import {
   catalogStatus,
-  jobSnapshot,
   logEntry,
   loggedLines,
   realtimeSnapshot,
@@ -47,14 +46,9 @@ describe("realtime stream reconciliation", () => {
   it("reconciles a job the server does not know about from a same-sequence snapshot", () => {
     // A same-sequence snapshot must reconcile optimistic jobs too.
     realtimeStream.applySnapshot(snapshot(7));
-    downloadState.trackQueuedItemJob({
-      jobId: "ghost-job",
-      mediaItemId: 42,
-      jobType: "art",
-      artType: "poster",
-    });
+    downloadState.trackQueued("ghost-job", { asset: "poster", media_item_id: 42 });
 
-    expect(downloadState.isDownloadingType(42, "art")).toBe(true);
+    expect(downloadState.isDownloading(42, "art")).toBe(true);
 
     expect(realtimeStream.applySnapshot(snapshot(7))).toBe(true);
 
@@ -65,17 +59,14 @@ describe("realtime stream reconciliation", () => {
     realtimeStream.applySnapshot(snapshot(1));
     const added = logEntry("Added", "Alien", "new");
     realtimeStream.applyEvent(
-      wsMessage("sync.progress", syncEvent("progress", { done: 1, total: 3, log: added }), 2),
+      wsMessage("job", syncEvent("progress", { done: 1, total: 3, log: added }), 2),
     );
     const resumed = logEntry("Updated", "Aliens", "changed");
 
     realtimeStream.applySnapshot({
       ...snapshot(5),
       jobs: [
-        jobSnapshot(
-          "sync.progress",
-          syncEvent("progress", { done: 2, log: resumed, log_outcomes: { Added: 1, Updated: 1 } }),
-        ),
+        syncEvent("progress", { done: 2, log: resumed, log_outcomes: { Added: 1, Updated: 1 } }),
       ],
     });
 
@@ -105,7 +96,7 @@ describe("realtime stream reconciliation", () => {
 
     const applied = realtimeStream.applyEvent(
       wsMessage(
-        "sync.progress",
+        "job",
         syncEvent("progress", {
           done: 3,
           total: 10,
@@ -165,7 +156,7 @@ describe("realtime stream reconciliation", () => {
 
     realtimeStream.applyEvent(
       wsMessage(
-        "sync.progress",
+        "job",
         syncEvent("progress", { log: logEntry("Matched", "Alien", "", "2026-06-02T10:00:09Z") }),
         3,
         snapshot(2).epoch,
@@ -188,7 +179,7 @@ describe("realtime stream ordering for any arrival order", () => {
         let watermark = start;
         for (const { epoch, sequence } of arrivals) {
           const expected = epoch === "epoch-1" && sequence > watermark;
-          const message = wsMessage("sync.progress", syncEvent("progress"), sequence, epoch);
+          const message = wsMessage("job", syncEvent("progress"), sequence, epoch);
           expect(realtimeStream.applyEvent(message)).toBe(expected);
           if (expected) watermark = sequence;
         }

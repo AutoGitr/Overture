@@ -34,7 +34,7 @@ async def auto_unmonitor_completed(
     art_complete = False
     if policy is not AutoUnmonitor.THEME:
         seasons = (
-            await SeasonRepository(session).list_tracked_for_item(stored_id(item))
+            await SeasonRepository(session).of_items([stored_id(item)], tracked=True)
             if item.media_type == MediaType.SHOW
             else []
         )

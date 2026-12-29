@@ -1,19 +1,17 @@
 """Collection artwork uses shared validation, storage, candidates, and matching."""
 
 lazy import shutil
-lazy from collections.abc import AsyncIterator, Callable, Mapping
+lazy from collections.abc import Callable, Mapping
 lazy from io import BytesIO
 lazy from pathlib import Path
 lazy from typing import Any, override
 
-lazy import httpx2
 lazy import pytest
 lazy from PIL import Image
 lazy from pydantic import SecretStr
 
 lazy from overture.config import Settings
 lazy from overture.db.ledger import (
-    ContentFacts,
     Destination,
     Evidence,
     Selection,
@@ -24,7 +22,6 @@ lazy from overture.db.ledger import (
     read_asset,
 )
 lazy from overture.db.models.asset import Asset
-lazy from overture.db.models.catalog import CatalogCollection
 lazy from overture.db.models.library import Library
 lazy from overture.db.models.media_collection import CollectionLibrary, MediaCollection
 lazy from overture.db.models.media_item import MediaItem
@@ -46,9 +43,7 @@ lazy from overture.domain import (
     ServerAsset,
     TmdbPersonRole,
 )
-lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.integrations.tmdb import TMDBClient
-lazy from overture.media_servers.adapters import ProviderImageRequest
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.repositories.collections import CollectionRepository
@@ -65,11 +60,12 @@ lazy from overture.services.art.candidates import (
     CandidatePolicy,
     CandidateSources,
 )
-lazy from overture.services.art.matcher import ArtMatcher, CandidateComparison
+lazy from overture.services.art.collection_art import CollectionArtService
+lazy from overture.services.art.match import ArtMatch, ArtReference
+lazy from overture.services.art.matcher import ArtMatcher
 lazy from overture.services.art.matcher_cache import ArtMatcherCache
-lazy from overture.services.art.service import ArtService
 lazy from overture.services.asset_reads import assets_read
-lazy from overture.services.downloads.queue import DownloadQueue
+lazy from overture.services.downloads.queue import JobTarget
 lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.removal import AssetRemover
 lazy from overture.services.storage.assets import AssetStorage
@@ -81,10 +77,10 @@ lazy from overture.utils.errors import (
     NotFoundError,
     OvertureError,
 )
-lazy from overture.utils.generated_art import FONT_FILES, font_coverage, render_art
+lazy from overture.utils.generated_art import render_art
+lazy from overture.utils.hashing import compute_bytes_hash
 lazy from overture.utils.image import THUMB_EXTENSION
 lazy from overture.utils.image_fetch import FetchedImage
-lazy from overture.utils.time import utc_now
 lazy from tests.helpers.asset_run_helpers import enable_catalog
 lazy from tests.helpers.collection_fakes import (
     FakeCollections,
@@ -95,12 +91,16 @@ lazy from tests.helpers.collection_helpers import (
     shown_on_server,
     stored_collection,
 )
-lazy from tests.helpers.factories import seed_asset, server_ref
+lazy from tests.helpers.factories import catalog_entry, jpeg, seed_asset, server_ref
+lazy from tests.helpers.media_servers import TEST_SERVER_ID
 lazy from tests.helpers.mediux import no_mediux
 lazy from tests.helpers.runtime_helpers import (
     NoopProviderRegistry,
     RecordingPublisher,
-    art_service,
+    collection_art_service,
+    idle_downloads,
+    queued_targets,
+    static_images,
     unused,
 )
 
@@ -108,16 +108,11 @@ URL = "https://image.tmdb.org/t/p/original/collection.jpg"
 TPDB = "https://theposterdb.com/api/assets/2503"
 
 
-class Hashes(ImageWorkers):
-    def __init__(self) -> None:
-        pass
-
-    @override
-    async def compute_from_bytes(self, image_bytes: bytes) -> str:
-        return "a" * 64
+#: What an image of a single colour gives.
+FINGERPRINT = f"8{'0' * 63}"
 
 
-class RemoteImages(ArtMatcherCache):
+class SameImage(ArtMatcherCache):
     """Every link leads to one image."""
 
     def __init__(self, data: bytes) -> None:
@@ -132,21 +127,17 @@ class Matcher(ArtMatcher):
     """Finds every candidate close to the reference, and *image* behind its link."""
 
     def __init__(self, image: bytes = b"") -> None:
-        self.image_workers = Hashes()
-        self._cache = RemoteImages(image)
+        self.image_workers = ImageWorkers(1)
+        self._cache = SameImage(image)
 
     @override
-    async def match_candidates(
-        self,
-        reference_phash: str,
-        candidates: list[ArtCandidate],
-        threshold: int = 0,
-        reference_width: int = 0,
-    ) -> CandidateComparison:
-        assert reference_phash == "a" * 64
+    async def match(
+        self, reference: ArtReference, sources: CandidateSources, threshold: int
+    ) -> ArtMatch:
+        assert reference.fingerprint == FINGERPRINT
         assert threshold == 5
-        close = [each.model_copy(update={"hamming": 0}) for each in candidates]
-        return CandidateComparison(close, 0, len(candidates), 0)
+        close = [each.model_copy(update={"hamming": 0}) for each in sources.flat()]
+        return ArtMatch(reference, close, compared=len(close))
 
 
 class Candidates(ArtCandidates):
@@ -160,21 +151,6 @@ class Candidates(ArtCandidates):
         return CandidateSources(
             {"tmdb": [ArtCandidate(url=URL, width=200, height=300)]}
         )
-
-
-class Images(ProxyClientManager):
-    def __init__(self, data: bytes) -> None:
-        self.client = httpx2.AsyncClient(
-            transport=httpx2.MockTransport(
-                lambda _: httpx2.Response(
-                    200, content=data, headers={"Content-Type": "image/jpeg"}
-                )
-            )
-        )
-
-    @override
-    async def get_client(self, url: str | None = None) -> httpx2.AsyncClient:
-        return self.client
 
 
 class ArtCollections(FakeCollections):
@@ -203,239 +179,250 @@ class ArtProvider(Provider):
         self.collections = ArtCollections(self)
 
     @override
-    async def build_collection_image_request(
+    async def collection_image_url(
         self,
         server_item_id: str,
         art_type: ArtType,
         size: ImageSize | None,
         *,
         current_url: str,
-    ) -> ProviderImageRequest:
-        return ProviderImageRequest(URL, {})
+    ) -> str:
+        return URL
 
     @override
-    async def get_collection_image_url(
-        self, server_collection_id: str, art_type: ArtType
+    async def current_image_url(
+        self, server_item_id: str, art_type: ArtType
     ) -> str | None:
         return f"https://plex.test/library/metadata/box/thumb/{len(self.uploads)}"
 
 
+@pytest.fixture
+def poster_bytes() -> bytes:
+    return jpeg("red", (200, 300))
+
+
+type MakeArt = Callable[..., CollectionArtService]
+
+
+@pytest.fixture
+def image_cache(tmp_path: Path) -> ImageCache:
+    return ImageCache(
+        tmp_path / "images", tmp_path / "uploads", workers=ImageWorkers(1)
+    )
+
+
+@pytest.fixture
+def make_art(
+    image_cache: ImageCache,
+    poster_bytes: bytes,
+    database: Database,
+    app_config: Settings,
+) -> MakeArt:
+    """Build the art service of a server, over one image every link serves."""
+    storage = AssetStorage(app_config=app_config)
+
+    def make(
+        server: ArtProvider | ProviderRegistry, **parts: Any
+    ) -> CollectionArtService:
+        registry = (
+            server
+            if isinstance(server, ProviderRegistry)
+            else NoopProviderRegistry(server)
+        )
+        built: dict[str, Any] = {
+            "app_config": app_config,
+            "database": database,
+            "matcher": Matcher(poster_bytes),
+            "image_workers": ImageWorkers(1),
+            "downloads": idle_downloads(),
+            "publisher": RecordingPublisher(),
+            "provider_registry": registry,
+            "candidates": Candidates(),
+            "images": static_images(poster_bytes, registry=registry),
+            "image_cache": image_cache,
+            "remover": AssetRemover(
+                asset_storage=storage, provider_registry=registry, database=database
+            ),
+        }
+        return collection_art_service(**built | parts)
+
+    return make
+
+
+type MakeCandidates = Callable[..., ArtCandidates]
+
+
+@pytest.fixture
+def make_candidates(database: Database, app_config: Settings) -> MakeCandidates:
+    """Build the candidate sources of an instance with a TMDB key."""
+    app_config.TMDB_READ_ACCESS_TOKEN = SecretStr("key")
+
+    def make(tmdb: TMDBClient, server: ArtProvider | None = None) -> ArtCandidates:
+        return ArtCandidates(
+            database=database,
+            provider_registry=NoopProviderRegistry(server),
+            tmdb_client=tmdb,
+            mediux=no_mediux(),
+            app_config=app_config,
+        )
+
+    return make
+
+
+async def _store(
+    database: Database,
+    *,
+    managed: bool = True,
+    shown: str | None = None,
+    asset: Mapping[str, Any] | None = None,
+    server_item_id: str | None = "box",
+    title: str = "Saga",
+    **fields: Any,
+) -> None:
+    """Store a collection, with the poster Overture holds and its copy shows."""
+    async with database.write_session() as session:
+        row = stored_collection(
+            id=1, server_item_id=server_item_id, title=title, **fields
+        )
+        if server_item_id is not None:
+            shown_on_server(row, poster=shown)
+        if asset is not None:
+            seed_asset(row, ServerAsset.POSTER, **asset)
+        if asset is not None and shown is not None:
+            copy = Destination(TEST_SERVER_ID, "box", DeliveryChannel.UPLOAD)
+            confirm_delivery(row, ServerAsset.POSTER, copy, ref=shown)
+        session.add(row)
+        await session.flush()
+        if managed:
+            session.add(managing_rule(1))
+
+
 async def test_collection_art_upload_records_validated_bytes_and_shared_slot(
+    poster_bytes: bytes,
+    make_art: MakeArt,
     tmp_path: Path,
     database: Database,
     app_config: Settings,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    data = BytesIO()
-    Image.new("RGB", (200, 300), "red").save(data, format="JPEG")
-    image_bytes = data.getvalue()
-    images = Images(image_bytes)
     provider = ArtProvider(app_config)
     publisher = RecordingPublisher()
 
-    async def public(_url: str) -> bool:
-        return False
-
-    monkeypatch.setattr("overture.services.art.choice.is_private_url", public)
-    monkeypatch.setattr("overture.utils.image_fetch.is_private_url", public)
-    async with database.write_session() as session:
-        session.add(
-            stored_collection(
-                id=1,
-                server_item_id="box",
-                media_type=MediaType.MOVIE,
-                title="Saga",
-                tmdb_collection_id=10,
-                last_synced_at=utc_now(),
-            )
-        )
-        await session.flush()
-        session.add(managing_rule(1))
-    image_cache = ImageCache(
-        tmp_path / "images", tmp_path / "uploads", workers=ImageWorkers(1)
-    )
-    service = art_service(
-        app_config=app_config,
-        database=database,
-        asset_storage=AssetStorage(app_config=app_config),
-        matcher=Matcher(image_bytes),
-        image_workers=Hashes(),
-        downloads=unused(DownloadQueue),
-        publisher=publisher,
-        provider_registry=NoopProviderRegistry(provider),
-        candidates=Candidates(),
-        image_clients=images,
-        image_cache=image_cache,
-        remover=AssetRemover(
-            asset_storage=AssetStorage(app_config=app_config),
-            provider_registry=NoopProviderRegistry(provider),
-            database=database,
+    await _store(database, tmdb_collection_id=10)
+    service = make_art(provider, publisher=publisher)
+    sources = await service.sources(1, ArtType.POSTER)
+    assert sources.sources["tmdb"][0].url == URL
+    await service.save(
+        1,
+        ArtType.POSTER,
+        SaveCollectionArtRequest(
+            url=URL,
+            width=200,
+            height=300,
+            poster_style=CollectionPosterStyle.INDIVIDUAL,
         ),
     )
-    try:
-        sources = await service.collections.sources(1, ArtType.POSTER)
-        assert sources.sources["tmdb"][0].url == URL
-        await service.collections.save(
+    assert provider.uploads == [(ArtType.POSTER, poster_bytes, "image/jpeg")]
+    # Its thumbnail is rendered as it is kept, as every kept original's is.
+    assert len(list((tmp_path / "images" / "thumbs").rglob(f"*{THUMB_EXTENSION}"))) == 1
+    async with database.read_session() as session:
+        row = await CollectionRepository(session).get(1)
+        assert row is not None
+        slot = read_asset(row, ServerAsset.POSTER)
+        assert slot.url == URL
+        assert slot.poster_style is CollectionPosterStyle.INDIVIDUAL
+        assert (slot.fingerprint, slot.width, slot.height) == (
+            FINGERPRINT,
+            200,
+            300,
+        )
+        assert slot.collection_id == 1
+        assert slot.media_item_id is None
+        # The image route reads the path the server lists after the upload.
+        assert (
+            server_ref(row, ServerAsset.POSTER)
+            == "https://plex.test/library/metadata/box/thumb/1"
+        )
+    assert publisher.events[-1] == (
+        "collection.updated",
+        {"collection_id": 1, "titles": False},
+    )
+    with pytest.raises(InvalidRequestError, match="poster style"):
+        await service.save(1, ArtType.POSTER, SaveCollectionArtRequest(url=URL))
+    # Client dimensions cannot disguise actual landscape bytes as a poster.
+    with pytest.raises(InvalidRequestError, match="aspect ratio"):
+        await service.save(
             1,
+            ArtType.BACKGROUND,
+            SaveCollectionArtRequest(url=URL, width=1920, height=1080),
+        )
+    assert len(provider.uploads) == 1
+    # The image Overture uploaded is what the server shows, as a local
+    # file is an item's: candidates are compared with it.
+    result = await service.match(1, ArtType.POSTER, 5)
+    assert result.reference == ArtReference(
+        "the uploaded image", FINGERPRINT, compute_bytes_hash(poster_bytes)
+    )
+    assert [match.url for match in result.matches] == [URL]
+    await service.remove(1, ArtType.POSTER, AssetRemoval())
+    async with database.read_session() as session:
+        cleared = await CollectionRepository(session).get(1)
+        assert cleared is not None
+        assert read_asset(cleared, ServerAsset.POSTER).url is None
+        # The copy still shows what it was last seen showing.
+        assert server_ref(cleared, ServerAsset.POSTER) is not None
+        [copy] = read_asset(cleared, ServerAsset.POSTER).deliveries
+        assert copy.observed_hash is not None
+    assert len(provider.uploads) == 1
+    with pytest.raises(InvalidRequestError, match="posters and backgrounds"):
+        await service.sources(1, ArtType.SEASON_POSTER)
+    with pytest.raises(NotFoundError, match="Collection not found"):
+        await service.save(
+            404,
             ArtType.POSTER,
             SaveCollectionArtRequest(
-                url=URL,
-                width=200,
-                height=300,
-                poster_style=CollectionPosterStyle.INDIVIDUAL,
+                url=URL, poster_style=CollectionPosterStyle.INDIVIDUAL
             ),
         )
-        assert provider.uploads == [(ArtType.POSTER, image_bytes, "image/jpeg")]
-        # Its thumbnail is rendered as it is kept, as every kept original's is.
-        assert (
-            len(list((tmp_path / "images" / "thumbs").rglob(f"*{THUMB_EXTENSION}")))
-            == 1
-        )
-        async with database.read_session() as session:
-            row = await CollectionRepository(session).get(1)
-            assert row is not None
-            slot = read_asset(row, ServerAsset.POSTER)
-            assert slot.url == URL
-            assert slot.poster_style is CollectionPosterStyle.INDIVIDUAL
-            assert (slot.fingerprint, slot.width, slot.height) == ("a" * 64, 200, 300)
-            assert slot.collection_id == 1
-            assert slot.media_item_id is None
-            # The image route reads the path the server lists after the upload.
-            assert (
-                server_ref(row, ServerAsset.POSTER)
-                == "https://plex.test/library/metadata/box/thumb/1"
-            )
-        assert publisher.events[-1] == (
-            "collection.updated",
-            {"collection_id": 1, "titles": False},
-        )
-        with pytest.raises(InvalidRequestError, match="poster style"):
-            await service.collections.save(
-                1, ArtType.POSTER, SaveCollectionArtRequest(url=URL)
-            )
-        # Client dimensions cannot disguise actual landscape bytes as a poster.
-        with pytest.raises(InvalidRequestError, match="aspect ratio"):
-            await service.collections.save(
-                1,
-                ArtType.BACKGROUND,
-                SaveCollectionArtRequest(url=URL, width=1920, height=1080),
-            )
-        assert len(provider.uploads) == 1
-        # The image Overture uploaded is what the server shows, as a local
-        # file is an item's: candidates are compared with it.
-        result = await service.collections.match(1, ArtType.POSTER, 5)
-        assert result.reference == "local_file"
-        assert result.total_compared == 1
-        assert [match.perfect_match for match in result.matches] == [True]
-        await service.collections.remove(1, ArtType.POSTER, AssetRemoval())
-        async with database.read_session() as session:
-            cleared = await CollectionRepository(session).get(1)
-            assert cleared is not None
-            assert read_asset(cleared, ServerAsset.POSTER).url is None
-            # The copy still shows what it was last seen showing.
-            assert server_ref(cleared, ServerAsset.POSTER) is not None
-            [copy] = read_asset(cleared, ServerAsset.POSTER).deliveries
-            assert copy.observed_hash is not None
-        assert len(provider.uploads) == 1
-        with pytest.raises(InvalidRequestError, match="posters and backgrounds"):
-            await service.collections.sources(1, ArtType.SEASON_POSTER)
-        with pytest.raises(NotFoundError, match="Collection not found"):
-            await service.collections.save(
-                404,
-                ArtType.POSTER,
-                SaveCollectionArtRequest(
-                    url=URL, poster_style=CollectionPosterStyle.INDIVIDUAL
-                ),
-            )
-    finally:
-        await images.client.aclose()
 
 
 @pytest.mark.parametrize("held", [False, True])
 async def test_adopting_a_collection_image_keeps_it_delivered_without_an_upload(
+    make_art: MakeArt,
     held: bool,
-    tmp_path: Path,
     database: Database,
     app_config: Settings,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Without content of its own, the link becomes what the lead copy shows."""
-    data = BytesIO()
-    Image.new("RGB", (200, 300), "red").save(data, format="JPEG")
-    images = Images(data.getvalue())
     provider = ArtProvider(app_config)
 
-    async def public(_url: str) -> bool:
-        return False
-
-    monkeypatch.setattr("overture.utils.image_fetch.is_private_url", public)
-    async with database.write_session() as session:
-        row = stored_collection(
-            id=1,
-            server_item_id="box",
-            media_type=MediaType.MOVIE,
-            title="Saga",
-            tmdb_collection_id=10,
-            last_synced_at=utc_now(),
-        )
-        shown_on_server(row, poster="/library/metadata/box/thumb/7")
-        if held:
-            seed_asset(
-                row,
-                ServerAsset.POSTER,
-                upload_hash="kept",
-                file_hash="kept",
-                fingerprint="a" * 64,
-            )
-            part = row.libraries[0]
-            confirm_delivery(
-                row,
-                ServerAsset.POSTER,
-                Destination(
-                    part.server_id, part.server_item_id, DeliveryChannel.UPLOAD
-                ),
-                ref="/library/metadata/box/thumb/7",
-            )
-        session.add(row)
-        await session.flush()
-        session.add(managing_rule(1))
-    service = art_service(
-        app_config=app_config,
-        database=database,
-        asset_storage=AssetStorage(app_config=app_config),
-        matcher=Matcher(),
-        image_workers=Hashes(),
-        downloads=unused(DownloadQueue),
-        publisher=RecordingPublisher(),
-        provider_registry=NoopProviderRegistry(provider),
-        candidates=Candidates(),
-        image_clients=images,
-        image_cache=ImageCache(
-            tmp_path / "images", tmp_path / "uploads", workers=ImageWorkers(1)
-        ),
-        remover=unused(AssetRemover),
+    shown = "/library/metadata/box/thumb/7"
+    kept = {"upload_hash": "kept", "file_hash": "kept", "fingerprint": FINGERPRINT}
+    await _store(
+        database, tmdb_collection_id=10, shown=shown, asset=kept if held else None
     )
-    try:
-        matched = await service.collections.match(1, ArtType.POSTER, 5)
-        assert matched.reference == ("local_file" if held else "media_server")
-        assert await service.collections.adopt(
-            1,
-            ArtType.POSTER,
-            PublicArtUrl(URL),
-            CollectionPosterStyle.INDIVIDUAL,
-            planned=Selection(upload_hash="kept") if held else None,
-        )
-        # The selection is now the link: a run that compared before it was saved
-        # leaves it.
-        assert not await service.collections.adopt(
-            1,
-            ArtType.POSTER,
-            PublicArtUrl("https://images.test/other.jpg"),
-            CollectionPosterStyle.INDIVIDUAL,
-            planned=Selection(upload_hash="kept") if held else None,
-        )
-    finally:
-        await images.client.aclose()
+    service = make_art(provider)
+    matched = await service.match(1, ArtType.POSTER, 5)
+    assert matched.reference == (
+        ArtReference("the uploaded image", FINGERPRINT, "kept")
+        if held
+        else ArtReference("the media server's image", FINGERPRINT)
+    )
+    assert await service.adopt(
+        1,
+        ArtType.POSTER,
+        PublicArtUrl(URL),
+        CollectionPosterStyle.INDIVIDUAL,
+        planned=Selection(upload_hash="kept") if held else None,
+    )
+    # The selection is now the link: a run that compared before it was saved
+    # leaves it.
+    assert not await service.adopt(
+        1,
+        ArtType.POSTER,
+        PublicArtUrl("https://images.test/other.jpg"),
+        CollectionPosterStyle.INDIVIDUAL,
+        planned=Selection(upload_hash="kept") if held else None,
+    )
 
     async with database.read_session() as session:
         saved = await CollectionRepository(session).get(1)
@@ -445,56 +432,24 @@ async def test_adopting_a_collection_image_keeps_it_delivered_without_an_upload(
     assert poster.status is AssetStatus.COMPLETE
     assert missing_deliveries(poster) == []
     assert poster.content_hash == ("kept" if held else poster.content_hash)
-    assert server_ref(saved, ServerAsset.POSTER) == "/library/metadata/box/thumb/7"
+    assert server_ref(saved, ServerAsset.POSTER) == shown
     assert provider.uploads == []
 
 
 async def test_an_uploaded_collection_image_is_shown_from_the_cache_and_sent_again(
-    tmp_path: Path, database: Database, app_config: Settings
+    make_art: MakeArt, image_cache: ImageCache, database: Database, app_config: Settings
 ) -> None:
-    data = BytesIO()
-    Image.new("RGB", (200, 300), "blue").save(data, format="PNG")
-    image_bytes = data.getvalue()
+    image_bytes = jpeg("blue", (200, 300))
     provider = ArtProvider(app_config)
-    async with database.write_session() as session:
-        session.add(
-            stored_collection(
-                id=1,
-                server_item_id="box",
-                media_type=MediaType.MOVIE,
-                title="Saga",
-                last_synced_at=utc_now(),
-            )
-        )
-        await session.flush()
-        session.add(managing_rule(1))
-    service = art_service(
-        app_config=app_config,
-        database=database,
-        asset_storage=AssetStorage(app_config=app_config),
-        matcher=Matcher(),
-        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
-        downloads=unused(DownloadQueue),
-        publisher=RecordingPublisher(),
-        provider_registry=NoopProviderRegistry(provider),
-        candidates=Candidates(),
-        image_clients=unused(ProxyClientManager),
-        image_cache=ImageCache(
-            tmp_path / "images", tmp_path / "uploads", workers=ImageWorkers(1)
-        ),
-        remover=AssetRemover(
-            asset_storage=AssetStorage(app_config=app_config),
-            provider_registry=NoopProviderRegistry(provider),
-            database=database,
-        ),
+    await _store(database)
+    service = make_art(provider)
+
+    upload = (await image_cache.keep(image_bytes, upload=True)).facts
+    await service.save(
+        1, ArtType.POSTER, SaveCollectionArtRequest(upload_hash=upload.content_hash)
     )
 
-    upload = await service.uploads.store(image_bytes)
-    await service.collections.save(
-        1, ArtType.POSTER, SaveCollectionArtRequest(upload_hash=upload.upload_hash)
-    )
-
-    assert provider.uploads == [(ArtType.POSTER, image_bytes, "image/png")]
+    assert provider.uploads == [(ArtType.POSTER, image_bytes, "image/jpeg")]
     async with database.read_session() as session:
         row = await CollectionRepository(session).get(1)
         assert row is not None
@@ -504,18 +459,18 @@ async def test_an_uploaded_collection_image_is_shown_from_the_cache_and_sent_aga
         artwork.poster.content_hash,
     ) == (
         ArtSource.UPLOAD,
-        upload.upload_hash,
+        upload.content_hash,
     )
     assert artwork.poster.status == "complete"
-    thumb = await service.collections.local_image(
-        1, ArtType.POSTER, ImageSize.DISPLAY, upload.upload_hash
+    thumb = await service.local_image(
+        1, ArtType.POSTER, ImageSize.DISPLAY, upload.content_hash
     )
     assert thumb.media_type == "image/avif"
     with pytest.raises(NotFoundError, match="Collection image not found"):
-        await service.collections.local_image(1, ArtType.BACKGROUND, None, None)
+        await service.local_image(1, ArtType.BACKGROUND, None, None)
 
-    await service.collections.reupload(1, ArtType.POSTER)
-    assert provider.uploads[-1] == (ArtType.POSTER, image_bytes, "image/png")
+    await service.reupload(1, ArtType.POSTER)
+    assert provider.uploads[-1] == (ArtType.POSTER, image_bytes, "image/jpeg")
 
     # A sync saw another image on the server and forgot the one uploaded;
     # the selection still names it, so it is sent and recorded again.
@@ -526,57 +481,29 @@ async def test_an_uploaded_collection_image_is_shown_from_the_cache_and_sent_aga
         copy = Destination(part.server_id, part.server_item_id, DeliveryChannel.UPLOAD)
         observe(row, ServerAsset.POSTER, copy, Evidence.DIFFERENT, ref="/other")
         session.add(row)
-    await service.collections.reupload(1, ArtType.POSTER)
+    await service.reupload(1, ArtType.POSTER)
     assert len(provider.uploads) == 3
     async with database.read_session() as session:
         row = await CollectionRepository(session).get(1)
         assert row is not None
-        assert assets_read(row).poster.content_hash == upload.upload_hash
+        assert assets_read(row).poster.content_hash == upload.content_hash
 
 
 async def test_an_inactive_collection_records_its_art_for_the_sync_that_restores_it(
-    database: Database, app_config: Settings, tmp_path: Path
+    make_art: MakeArt,
+    database: Database,
+    app_config: Settings,
 ) -> None:
     provider = ArtProvider(app_config)
-    async with database.write_session() as session:
-        session.add(
-            stored_collection(
-                id=2,
-                server_item_id=None,
-                media_type=MediaType.MOVIE,
-                title="Inactive",
-                last_synced_at=utc_now(),
-            )
-        )
-        await session.flush()
-        session.add(managing_rule(2))
-    service = art_service(
-        app_config=app_config,
-        database=database,
-        asset_storage=AssetStorage(app_config=app_config),
-        matcher=Matcher(),
-        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
-        downloads=unused(DownloadQueue),
-        publisher=RecordingPublisher(),
-        provider_registry=NoopProviderRegistry(provider),
-        candidates=Candidates(),
-        image_clients=unused(ProxyClientManager),
-        image_cache=ImageCache(
-            tmp_path / "images", tmp_path / "uploads", workers=ImageWorkers(1)
-        ),
-        remover=AssetRemover(
-            asset_storage=AssetStorage(app_config=app_config),
-            provider_registry=NoopProviderRegistry(provider),
-            database=database,
-        ),
-    )
-    await service.collections.save(
-        2, ArtType.POSTER, SaveCollectionArtRequest(generated=ArtStyle.DARK)
+    await _store(database, server_item_id=None, title="Inactive")
+    service = make_art(provider)
+    await service.save(
+        1, ArtType.POSTER, SaveCollectionArtRequest(generated=ArtStyle.DARK)
     )
 
     assert provider.uploads == []
     async with database.read_session() as session:
-        row = await session.get(MediaCollection, 2)
+        row = await session.get(MediaCollection, 1)
     assert row is not None
     slot = read_asset(row, ServerAsset.POSTER)
     assert slot.generated_style is ArtStyle.DARK
@@ -586,7 +513,7 @@ async def test_an_inactive_collection_records_its_art_for_the_sync_that_restores
 
 
 async def test_collection_candidates_share_source_policy_and_catalog_toggle(
-    database: Database, app_config: Settings
+    make_candidates: MakeCandidates, database: Database, app_config: Settings
 ) -> None:
     class Tmdb(TMDBClient):
         def __init__(self) -> None:
@@ -616,19 +543,13 @@ async def test_collection_candidates_share_source_policy_and_catalog_toggle(
     class Server(ArtProvider):
         @override
         async def get_art_candidates(
-            self, server_id: str, art_type: ArtType
+            self, server_item_id: str, art_type: ArtType
         ) -> list[ArtCandidate]:
             return [ArtCandidate(url=URL, width=200, height=300)]
 
     app_config.TMDB_READ_ACCESS_TOKEN = SecretStr("key")
     tmdb = Tmdb()
-    candidates = ArtCandidates(
-        database=database,
-        provider_registry=NoopProviderRegistry(Server(app_config)),
-        tmdb_client=tmdb,
-        mediux=no_mediux(),
-        app_config=app_config,
-    )
+    candidates = make_candidates(tmdb, Server(app_config))
     row = stored_collection(
         id=1,
         server_item_id="box",
@@ -641,7 +562,8 @@ async def test_collection_candidates_share_source_policy_and_catalog_toggle(
     assert disabled.by_source["overturedb"] == []
     async with database.write_session() as session:
         session.add(
-            CatalogCollection(
+            catalog_entry(
+                "collection",
                 tmdb_id=10,
                 title="Saga",
                 poster_url_individual=URL,
@@ -683,71 +605,35 @@ async def test_collection_candidates_share_source_policy_and_catalog_toggle(
 
 
 async def test_generated_art_is_offered_chosen_and_generated_again_for_a_new_title(
-    tmp_path: Path, database: Database, app_config: Settings
+    make_art: MakeArt, tmp_path: Path, database: Database, app_config: Settings
 ) -> None:
     provider = ArtProvider(app_config)
-    async with database.write_session() as session:
-        session.add(
-            stored_collection(
-                id=1,
-                server_item_id="box",
-                media_type=MediaType.MOVIE,
-                title="Saga",
-                group="Franchises",
-                last_synced_at=utc_now(),
-            )
-        )
-        await session.flush()
-        session.add(managing_rule(1))
-    service = art_service(
-        app_config=app_config,
-        database=database,
-        asset_storage=AssetStorage(app_config=app_config),
-        matcher=Matcher(),
-        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
-        downloads=unused(DownloadQueue),
-        publisher=RecordingPublisher(),
-        provider_registry=NoopProviderRegistry(provider),
-        candidates=Candidates(),
-        image_clients=unused(ProxyClientManager),
-        image_cache=ImageCache(
-            tmp_path / "images", tmp_path / "uploads", workers=ImageWorkers(1)
-        ),
-        remover=AssetRemover(
-            asset_storage=AssetStorage(app_config=app_config),
-            provider_registry=NoopProviderRegistry(provider),
-            database=database,
-        ),
-    )
+    await _store(database, group="Franchises")
+    service = make_art(provider)
 
-    offered = (await service.collections.sources(1, ArtType.POSTER)).sources
+    offered = (await service.sources(1, ArtType.POSTER)).sources
     # A grouped collection's poster is offered under its group, then alone.
     assert [
         (candidate.generated, candidate.title_only)
         for candidate in offered[ArtSource.GENERATED]
     ] == [(style, False) for style in ArtStyle] + [(style, True) for style in ArtStyle]
-    backgrounds = (await service.collections.sources(1, ArtType.BACKGROUND)).sources
+    backgrounds = (await service.sources(1, ArtType.BACKGROUND)).sources
     assert [
         (candidate.generated, candidate.title_only)
         for candidate in backgrounds[ArtSource.GENERATED]
     ] == [(style, False) for style in ArtStyle]
     with pytest.raises(InvalidRequestError, match="Only posters"):
-        await service.collections.save(
+        await service.save(
             1,
             ArtType.BACKGROUND,
             SaveCollectionArtRequest(generated=ArtStyle.DARK, title_only=True),
         )
     # What matching compares never includes art to generate.
-    assert (
-        ArtSource.GENERATED
-        not in (await service.collections.found(1, ArtType.POSTER)).sources
-    )
-    preview = await service.collections.preview(
-        1, ArtType.POSTER, ArtGeneration(ArtStyle.DARK)
-    )
+    assert ArtSource.GENERATED not in (await service.found(1, ArtType.POSTER)).by_source
+    preview = await service.preview(1, ArtType.POSTER, ArtGeneration(ArtStyle.DARK))
     assert Image.open(BytesIO(preview)).size == (2000, 3000)
 
-    await service.collections.save(
+    await service.save(
         1, ArtType.POSTER, SaveCollectionArtRequest(generated=ArtStyle.DARK)
     )
     assert provider.uploads == [(ArtType.POSTER, preview, "image/png")]
@@ -759,119 +645,41 @@ async def test_generated_art_is_offered_chosen_and_generated_again_for_a_new_tit
     # Generated art is kept in the cache, which can be deleted: it is drawn again.
     assert not (tmp_path / "uploads").exists()
     shutil.rmtree(tmp_path / "images")
-    shown = await service.collections.local_image(1, ArtType.POSTER, None, None)
+    shown = await service.local_image(1, ArtType.POSTER, None, None)
     assert Path(shown.path).is_relative_to(tmp_path / "images" / "originals")
     shutil.rmtree(tmp_path / "images")
-    await service.collections.reupload(1, ArtType.POSTER)
+    await service.reupload(1, ArtType.POSTER)
     assert provider.uploads[-1] == (ArtType.POSTER, preview, "image/png")
     del provider.uploads[1:]
 
     # The same title generates the same image, which stays on the server as it is.
-    await service.collections.regenerate(1, ArtType.POSTER, resend=False)
+    await service.regenerate(1, ArtType.POSTER, resend=False)
     assert len(provider.uploads) == 1
     async with database.write_session() as session:
         renamed = await CollectionRepository(session).get(1)
         assert renamed is not None
         renamed.title = "Trilogy"
         session.add(renamed)
-    await service.collections.regenerate(1, ArtType.POSTER, resend=False)
+    await service.regenerate(1, ArtType.POSTER, resend=False)
     assert len(provider.uploads) == 2
     assert provider.uploads[-1][1] != preview
 
 
-def test_generated_art_is_the_same_for_the_same_title() -> None:
-    first = render_art(ArtType.BACKGROUND, ArtStyle.LIGHT, "Studio Ghibli", "Studios")
-    assert first == render_art(
-        ArtType.BACKGROUND, ArtStyle.LIGHT, "Studio Ghibli", "Studios"
-    )
-    assert Image.open(BytesIO(first)).size == (3840, 2160)
-    # Art without a title is the style's colours alone.
-    untitled = render_art(ArtType.BACKGROUND, ArtStyle.LIGHT)
-    assert untitled not in {first, render_art(ArtType.BACKGROUND, ArtStyle.DARK)}
-    # A title without a heading is generated alone, with no rule above it.
-    alone = render_art(ArtType.POSTER, ArtStyle.DARK, "Sagas")
-    assert alone != render_art(ArtType.POSTER, ArtStyle.DARK, "Sagas", "Sagas")
-
-
-def test_generated_gradients_are_dithered_rather_than_banded() -> None:
-    background = Image.open(BytesIO(render_art(ArtType.BACKGROUND, ArtStyle.DARK)))
-    width, height = background.size
-    # A band is a run of rows of one level; the dark gradient spans about 17
-    # levels over 2160 rows, so undithered bands would be over 100 rows tall.
-    band = 0
-    longest = 0
-    previous = b""
-    for y in range(height):
-        row = background.crop((0, y, 8, y + 1)).tobytes()
-        band = band + 1 if row == previous else 1
-        longest = max(longest, band)
-        previous = row
-    assert longest < 16
-    assert width == 3840
-
-
-@pytest.mark.parametrize(
-    "title",
-    [
-        "100 Years of Olympic Films: 1912\u20132012",
-        "Amélie “Ghibli” — Ωμέγα Ёлки… № ½ € ★ ♫ 🎬",
-        "千と千尋の神隠し スタジオジブリ 스튜디오 지브리 宫崎骏",
-        "سلسلة أفلام الرعب עברית हिन्दी ภาษาไทย",
-    ],
-)
-def test_bundled_fonts_draw_every_character_of_a_title(title: str) -> None:
-    missing = {
-        char
-        for char in title
-        if not any(ord(char) in font_coverage(name) for name in FONT_FILES)
-    }
-    assert not missing
-    assert Image.open(BytesIO(render_art(ArtType.POSTER, ArtStyle.DARK, title)))
-
-
 async def test_generated_backgrounds_never_show_text_and_title_only_posters_stay_so(
-    database: Database, app_config: Settings, tmp_path: Path
+    make_art: MakeArt,
+    database: Database,
+    app_config: Settings,
 ) -> None:
     provider = ArtProvider(app_config)
-    async with database.write_session() as session:
-        session.add(
-            stored_collection(
-                id=1,
-                server_item_id="box",
-                media_type=MediaType.MOVIE,
-                title="Saga",
-                last_synced_at=utc_now(),
-            )
-        )
-        await session.flush()
-        session.add(managing_rule(1))
-    service = art_service(
-        app_config=app_config,
-        database=database,
-        asset_storage=AssetStorage(app_config=app_config),
-        matcher=Matcher(),
-        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
-        downloads=unused(DownloadQueue),
-        publisher=RecordingPublisher(),
-        provider_registry=NoopProviderRegistry(provider),
-        candidates=Candidates(),
-        image_clients=unused(ProxyClientManager),
-        image_cache=ImageCache(
-            tmp_path / "images", tmp_path / "uploads", workers=ImageWorkers(1)
-        ),
-        remover=AssetRemover(
-            asset_storage=AssetStorage(app_config=app_config),
-            provider_registry=NoopProviderRegistry(provider),
-            database=database,
-        ),
-    )
+    await _store(database)
+    service = make_art(provider)
 
-    await service.collections.save(
+    await service.save(
         1,
         ArtType.BACKGROUND,
         SaveCollectionArtRequest(generated=ArtStyle.ACCENT),
     )
-    await service.collections.save(
+    await service.save(
         1,
         ArtType.POSTER,
         SaveCollectionArtRequest(generated=ArtStyle.DARK, title_only=True),
@@ -886,8 +694,8 @@ async def test_generated_backgrounds_never_show_text_and_title_only_posters_stay
         )
         row.title = "Renamed"
         session.add(row)
-    await service.collections.regenerate(1, ArtType.BACKGROUND, resend=False)
-    await service.collections.regenerate(1, ArtType.POSTER, resend=False)
+    await service.regenerate(1, ArtType.BACKGROUND, resend=False)
+    await service.regenerate(1, ArtType.POSTER, resend=False)
 
     # The background shows no title, so a new one leaves it as it is.
     assert [art_type for art_type, *_ in provider.uploads] == [
@@ -902,7 +710,7 @@ async def test_generated_backgrounds_never_show_text_and_title_only_posters_stay
 
 
 async def test_member_backgrounds_are_the_largest_of_each_member_and_of_all(
-    database: Database, app_config: Settings
+    make_candidates: MakeCandidates,
 ) -> None:
     class Tmdb(TMDBClient):
         def __init__(self) -> None:
@@ -931,14 +739,7 @@ async def test_member_backgrounds_are_the_largest_of_each_member_and_of_all(
                 for size in range(12)
             ]
 
-    app_config.TMDB_READ_ACCESS_TOKEN = SecretStr("key")
-    candidates = ArtCandidates(
-        database=database,
-        provider_registry=NoopProviderRegistry(),
-        tmdb_client=Tmdb(),
-        mediux=no_mediux(),
-        app_config=app_config,
-    )
+    candidates = make_candidates(Tmdb())
     members = [(MediaType.MOVIE, tmdb_id) for tmdb_id in (*range(1, 12), 99)]
 
     offered = await candidates.member_backgrounds(
@@ -993,28 +794,15 @@ class TwoServers(NoopProviderRegistry):
 
     def __init__(self, first: ArtProvider, second: ArtProvider) -> None:
         super().__init__(first)
-        self._second = second
-
-    @override
-    def get(self, server_id: int) -> Any:
-        return self._second if server_id == 2 else super().get(server_id)
-
-    @override
-    def configured_server_id(self, server_id: int) -> bool:
-        return server_id in {1, 2}
-
-    @override
-    def server_ids(self) -> list[int]:
-        return [1, 2]
+        self._providers[2] = second
 
 
 async def _on_two_servers(
-    tmp_path: Path,
+    make_art: MakeArt,
     database: Database,
-    app_config: Settings,
-    registry: TwoServers,
-    publisher: RecordingPublisher | None = None,
-) -> ArtService:
+    *servers: ArtProvider,
+    **parts: Any,
+) -> CollectionArtService:
     """Store a collection whose poster both servers' copies show."""
     async with database.write_session() as session:
         session.add(MediaServer(id=2, key="other", title="Other", identity="jf:o"))
@@ -1028,7 +816,6 @@ async def _on_two_servers(
             server_item_id="box",
             media_type=MediaType.MOVIE,
             title="Saga",
-            last_synced_at=utc_now(),
         )
         row.libraries.append(
             CollectionLibrary(
@@ -1049,25 +836,7 @@ async def _on_two_servers(
         session.add(row)
         await session.flush()
         session.add(managing_rule(1))
-    storage = AssetStorage(app_config=app_config)
-    return art_service(
-        app_config=app_config,
-        database=database,
-        asset_storage=storage,
-        matcher=unused(ArtMatcher),
-        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
-        downloads=unused(DownloadQueue),
-        publisher=publisher or RecordingPublisher(),
-        provider_registry=registry,
-        candidates=unused(ArtCandidates),
-        image_clients=unused(ProxyClientManager),
-        image_cache=ImageCache(
-            tmp_path / "images", tmp_path / "uploads", workers=ImageWorkers(1)
-        ),
-        remover=AssetRemover(
-            asset_storage=storage, provider_registry=registry, database=database
-        ),
-    )
+    return make_art(TwoServers(*servers), **parts)
 
 
 async def _poster(database: Database) -> Asset:
@@ -1085,17 +854,12 @@ def _missing_from(poster: Asset) -> list[int | None]:
 
 
 async def test_deleting_collection_art_deletes_every_copys(
-    tmp_path: Path, database: Database, app_config: Settings
+    make_art: MakeArt, database: Database, app_config: Settings
 ) -> None:
     servers = [DeletingProvider(app_config, number, fails=False) for number in (1, 2)]
-    service = await _on_two_servers(
-        tmp_path,
-        database,
-        app_config,
-        TwoServers(*servers),
-    )
+    service = await _on_two_servers(make_art, database, *servers)
 
-    await service.collections.remove(
+    await service.remove(
         1, ArtType.POSTER, AssetRemoval(forget=False, delete_from_server=True)
     )
 
@@ -1103,25 +867,42 @@ async def test_deleting_collection_art_deletes_every_copys(
     assert _missing_from(await _poster(database)) == [1, 2]
 
 
+async def test_forgetting_collection_art_cancels_its_download_and_no_other(
+    make_art: MakeArt, database: Database, app_config: Settings
+) -> None:
+    downloads = idle_downloads()
+    servers = [DeletingProvider(app_config, number, fails=False) for number in (1, 2)]
+    service = await _on_two_servers(make_art, database, *servers, downloads=downloads)
+    kept = [
+        JobTarget(ServerAsset.BACKGROUND, URL, collection_id=1),
+        JobTarget(ServerAsset.THEME, "VENZKx1iFzA", collection_id=1),
+    ]
+    async with database.write_session() as session:
+        for target in (
+            JobTarget(ServerAsset.POSTER, URL, collection_id=1),
+            *kept,
+        ):
+            downloads.queue_job(session, target, "Saga")
+
+    await service.remove(1, ArtType.POSTER, AssetRemoval())
+
+    assert queued_targets(downloads) == kept
+
+
 async def test_a_copy_that_deleted_its_art_before_another_failed_is_recorded(
-    tmp_path: Path, database: Database, app_config: Settings
+    make_art: MakeArt, database: Database, app_config: Settings
 ) -> None:
     publisher = RecordingPublisher()
     service = await _on_two_servers(
-        tmp_path,
+        make_art,
         database,
-        app_config,
-        TwoServers(
-            DeletingProvider(app_config, 1, fails=False),
-            DeletingProvider(app_config, 2, fails=True),
-        ),
-        publisher,
+        DeletingProvider(app_config, 1, fails=False),
+        DeletingProvider(app_config, 2, fails=True),
+        publisher=publisher,
     )
 
     with pytest.raises(MediaServerError):
-        await service.collections.remove(
-            1, ArtType.POSTER, AssetRemoval(delete_from_server=True)
-        )
+        await service.remove(1, ArtType.POSTER, AssetRemoval(delete_from_server=True))
 
     poster = await _poster(database)
     # The removal failed, so the selection stays; the sync sends it back.
@@ -1131,108 +912,30 @@ async def test_a_copy_that_deleted_its_art_before_another_failed_is_recorded(
 
 
 async def test_art_a_copy_took_before_another_failed_is_recorded_as_chosen(
-    tmp_path: Path, database: Database, app_config: Settings
+    image_cache: ImageCache, make_art: MakeArt, database: Database, app_config: Settings
 ) -> None:
     publisher = RecordingPublisher()
     plex = ArtProvider(app_config)
     service = await _on_two_servers(
-        tmp_path,
+        make_art,
         database,
-        app_config,
-        TwoServers(plex, DeletingProvider(app_config, 2, fails=True)),
-        publisher,
+        plex,
+        DeletingProvider(app_config, 2, fails=True),
+        publisher=publisher,
     )
 
-    data = BytesIO()
-    Image.new("RGB", (200, 300), "green").save(data, format="PNG")
-    upload = await service.uploads.store(data.getvalue())
+    upload = (await image_cache.keep(jpeg("green", (200, 300)), upload=True)).facts
 
     with pytest.raises(MediaServerError):
-        await service.collections.save(
-            1, ArtType.POSTER, SaveCollectionArtRequest(upload_hash=upload.upload_hash)
+        await service.save(
+            1, ArtType.POSTER, SaveCollectionArtRequest(upload_hash=upload.content_hash)
         )
 
     poster = await _poster(database)
     assert len(plex.uploads) == 1
-    assert poster.upload_hash == upload.upload_hash
+    assert poster.upload_hash == upload.content_hash
     assert publisher.events == [UPDATED]
     assert _missing_from(poster) == [2]
-
-
-@pytest.fixture
-def poster_bytes() -> bytes:
-    data = BytesIO()
-    Image.new("RGB", (200, 300), "red").save(data, format="JPEG")
-    return data.getvalue()
-
-
-type MakeArt = Callable[..., ArtService]
-
-
-@pytest.fixture
-async def make_art(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    poster_bytes: bytes,
-    database: Database,
-    app_config: Settings,
-) -> AsyncIterator[MakeArt]:
-    """Build the art services over one image every link serves."""
-
-    async def public(_url: str) -> bool:
-        return False
-
-    monkeypatch.setattr("overture.services.art.choice.is_private_url", public)
-    monkeypatch.setattr("overture.utils.image_fetch.is_private_url", public)
-    images = Images(poster_bytes)
-
-    def make(registry: ProviderRegistry) -> ArtService:
-        storage = AssetStorage(app_config=app_config)
-        return art_service(
-            app_config=app_config,
-            database=database,
-            asset_storage=storage,
-            matcher=Matcher(),
-            image_workers=Hashes(),
-            downloads=unused(DownloadQueue),
-            publisher=RecordingPublisher(),
-            provider_registry=registry,
-            candidates=Candidates(),
-            image_clients=images,
-            image_cache=ImageCache(
-                tmp_path / "images", tmp_path / "uploads", workers=ImageWorkers(1)
-            ),
-            remover=AssetRemover(
-                asset_storage=storage, provider_registry=registry, database=database
-            ),
-        )
-
-    yield make
-    await images.client.aclose()
-
-
-async def _store(
-    database: Database,
-    *,
-    managed: bool = True,
-    asset: Mapping[str, Any] | None = None,
-    **fields: Any,
-) -> None:
-    async with database.write_session() as session:
-        row = stored_collection(
-            id=1,
-            server_item_id="box",
-            title="Saga",
-            last_synced_at=utc_now(),
-            **fields,
-        )
-        shown_on_server(row)
-        if asset is not None:
-            seed_asset(row, ServerAsset.POSTER, **asset)
-        session.add(row)
-        await session.flush()
-        if managed:
-            session.add(managing_rule(1))
 
 
 async def test_a_media_servers_image_is_uploaded_without_a_link_to_keep(
@@ -1243,9 +946,9 @@ async def test_a_media_servers_image_is_uploaded_without_a_link_to_keep(
         asset={"url": URL, "poster_style": CollectionPosterStyle.INDIVIDUAL},
     )
     provider = ArtProvider(app_config)
-    service = make_art(NoopProviderRegistry(provider))
+    service = make_art(provider)
 
-    await service.collections.apply(
+    await service.save(
         1,
         ArtType.POSTER,
         SaveCollectionArtRequest(
@@ -1273,9 +976,7 @@ async def test_an_image_the_cache_lost_is_fetched_again_from_its_link(
     )
     provider = ArtProvider(app_config)
 
-    await make_art(NoopProviderRegistry(provider)).collections.reupload(
-        1, ArtType.POSTER
-    )
+    await make_art(provider).reupload(1, ArtType.POSTER)
 
     assert [data for _, data, _ in provider.uploads] == [poster_bytes]
 
@@ -1288,7 +989,7 @@ async def test_an_upload_the_cache_lost_cannot_be_sent_shown_or_compared(
         asset={"upload_hash": "lost", "file_hash": "lost"},
         tmdb_collection_id=10,
     )
-    art = make_art(NoopProviderRegistry(ArtProvider(app_config))).collections
+    art = make_art(ArtProvider(app_config))
 
     with pytest.raises(ConflictError, match="holds no image to send"):
         await art.reupload(1, ArtType.POSTER)
@@ -1298,38 +999,11 @@ async def test_an_upload_the_cache_lost_cannot_be_sent_shown_or_compared(
         await art.match(1, ArtType.POSTER, 5)
 
 
-async def test_a_fingerprint_is_not_saved_for_content_replaced_meanwhile(
-    make_art: MakeArt,
-    monkeypatch: pytest.MonkeyPatch,
-    database: Database,
-    app_config: Settings,
-) -> None:
-    await _store(database, asset={"upload_hash": "old", "file_hash": "old"})
-    service = make_art(NoopProviderRegistry(ArtProvider(app_config)))
-
-    async def facts(content_hash: str) -> ContentFacts:
-        async with database.write_session() as session:
-            row = await session.get_one(MediaCollection, 1)
-            seed_asset(row, ServerAsset.POSTER, upload_hash="new", file_hash="new")
-            session.add(row)
-        return ContentFacts(content_hash, fingerprint="a" * 64)
-
-    monkeypatch.setattr(service.uploads, "facts", facts)
-    async with database.read_session() as session:
-        row = await session.get_one(MediaCollection, 1)
-
-    uploaded = await service.collections.uploaded(row, ArtType.POSTER)
-
-    assert uploaded == ContentFacts("old", fingerprint="a" * 64)
-    poster = await _poster(database)
-    assert (poster.content_hash, poster.fingerprint) == ("new", None)
-
-
 async def test_a_collection_without_an_image_or_a_rule_refuses_what_needs_one(
     make_art: MakeArt, database: Database, app_config: Settings
 ) -> None:
     await _store(database, managed=False)
-    art = make_art(NoopProviderRegistry(ArtProvider(app_config))).collections
+    art = make_art(ArtProvider(app_config))
     link = SaveCollectionArtRequest(
         url=URL, poster_style=CollectionPosterStyle.INDIVIDUAL
     )
@@ -1349,29 +1023,28 @@ async def test_a_collection_without_an_image_or_a_rule_refuses_what_needs_one(
 
 
 async def test_a_failure_before_any_copy_changed_records_nothing(
-    tmp_path: Path, database: Database, app_config: Settings, poster_bytes: bytes
+    image_cache: ImageCache,
+    make_art: MakeArt,
+    database: Database,
+    app_config: Settings,
+    poster_bytes: bytes,
 ) -> None:
     publisher = RecordingPublisher()
     service = await _on_two_servers(
-        tmp_path,
+        make_art,
         database,
-        app_config,
-        TwoServers(
-            DeletingProvider(app_config, 1, fails=True),
-            DeletingProvider(app_config, 2, fails=False),
-        ),
-        publisher,
+        DeletingProvider(app_config, 1, fails=True),
+        DeletingProvider(app_config, 2, fails=False),
+        publisher=publisher,
     )
-    upload = await service.uploads.store(poster_bytes)
+    upload = (await image_cache.keep(poster_bytes, upload=True)).facts
 
     with pytest.raises(MediaServerError):
-        await service.collections.save(
-            1, ArtType.POSTER, SaveCollectionArtRequest(upload_hash=upload.upload_hash)
+        await service.save(
+            1, ArtType.POSTER, SaveCollectionArtRequest(upload_hash=upload.content_hash)
         )
     with pytest.raises(MediaServerError):
-        await service.collections.remove(
-            1, ArtType.POSTER, AssetRemoval(delete_from_server=True)
-        )
+        await service.remove(1, ArtType.POSTER, AssetRemoval(delete_from_server=True))
 
     assert (await _poster(database)).upload_hash == "kept"
     assert publisher.events == []
@@ -1403,27 +1076,22 @@ class Portraits(TMDBClient):
 class Server(ArtProvider):
     @override
     async def get_art_candidates(
-        self, server_id: str, art_type: ArtType
+        self, server_item_id: str, art_type: ArtType
     ) -> list[ArtCandidate]:
         size = (200, 300) if art_type is ArtType.POSTER else (1920, 1080)
         return [
             ArtCandidate(
-                url=f"https://plex.test/{server_id}.jpg", width=size[0], height=size[1]
+                url=f"https://plex.test/{server_item_id}.jpg",
+                width=size[0],
+                height=size[1],
             )
         ]
 
 
 async def test_a_persons_collection_is_offered_portraits_and_each_servers_art(
-    database: Database, app_config: Settings
+    make_candidates: MakeCandidates, app_config: Settings
 ) -> None:
-    app_config.TMDB_READ_ACCESS_TOKEN = SecretStr("key")
-    candidates = ArtCandidates(
-        database=database,
-        provider_registry=NoopProviderRegistry(Server(app_config)),
-        tmdb_client=Portraits(),
-        mediux=no_mediux(),
-        app_config=app_config,
-    )
+    candidates = make_candidates(Portraits(), Server(app_config))
     criteria = FilterGroup(
         conditions=[
             SourceCondition(
@@ -1469,19 +1137,16 @@ async def test_a_persons_collection_is_offered_portraits_and_each_servers_art(
 
 
 async def test_overturedb_offers_a_collections_background(
-    database: Database, app_config: Settings
+    make_candidates: MakeCandidates,
+    database: Database,
 ) -> None:
     async with database.write_session() as session:
-        session.add(CatalogCollection(tmdb_id=10, title="Saga", background_url=URL))
-        session.add(CatalogCollection(tmdb_id=11, title="Bare"))
+        session.add(
+            catalog_entry("collection", tmdb_id=10, title="Saga", background_url=URL)
+        )
+        session.add(catalog_entry("collection", tmdb_id=11, title="Bare"))
         await enable_catalog(session)
-    candidates = ArtCandidates(
-        database=database,
-        provider_registry=NoopProviderRegistry(),
-        tmdb_client=unused(TMDBClient),
-        mediux=no_mediux(),
-        app_config=app_config,
-    )
+    candidates = make_candidates(unused(TMDBClient))
 
     offered = [
         (
@@ -1498,17 +1163,12 @@ async def test_overturedb_offers_a_collections_background(
 
 
 async def test_backgrounds_of_members_need_tmdb_and_members(
-    database: Database, app_config: Settings
+    make_candidates: MakeCandidates, app_config: Settings
 ) -> None:
-    candidates = ArtCandidates(
-        database=database,
-        provider_registry=NoopProviderRegistry(),
-        tmdb_client=Portraits(),
-        mediux=no_mediux(),
-        app_config=app_config,
-    )
+    candidates = make_candidates(Portraits())
     policy = CandidatePolicy.of(AppSettings())
     members = [(MediaType.MOVIE, 1)]
+    app_config.TMDB_READ_ACCESS_TOKEN = SecretStr("")
 
     assert await candidates.member_backgrounds("Saga", members, policy) == []
     app_config.TMDB_READ_ACCESS_TOKEN = SecretStr("key")
@@ -1518,16 +1178,9 @@ async def test_backgrounds_of_members_need_tmdb_and_members(
 
 
 async def test_a_season_tmdb_has_no_number_for_is_offered_no_art(
-    database: Database, app_config: Settings
+    make_candidates: MakeCandidates,
 ) -> None:
-    app_config.TMDB_READ_ACCESS_TOKEN = SecretStr("key")
-    candidates = ArtCandidates(
-        database=database,
-        provider_registry=NoopProviderRegistry(),
-        tmdb_client=Portraits(),
-        mediux=no_mediux(),
-        app_config=app_config,
-    )
+    candidates = make_candidates(Portraits())
     show = MediaItem(id=1, media_type=MediaType.SHOW, title="Show", tmdb_id=1)
 
     async def offered(settings: AppSettings) -> dict[str, list[ArtCandidate]]:

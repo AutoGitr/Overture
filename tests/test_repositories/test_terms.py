@@ -41,14 +41,14 @@ async def test_titles_share_terms_and_keep_each_kinds_order(
     await db_session.commit()
 
     assert await _terms(db_session) == 3
-    assert (await repo.values_of(1))[TermKind.GENRE] == ["Drama", "Action"]
+    assert (await repo.held([1]))[1][TermKind.GENRE] == ["Drama", "Action"]
     # Values of the same kind change nothing when they are already held.
     assert not await repo.assign(1, {TermKind.GENRE: ["Drama", "Action"]})
-    assert await repo.values_by_item([1, 2], TermKind.GENRE) == {
-        1: ["Drama", "Action"],
-        2: ["Action"],
+    assert await repo.held([1, 2, 3], [TermKind.GENRE]) == {
+        1: {TermKind.GENRE: ["Drama", "Action"]},
+        2: {TermKind.GENRE: ["Action"]},
     }
-    assert await repo.values_of(1) == {
+    assert (await repo.held([1]))[1] == {
         TermKind.GENRE: ["Drama", "Action"],
         TermKind.ACTOR: ["Lead"],
     }
@@ -62,19 +62,22 @@ async def test_reassigning_keeps_other_kinds_and_prune_drops_unheld_terms(
     db_session.add(item)
     await db_session.flush()
     await repo.assign(
-        1, {TermKind.GENRE: ["Drama"], TermKind.LABEL: ["Kept", "Dropped"]}
+        1, {TermKind.GENRE: ["Drama"], TermKind.ACTOR: ["Kept", "Dropped"]}
     )
     await db_session.commit()
 
-    await repo.assign(1, {TermKind.LABEL: ["New", "Kept"]})
+    await repo.assign(1, {TermKind.ACTOR: ["New", "Kept"]})
     await db_session.commit()
 
-    assert await repo.values_of(1) == {
+    assert (await repo.held([1]))[1] == {
         TermKind.GENRE: ["Drama"],
-        TermKind.LABEL: ["New", "Kept"],
+        TermKind.ACTOR: ["New", "Kept"],
     }
     assert await repo.prune() == 1
     assert await _terms(db_session) == 3
+
+    assert await repo.assign(1, {TermKind.ACTOR: []})
+    assert (await repo.held([1]))[1] == {TermKind.GENRE: ["Drama"]}
 
 
 async def test_one_name_is_a_separate_term_of_each_kind_and_is_reused(
@@ -96,7 +99,7 @@ async def test_one_name_is_a_separate_term_of_each_kind_and_is_reused(
     assert await repo.assign(2, names)
     await db_session.commit()
     assert await _terms(db_session) == 4
-    assert await repo.values_of(2) == {
+    assert (await repo.held([2]))[2] == {
         TermKind.ACTOR: ["Action", "Lead"],
         TermKind.GENRE: ["Action", "Comedy"],
     }
@@ -206,7 +209,7 @@ async def test_assign_reports_only_the_kinds_that_changed(
             TermKind.ACTOR: ["Lead", "Åsa Söderström"],
         },
     ) == {TermKind.ACTOR}
-    assert (await repo.values_of(1))[TermKind.ACTOR] == ["Lead", "Åsa Söderström"]
+    assert (await repo.held([1]))[1][TermKind.ACTOR] == ["Lead", "Åsa Söderström"]
 
 
 async def test_deleting_a_title_deletes_its_values_with_it(

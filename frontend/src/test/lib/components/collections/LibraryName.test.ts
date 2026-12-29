@@ -11,7 +11,7 @@ describe("LibraryName", () => {
 
     render(LibraryName, { library: { title: "Movies", server_id: jellyfin.id } });
 
-    expect(screen.getByText(jellyfin.title)).toHaveAttribute("data-server", "jellyfin");
+    expect(screen.getByText(jellyfin.title)).toHaveAttribute("data-tone", "jellyfin");
     expect(screen.getByText("Movies")).toBeInTheDocument();
   });
 

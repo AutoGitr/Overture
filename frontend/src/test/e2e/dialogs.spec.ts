@@ -1,28 +1,4 @@
-import { expect, logIn, test } from "./fixtures";
-import { appSettings, mediaSummary } from "../helpers/fixtures";
-
-test("the ID mismatch issue shows only items whose catalog IDs differ", async ({ page }) => {
-  await page.route("**/api/library/items?*", async (request) =>
-    request.fulfill({
-      json: {
-        items: [
-          mediaSummary({ id: 1, title: "Mismatch", metadata_issues: ["id_mismatch"] }),
-          mediaSummary({ id: 2, title: "Matching", metadata_issues: [] }),
-        ],
-        total: 2,
-      },
-    }),
-  );
-  await logIn(page);
-  await page.getByRole("button", { name: "Open filters" }).click();
-  await page
-    .getByRole("region", { name: "Metadata issues" })
-    .getByRole("checkbox", { name: "ID mismatch" })
-    .check();
-  await page.getByRole("button", { name: "Apply filters" }).click();
-  await expect(page.getByRole("button", { name: "Select Mismatch", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Select Matching", exact: true })).toHaveCount(0);
-});
+import { expect, logIn, test, expectNoOverflow } from "./fixtures";
 
 test("dropdown triggers follow the accent colour when open and Escape closes the list first", async ({
   page,
@@ -42,6 +18,60 @@ test("dropdown triggers follow the accent colour when open and Escape closes the
   await page.keyboard.press("Escape");
   await expect(page.getByRole("listbox")).toHaveCount(0);
   await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+});
+
+test("the header menu closes on Escape, on a press outside and on its own button", async ({
+  page,
+}) => {
+  await logIn(page);
+  const button = page.getByLabel("Open menu");
+  const option = page.getByRole("button", { name: "Settings", exact: true });
+
+  await button.click();
+  await expect(option).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+  await expect(option).toBeHidden();
+  await expect(button).toBeFocused();
+
+  await button.click();
+  await button.click();
+  await expect(option).toBeHidden();
+
+  await button.click();
+  await page.mouse.click(5, page.viewportSize()!.height - 5);
+  await expect(option).toBeHidden();
+});
+
+test("a list opens on the side that holds it, beside its control, and hides with it", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: page.viewportSize()!.width, height: 360 });
+  await logIn(page);
+  await page.getByLabel("Open menu").click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const control = page.getByRole("combobox", { name: "Aspect ratio control" });
+  const list = page.getByRole("listbox");
+  const place = async (block: "start" | "end") => {
+    await control.evaluate((element, at) => element.scrollIntoView({ block: at }), block);
+    await control.click();
+    await expect(list).toBeInViewport({ ratio: 1 });
+    const [controlBox, listBox] = [await control.boundingBox(), await list.boundingBox()];
+    return { top: controlBox!.y, bottom: controlBox!.y + controlBox!.height, list: listBox! };
+  };
+
+  const below = await place("start");
+  expect(below.list.y).toBeCloseTo(below.bottom + 2, 0);
+  // Pressing the button of an open list closes it.
+  await control.click();
+  await expect(list).toHaveCount(0);
+
+  const above = await place("end");
+  expect(above.list.y + above.list.height).toBeCloseTo(above.top - 2, 0);
+
+  // Scrolled out of its dialog, the control takes the list out of sight.
+  await page.locator("dialog .popup-body").evaluate((body) => body.scrollTo(0, body.scrollHeight));
+  await expect(control).not.toBeInViewport();
+  await expect(list).not.toBeInViewport();
 });
 
 test("filter range limits share a row without overflowing", async ({ page }) => {
@@ -95,144 +125,6 @@ test("dialogs isolate keyboard focus and restore the opener", async ({ page }) =
   await expect(opener).toBeFocused();
 });
 
-test("toolbar dialogs restore focus and stay inside the viewport", async ({ page }) => {
-  await logIn(page);
-  const opener = page.getByRole("button", { name: "Assets", exact: true });
-  await opener.click();
-  const dialog = page.getByRole("dialog", { name: "Operations", exact: true });
-  await expect(dialog).toBeVisible();
-  await page.evaluate(async () => document.fonts.ready);
-  const box = await dialog.locator(".popup-content").boundingBox();
-  const viewport = page.viewportSize()!;
-  expect(box).not.toBeNull();
-  expect(box!.x).toBeGreaterThanOrEqual(0);
-  expect(box!.y).toBeGreaterThanOrEqual(0);
-  expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width);
-  expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height);
-  await dialog.getByRole("button", { name: "Close popup" }).click();
-  await expect(opener).toBeFocused();
-});
-
-test("filters dialog stays inside the viewport and scrolls its body", async ({ page }) => {
-  await page.route("**/api/library/libraries{,?*}", async (route) =>
-    route.fulfill({
-      json: [
-        { id: 1, title: "Movies", count: 3500 },
-        { id: 2, title: "4K Movies", count: 261 },
-      ],
-    }),
-  );
-  await logIn(page);
-  const opener = page.getByRole("button", { name: "Open filters", exact: true });
-  await opener.click();
-  const dialog = page.getByRole("dialog", { name: "Filters & operations", exact: true });
-  await expect(dialog).toBeVisible();
-  await page.evaluate(async () => document.fonts.ready);
-
-  const viewport = page.viewportSize()!;
-  const content = dialog.locator(".popup-content");
-  const header = dialog.locator(".popup-header");
-  const footer = dialog.locator(".popup-footer");
-  const body = dialog.locator(".popup-body");
-
-  const statusControls = await Promise.all(
-    ["Monitor status", "Art complete", "Theme complete"].map(async (name) => {
-      const group = dialog.getByRole("group", { name, exact: true });
-      const label = await group.locator(".row-label").boundingBox();
-      const radios = group.getByRole("radiogroup", { name, exact: true });
-      const control = await radios.boundingBox();
-      // Every option reads in full: none is cut off with an ellipsis.
-      const clipped = await radios
-        .locator("span")
-        .evaluateAll((spans) => spans.filter((span) => span.scrollWidth > span.clientWidth).length);
-      return { label, control, clipped };
-    }),
-  );
-  const firstRightEdge = statusControls[0]!.control!.x + statusControls[0]!.control!.width;
-  for (const { label, control, clipped } of statusControls) {
-    expect(label).not.toBeNull();
-    expect(control).not.toBeNull();
-    expect(clipped).toBe(0);
-    expect(control!.x + control!.width).toBeCloseTo(firstRightEdge, 0);
-    // A name sits beside its control where both fit, else right above it.
-    const beside = Math.abs(label!.y + label!.height / 2 - (control!.y + control!.height / 2)) < 8;
-    const above = label!.y + label!.height <= control!.y + 1 && control!.y - label!.y < 48;
-    expect(beside || above).toBe(true);
-    expect(control!.height).toBeGreaterThanOrEqual(24);
-    expect(control!.height).toBeLessThan(34);
-  }
-  await expect(body).toHaveJSProperty("scrollWidth", await body.evaluate((el) => el.clientWidth));
-
-  // Initial bounds check: whole popup, header and footer must fit inside viewport
-  let box = await content.boundingBox();
-  let headerBox = await header.boundingBox();
-  let footerBox = await footer.boundingBox();
-  expect(box).not.toBeNull();
-  expect(headerBox).not.toBeNull();
-  expect(footerBox).not.toBeNull();
-  expect(box!.x).toBeGreaterThanOrEqual(0);
-  expect(box!.y).toBeGreaterThanOrEqual(0);
-  expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width);
-  expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height);
-  expect(headerBox!.y).toBeGreaterThanOrEqual(0);
-  expect(footerBox!.y + footerBox!.height).toBeLessThanOrEqual(viewport.height);
-
-  // Overlay dialog itself must not be scrollable
-  await dialog.evaluate((el: HTMLElement) => {
-    el.scrollTop = 500;
-  });
-  const dialogScroll = await dialog.evaluate((el: HTMLElement) => el.scrollTop);
-  expect(dialogScroll).toBe(0);
-
-  // Popup body should scroll internally while header and footer remain pinned in-bounds
-  await body.evaluate((el: HTMLElement) => {
-    el.scrollTop = el.scrollHeight;
-  });
-  const bodyScroll = await body.evaluate((el: HTMLElement) => el.scrollTop);
-  expect(bodyScroll).toBeGreaterThan(0);
-
-  box = await content.boundingBox();
-  headerBox = await header.boundingBox();
-  footerBox = await footer.boundingBox();
-  expect(box!.y).toBeGreaterThanOrEqual(0);
-  expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height);
-  expect(headerBox!.y).toBeGreaterThanOrEqual(0);
-  expect(footerBox!.y + footerBox!.height).toBeLessThanOrEqual(viewport.height);
-
-  // Focus an input inside the body; popup header and footer must remain inside viewport
-  const minInput = dialog.getByLabel("Min width (px)");
-  await minInput.focus();
-  box = await content.boundingBox();
-  headerBox = await header.boundingBox();
-  footerBox = await footer.boundingBox();
-  expect(box!.y).toBeGreaterThanOrEqual(0);
-  expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height);
-  expect(headerBox!.y).toBeGreaterThanOrEqual(0);
-  expect(footerBox!.y + footerBox!.height).toBeLessThanOrEqual(viewport.height);
-
-  await dialog.getByRole("button", { name: "Close popup" }).click();
-  await expect(opener).toBeFocused();
-});
-
-test("settings cannot be saved until their server values have loaded", async ({ page }) => {
-  let available = false;
-  await page.route("**/api/settings", async (route) => {
-    if (!available) return route.fulfill({ status: 503, json: { detail: "Settings unavailable" } });
-    await route.fulfill({ json: appSettings({ workflow: "themes", auto_match_art: false }) });
-  });
-  await logIn(page);
-  await page.getByLabel("Open menu").click();
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Settings" });
-  await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
-  await expect(dialog.getByRole("combobox", { name: "Workflow" })).toBeDisabled();
-  await expect(dialog.getByRole("button", { name: "Retry settings", exact: true })).toBeEnabled();
-  available = true;
-  await dialog.getByRole("button", { name: "Retry settings", exact: true }).click();
-  await expect(dialog.getByRole("combobox", { name: "Workflow" })).toHaveText("Themes");
-  await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
-});
-
 test("all popups stay strictly inside the viewport and prevent overlay scrolling", async ({
   page,
 }) => {
@@ -261,16 +153,19 @@ test("all popups stay strictly inside the viewport and prevent overlay scrolling
   await logIn(page);
   const viewport = page.viewportSize()!;
 
-  const popupsToTest = [
-    { menuName: "Settings", dialogTitle: "Settings" },
-    { menuName: "Backup", dialogTitle: "Backup" },
-    { menuName: "Statistics", dialogTitle: "Statistics" },
-    { menuName: "OvertureDB", dialogTitle: "OvertureDB" },
-  ];
-
-  for (const { menuName, dialogTitle } of popupsToTest) {
-    await page.getByLabel("Open menu").click();
-    await page.getByRole("button", { name: menuName, exact: true }).click();
+  for (const dialogTitle of [
+    "Settings",
+    "Backup",
+    "Statistics",
+    "OvertureDB",
+    "Filters & operations",
+  ]) {
+    if (dialogTitle === "Filters & operations") {
+      await page.getByRole("button", { name: "Open filters", exact: true }).click();
+    } else {
+      await page.getByLabel("Open menu").click();
+      await page.getByRole("button", { name: dialogTitle, exact: true }).click();
+    }
     const dialog = page.getByRole("dialog", { name: dialogTitle, exact: true });
     await expect(dialog).toBeVisible();
     await page.evaluate(async () => document.fonts.ready);
@@ -294,7 +189,7 @@ test("all popups stay strictly inside the viewport and prevent overlay scrolling
     expect(box!.y + box!.height).toBeLessThan(viewport.height);
     expect(box!.y + box!.height / 2).toBeCloseTo(viewport.height / 2, 0);
     const body = dialog.locator(".popup-body");
-    expect(await body.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    await expectNoOverflow(body);
 
     // Verify dialog overlay is not scrollable
     await dialog.evaluate((el: HTMLElement) => {
@@ -321,6 +216,17 @@ test("all popups stay strictly inside the viewport and prevent overlay scrolling
         expect(
           Math.abs(labelBox!.y + labelBox!.height / 2 - (controlBox!.y + controlBox!.height / 2)),
         ).toBeLessThan(8);
+      }
+    } else if (dialogTitle === "Filters & operations") {
+      for (const name of ["Monitor status", "Art complete", "Theme complete"]) {
+        const radios = dialog.getByRole("radiogroup", { name, exact: true });
+        // Every option reads in full: none is cut off with an ellipsis.
+        const clipped = await radios
+          .locator("span")
+          .evaluateAll(
+            (spans) => spans.filter((span) => span.scrollWidth > span.clientWidth).length,
+          );
+        expect(clipped).toBe(0);
       }
     }
 

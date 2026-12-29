@@ -6,38 +6,23 @@ import { auditFixState } from "../../../../lib/stores/auditFixState.svelte";
 import { auditState } from "../../../../lib/stores/auditState.svelte";
 import { settingsState } from "../../../../lib/stores/settingsState.svelte";
 import { uiState } from "../../../../lib/stores/uiState.svelte";
-import {
-  appSettings,
-  mediaServers,
-  auditEvent,
-  auditFixEvent,
-  auditResult,
-} from "../../../helpers/fixtures";
-import type { AuditResult } from "../../../../generated/ws";
+import { appSettings, auditEvent, auditFixEvent, auditResult } from "../../../helpers/fixtures";
+import type { AuditResult } from "../../../../generated/rest/types.gen";
 import { answerConfirmation } from "../../../helpers/notifications";
 import { renderWithQueryClient } from "../../../helpers/render";
 
-const {
-  clearJobSnapshot,
-  fixAuditFindings,
-  getFolderRoots,
-  getJobResults,
-  startAudit,
-  stopAudit,
-  stopAuditFix,
-} = vi.hoisted(() => ({
-  clearJobSnapshot: vi.fn(),
-  stopAudit: vi.fn(),
-  stopAuditFix: vi.fn(),
-  fixAuditFindings: vi.fn(),
-  getFolderRoots: vi.fn(),
-  getJobResults: vi.fn(),
-  startAudit: vi.fn(),
-}));
+const { clearJobSnapshot, fixAuditFindings, getFolderRoots, getJobResults, startAudit, stopJob } =
+  vi.hoisted(() => ({
+    clearJobSnapshot: vi.fn(),
+    stopJob: vi.fn(),
+    fixAuditFindings: vi.fn(),
+    getFolderRoots: vi.fn(),
+    getJobResults: vi.fn(),
+    startAudit: vi.fn(),
+  }));
 vi.mock("../../../../generated/rest/sdk.gen", () => ({
   clearJobSnapshot,
-  stopAudit,
-  stopAuditFix,
+  stopJob,
   fixAuditFindings,
   getFolderRoots,
   getJobResults,
@@ -64,13 +49,14 @@ describe("AuditTab results", () => {
   });
 
   it("chooses collections in the scope, beside the folders", async () => {
-    settingsState.load(
-      appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
-    );
+    settingsState.load(appSettings());
     startAudit.mockResolvedValue({ status: "started" });
     renderWithQueryClient(OperationsPopup);
     await screen.findByRole("checkbox", { name: "/movies" });
-    await fireEvent.click(screen.getByRole("checkbox", { name: "Select all collections" }));
+    // Nothing is chosen yet, so there is nothing to check for.
+    expect(screen.getByRole("checkbox", { name: "Poster" })).not.toBeChecked();
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Collections" }));
+    expect(screen.getByRole("checkbox", { name: "Poster" })).toBeChecked();
     await fireEvent.click(screen.getByRole("button", { name: "Audit server" }));
 
     await waitFor(() =>
@@ -117,29 +103,11 @@ describe("AuditTab results", () => {
     await waitFor(() => expect(fixAuditFindings).toHaveBeenCalledOnce());
     expect(fixAuditFindings).toHaveBeenCalledWith(
       expect.objectContaining({
-        body: {
-          snapshot_finished_at: FINISHED_AT,
-          targets: [
-            { art_type: "poster", collection_id: null, item_id: 1, season_id: null, server_id: 1 },
-          ],
-          themes: [
-            {
-              collection_id: null,
-              item_id: 1,
-              server_id: 1,
-              server_item_id: "server-1",
-              theme_id: "theme-1",
-            },
-          ],
-        },
+        body: { run_id: auditState.run_id, findings: [0, 1] },
       }),
     );
-    // Accepted requests fix nothing yet: the rows wait for the server.
-    expect(auditState.items.some((result) => result.refreshed)).toBe(false);
-    expect(auditState.items[0]?.refresh_error).toBeNull();
-    expect(auditFixState.pending).toEqual(
-      new Set(["art:1::poster:1", "theme:1:server-1:theme-1:1"]),
-    );
+    // Accepted requests fix nothing yet: the findings wait for the server.
+    expect(auditFixState.pending).toEqual(new Set([0, 1]));
 
     auditFixState.apply(auditFixEvent("started", { total: 1 }));
     expect(await screen.findByRole("button", { name: "Stop" })).toBeInTheDocument();
@@ -152,9 +120,7 @@ describe("AuditTab results", () => {
   });
 
   it("enables Poster, Background and Themes for collections and fixes collection themes without delete confirmation", async () => {
-    settingsState.load(
-      appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
-    );
+    settingsState.load(appSettings());
     renderWithQueryClient(OperationsPopup);
     await screen.findByRole("checkbox", { name: "/movies" });
 
@@ -162,7 +128,7 @@ describe("AuditTab results", () => {
     expect(screen.getByRole("checkbox", { name: "Background" })).toBeDisabled();
     expect(screen.getByRole("checkbox", { name: "Themes" })).toBeDisabled();
 
-    await fireEvent.click(screen.getByRole("checkbox", { name: "Select all collections" }));
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Collections" }));
     expect(screen.getByRole("checkbox", { name: "Poster" })).not.toBeDisabled();
     expect(screen.getByRole("checkbox", { name: "Background" })).not.toBeDisabled();
     expect(screen.getByRole("checkbox", { name: "Themes" })).not.toBeDisabled();
@@ -190,22 +156,9 @@ describe("AuditTab results", () => {
     await waitFor(() => expect(fixAuditFindings).toHaveBeenCalledOnce());
     expect(fixAuditFindings).toHaveBeenCalledWith(
       expect.objectContaining({
-        body: {
-          snapshot_finished_at: FINISHED_AT,
-          targets: [],
-          themes: [
-            {
-              collection_id: 4,
-              item_id: null,
-              server_id: 1,
-              server_item_id: "box",
-              theme_id: "box",
-            },
-          ],
-        },
+        body: { run_id: auditState.run_id, findings: [0] },
       }),
     );
-    expect(auditFixState.pending).toEqual(new Set(["collection:4:theme:1"]));
   });
 
   it.each([
@@ -244,9 +197,7 @@ describe("AuditTab results", () => {
 
   it("needs an art type or themes to check", async () => {
     localStorage.clear();
-    settingsState.load(
-      appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
-    );
+    settingsState.load(appSettings());
     renderWithQueryClient(OperationsPopup);
     const start = await screen.findByRole("button", { name: "Audit server" });
     await fireEvent.click(await screen.findByRole("checkbox", { name: "/movies" }));
@@ -257,12 +208,12 @@ describe("AuditTab results", () => {
 
     // Collections alone may have only their themes checked.
     await fireEvent.click(screen.getByRole("checkbox", { name: "/movies" }));
-    await fireEvent.click(screen.getByRole("checkbox", { name: /all collections$/ }));
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Collections" }));
     expect(start).toHaveAttribute("title", "Choose an art type or themes");
     await fireEvent.click(screen.getByRole("checkbox", { name: "Themes" }));
     expect(start).toBeEnabled();
 
-    await fireEvent.click(screen.getByRole("checkbox", { name: /all collections$/ }));
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Collections" }));
     await fireEvent.click(screen.getByRole("checkbox", { name: "/movies" }));
     startAudit.mockResolvedValue({ status: "started" });
     await fireEvent.click(start);
@@ -276,9 +227,8 @@ describe("AuditTab results", () => {
   });
 
   it("stops the fix while one runs, else the audit, then clears the results", async () => {
-    stopAudit.mockResolvedValue({ status: "stopping" });
-    stopAuditFix.mockResolvedValue({ status: "stopping" });
-    clearJobSnapshot.mockResolvedValue({ cleared: true });
+    stopJob.mockResolvedValue({ status: "stopping" });
+    clearJobSnapshot.mockResolvedValue({ status: "cleared" });
     auditState.apply(auditEvent("started"));
     renderWithQueryClient(OperationsPopup);
     await fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
@@ -288,7 +238,10 @@ describe("AuditTab results", () => {
     auditFixState.apply(auditFixEvent("started", { total: 1 }));
     await fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
     await waitFor(() => expect(auditFixState.stopping).toBe(true));
-    expect(stopAudit).toHaveBeenCalledOnce();
+    expect(stopJob.mock.calls).toEqual([
+      [{ path: { kind: "audit" } }],
+      [{ path: { kind: "audit_fix" } }],
+    ]);
 
     auditFixState.apply(auditFixEvent("completed", { done: 1, total: 1 }));
     await fireEvent.click(await screen.findByRole("button", { name: "Clear results" }));

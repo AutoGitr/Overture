@@ -1,9 +1,4 @@
 <script module lang="ts">
-  /** Room below the control that is enough to open there, in pixels. */
-  const MIN_ROOM = 180;
-  /** The least height a list takes however little room there is, in pixels. */
-  const MIN_HEIGHT = 96;
-
   export type ListboxItem = {
     key: string;
     label: string;
@@ -15,7 +10,6 @@
 </script>
 
 <script lang="ts">
-  import { on } from "svelte/events";
   let {
     id,
     label,
@@ -24,7 +18,6 @@
     active,
     anchor,
     onchoose,
-    onclose,
   }: {
     id: string;
     label: string;
@@ -32,84 +25,28 @@
     /** Several options can be selected at once. */
     multiple?: boolean;
     active: number;
+    /** The control the list opens beside. */
     anchor?: HTMLElement;
     onchoose: (index: number) => void;
-    onclose: () => void;
   } = $props();
 
-  let list: HTMLUListElement | undefined = $state();
-
   $effect(() => {
-    if (active < 0 || !list) return;
-    const item = document.getElementById(`${id}-${active}`);
-    if (!item) return;
-    const top = item.offsetTop;
-    const bottom = top + item.offsetHeight;
-    if (top < list.scrollTop) list.scrollTop = top;
-    else if (bottom > list.scrollTop + list.clientHeight) {
-      list.scrollTop = bottom - list.clientHeight;
+    if (active >= 0) {
+      document.getElementById(`${id}-${active}`)?.scrollIntoView({ block: "nearest" });
     }
   });
-
-  function positionPopover(ul: HTMLUListElement, target: HTMLElement) {
-    const rect = target.getBoundingClientRect();
-    const vw = document.documentElement.clientWidth;
-    const vh = document.documentElement.clientHeight;
-    if (rect.height > 0 && (rect.bottom <= 0 || rect.top >= vh)) {
-      onclose();
-      return;
-    }
-    const gap = 2;
-    const margin = 8;
-    const maxWidth = Math.max(0, vw - margin * 2);
-    ul.style.minWidth = `${Math.min(rect.width, maxWidth)}px`;
-    ul.style.maxWidth = `${maxWidth}px`;
-    // The list opens on the side with room for it, else the roomier side,
-    // and grows to the edge of the viewport there, as a native select does.
-    const below = vh - rect.bottom - gap - margin;
-    const above = rect.top - gap - margin;
-    if (below >= Math.min(ul.scrollHeight, MIN_ROOM) || below >= above) {
-      ul.style.top = `${rect.bottom + gap}px`;
-      ul.style.bottom = "auto";
-      ul.style.maxHeight = `${Math.max(MIN_HEIGHT, below)}px`;
-    } else {
-      ul.style.bottom = `${vh - rect.top + gap}px`;
-      ul.style.top = "auto";
-      ul.style.maxHeight = `${Math.max(MIN_HEIGHT, above)}px`;
-    }
-    ul.style.left = `${Math.max(margin, Math.min(rect.left, vw - margin - ul.offsetWidth))}px`;
-  }
-
-  function place(ul: HTMLUListElement) {
-    if (!anchor || typeof ul.showPopover !== "function") return;
-    const target = anchor;
-    ul.popover = "manual";
-    ul.showPopover();
-    const sync = () => positionPopover(ul, target);
-    const onScroll = (event: Event) => {
-      if (event.target instanceof Node && ul.contains(event.target)) return;
-      sync();
-    };
-    sync();
-    const offScroll = on(window, "scroll", onScroll, { capture: true });
-    const offResize = on(window, "resize", sync);
-    return () => {
-      offScroll();
-      offResize();
-    };
-  }
 </script>
 
 <!-- Keep focus on the combobox trigger while choosing an option or
      scrolling the list, which a focusable scroller would take. -->
 <ul
-  bind:this={list}
   {id}
   class="menu-surface"
+  popover="manual"
   role="listbox"
   aria-label={label}
   aria-multiselectable={multiple || undefined}
-  {@attach place}
+  {@attach (list) => list.showPopover({ source: anchor })}
   onpointerdown={(event) => event.preventDefault()}
 >
   {#each items as item, index (item.key)}
@@ -135,22 +72,40 @@
 </ul>
 
 <style>
+  /* The list opens below its control, else on whichever side holds all of it,
+     and takes what room there is where neither side does. */
   ul {
-    position: absolute;
-    inset-inline: 0;
-    top: calc(100% + 2px);
+    position-area: block-end span-inline-end;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline,
+      --below,
+      --above;
+    position-visibility: anchors-visible;
+    inset: auto;
+    width: max-content;
+    min-width: anchor-size(width);
+    max-width: 100vw;
     max-height: 32rem;
-    margin: 0;
+    margin: 2px 0;
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
     list-style: none;
   }
 
-  ul:popover-open {
-    position: fixed;
-    inset: auto;
-    margin: 0;
+  @position-try --below {
+    position-area: block-end span-inline-end;
+    width: auto;
+    min-height: 180px;
+    max-height: calc(100% - 4px);
+  }
+
+  @position-try --above {
+    position-area: block-start span-inline-end;
+    width: auto;
+    max-height: calc(100% - 4px);
   }
 
   .group-label {

@@ -7,7 +7,7 @@ import type {
 } from "../../../../generated/rest/types.gen";
 import CustomFilterCard from "../../../../lib/components/filters/CustomFilterCard.svelte";
 import { queryClient } from "../../../../lib/rest/queryClient";
-import { mockFetchRoutes } from "../../../helpers/fetch";
+import { mockFetchRoutes, sent } from "../../../helpers/fetch";
 import { answerConfirmation } from "../../../helpers/notifications";
 import { renderWithQueryClient, chooseOption } from "../../../helpers/render";
 
@@ -19,14 +19,11 @@ const unarted: CollectionFieldRead = {
   smart_operators: [],
   local: true,
   smart: false,
-  labelled: false,
-  library_status: true,
   choices: [
     { value: "complete", label: "Complete" },
     { value: "partial", label: "Partial" },
     { value: "missing", label: "Missing" },
   ],
-  free_values: false,
   by_id: false,
   ignores_case: true,
 };
@@ -75,8 +72,7 @@ describe("CustomFilterCard", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Save filter" }));
 
     await waitFor(() => expect(props.filterId).toBe(7));
-    const created = calls.find((call) => call.init.method === "POST");
-    expect(JSON.parse(String(created?.init.body))).toMatchObject({
+    expect(sent(calls, "POST")).toMatchObject({
       name: "Unarted",
       media_type: "movie",
       criteria: { conditions: [{ field: "art_status", operator: "is", value: "complete" }] },
@@ -90,7 +86,6 @@ describe("CustomFilterCard", () => {
       ...unarted,
       field: "collection",
       label: "Collection",
-      library_status: false,
       choices: [],
       by_id: true,
       ignores_case: false,
@@ -171,8 +166,7 @@ describe("CustomFilterCard", () => {
     // A save that succeeds clears the failure before it.
     await waitFor(() => expect(saves).toBe(2));
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
-    const updated = calls.find((call) => call.init.method === "PUT");
-    expect(JSON.parse(String(updated?.init.body))).toMatchObject({ name: "No art" });
+    expect(sent(calls, "PUT")).toMatchObject({ name: "No art" });
   });
 
   it("deletes a saved filter only once confirmed", async () => {

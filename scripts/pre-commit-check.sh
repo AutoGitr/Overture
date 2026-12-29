@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# The full check runs what CI runs against the working tree, without rewriting
-# anything, except the browser tests and the container and native builds; it
-# compares the API with the latest release only where Docker is available.
+# The full check runs what CI runs against the working tree, except the browser
+# tests and the container and native builds; it compares the API with the latest
+# release only where Docker is available. It rewrites nothing but stale
+# generated files, which it fails on.
 # --quick is the git pre-commit hook: it checks the staged changes without
 # tests or builds. --fix brings the lockfiles in line with their
 # manifests (never upgrading anything), formats and regenerates contracts first.
@@ -44,7 +45,7 @@ if echo "$CHANGED_FILES" | grep -Eq '^(src/|tests/|scripts/.+\.py$|packaging/.+\
 if echo "$CHANGED_FILES" | grep -Eq '^(frontend/|openapi/\.?redocly\.)'; then FRONTEND_CHANGED=true; fi
 if echo "$CHANGED_FILES" | grep -Eq '^(src/|frontend/src/|scripts/|docs/overture/|\.jscpd\.json$)'; then DUPLICATION_CHANGED=true; fi
 if echo "$CHANGED_FILES" | grep -Eq '^(docs/|\.github/CHANGELOG\.md$|\.github/brand/)'; then DOCS_CHANGED=true; fi
-if echo "$CHANGED_FILES" | grep -Eq "^(src/|frontend/|scripts/api-compat\.sh$|scripts/(contracts|generate_ws_types|generate_settings_defaults|generate_collection_tables|catalog_contract|preset_contract|sync_skills)\.py|docs/overture/reference/_collection-tables\.md$|openapi/(overture\.json|\.?redocly\..*)$|pyproject\.toml$)"; then CONTRACTS_CHANGED=true; fi
+if echo "$CHANGED_FILES" | grep -Eq "^(src/|frontend/|scripts/api-compat\.sh$|scripts/(contracts|generate_settings_defaults|generate_collection_tables|catalog_contract|sync_skills)\.py|docs/overture/reference/_collection-tables\.md$|openapi/(overture\.json|\.?redocly\..*)$|pyproject\.toml$)"; then CONTRACTS_CHANGED=true; fi
 
 if [ "$BACKEND_CHANGED" = false ] && [ "$FRONTEND_CHANGED" = false ] && [ "$CONTRACTS_CHANGED" = false ] && [ "$DOCS_CHANGED" = false ]; then
     BACKEND_CHANGED=true
@@ -54,15 +55,15 @@ if [ "$BACKEND_CHANGED" = false ] && [ "$FRONTEND_CHANGED" = false ] && [ "$CONT
     DOCS_CHANGED=true
 fi
 
-echo "=== Checking the Lockfile and Release Metadata ==="
+echo "=== Checking the Lockfile and Changelog ==="
 if ! uv lock --check; then
     echo "uv.lock does not match pyproject.toml. Run 'uv lock' and commit uv.lock." >&2
     exit 1
 fi
 if [ "$FIX" = true ]; then
-    uv run python -m scripts.release_metadata --format-changelog
+    uv run python -m scripts.changelog --format
 else
-    uv run python -m scripts.release_metadata
+    uv run python -m scripts.changelog
 fi
 
 echo "=== Checking Agent Skills ==="
@@ -82,7 +83,6 @@ fi
 OVERTUREDB_DIR="$ROOT_DIR/../OvertureDB"
 if [ -d "$OVERTUREDB_DIR/schema" ]; then
     echo "=== Checking the OvertureDB Contract Copy ==="
-    uv run python -m scripts.preset_contract "$OVERTUREDB_DIR" --check
     uv run python -m scripts.catalog_contract "$OVERTUREDB_DIR" --check
 else
     echo "No OvertureDB checkout at $OVERTUREDB_DIR; skipping the contract drift check."
@@ -116,15 +116,11 @@ if [ "$FRONTEND_CHANGED" = true ] || [ "$CONTRACTS_CHANGED" = true ] || [ "$DUPL
 fi
 
 if [ "$CONTRACTS_CHANGED" = true ]; then
+    echo "=== Regenerating Generated Contracts ==="
     if [ "$FIX" = true ]; then
-        echo "=== Regenerating Generated Contracts ==="
         uv run python -m scripts.contracts
     else
-        echo "=== Checking Generated Contracts ==="
-        if ! uv run python -m scripts.contracts --check; then
-            echo "Generated contracts are stale. Run 'scripts/pre-commit-check.sh --fix' to regenerate them." >&2
-            exit 1
-        fi
+        uv run python -m scripts.contracts --check
     fi
 fi
 
@@ -158,10 +154,7 @@ fi
 
 if [ "$BACKEND_CHANGED" = true ]; then
     echo "=== Running Backend Tests ==="
-    if [ ! -f "openapi/jellyfin-openapi.json" ] || [ ! -f "openapi/emby-openapi.json" ] || [ ! -f "openapi/plex-openapi.json" ]; then
-        echo "=== Preparing Missing Media Server OpenAPI Specifications ==="
-        uv run python -m scripts.provider_specs
-    fi
+    uv run python -m scripts.provider_specs
     uv run python -m pytest -n auto --dist=worksteal -m "not serial" --cov --cov-report= --cov-fail-under=0
     uv run python -m pytest -m serial --cov --cov-append
 fi

@@ -1,15 +1,13 @@
 """Assets and their deliveries: what Overture chose, holds and placed where.
 
 One :class:`Asset` row is one artwork slot or theme of an item, season or
-collection. It records the selection, the content Overture holds for it, and
-a stored status. Every place the content has to be is one
-:class:`AssetDelivery`: the item's local folder, or a server's copy of a
-collection. :mod:`overture.db.ledger` is the only writer of either table, so
-the status always follows from the rows.
+collection. It records the selection and the content Overture holds for it.
+Every place the content has to be is one :class:`AssetDelivery`: the item's
+local folder, or a server's copy of a collection. :mod:`overture.db.ledger`
+writes the two, and the status follows from them.
 """
 
-lazy from datetime import datetime
-lazy from typing import Any, ClassVar, Optional
+lazy from typing import Any, ClassVar, NamedTuple, Optional
 
 lazy from sqlmodel import (
     AutoString,
@@ -19,6 +17,8 @@ lazy from sqlmodel import (
     Relationship,
     SQLModel,
     UniqueConstraint,
+    col,
+    or_,
     text,
 )
 
@@ -86,21 +86,19 @@ class Asset(SQLModel, table=True):
         UniqueConstraint("media_item_id", "kind", name="uq_assets_media_item"),
         UniqueConstraint("season_id", "kind", name="uq_assets_season"),
         UniqueConstraint("collection_id", "kind", name="uq_assets_collection"),
-        Index("ix_assets_kind_status", "kind", "status"),
     )
 
     id: int | None = Field(default=None, primary_key=True)
     media_item_id: int | None = Field(
-        default=None, foreign_key="media_items.id", ondelete="CASCADE", index=True
+        default=None, foreign_key="media_items.id", ondelete="CASCADE"
     )
     season_id: int | None = Field(
-        default=None, foreign_key="seasons.id", ondelete="CASCADE", index=True
+        default=None, foreign_key="seasons.id", ondelete="CASCADE"
     )
     collection_id: int | None = Field(
         default=None,
         foreign_key="media_collections.id",
         ondelete="CASCADE",
-        index=True,
     )
     kind: ServerAsset = Field(sa_type=enum_type(ServerAsset))
 
@@ -138,7 +136,7 @@ class Asset(SQLModel, table=True):
     provenance_cleared: bool = Field(default=False, nullable=False)
 
     #: The hash of the bytes the selection is, once Overture has them. Each
-    #: required delivery holding these bytes completes the asset. A Plex
+    #: delivery holding these bytes completes the asset. A Plex
     #: collection theme uploaded before themes were hashed is named
     #: ``youtube:<video>`` instead, until it is uploaded again.
     content_hash: str | None = None
@@ -153,9 +151,6 @@ class Asset(SQLModel, table=True):
     #: ``False`` when the owner's policy asks for no such asset, which leaves
     #: it complete as it is.
     needed: bool = Field(default=True, nullable=False)
-    status: AssetStatus = Field(
-        default=AssetStatus.MISSING, sa_type=enum_type(AssetStatus)
-    )
 
     media_item: Optional["MediaItem"] = Relationship(back_populates="assets")
     season: Optional["Season"] = Relationship(back_populates="assets")
@@ -171,6 +166,11 @@ class Asset(SQLModel, table=True):
         super().__init__(**data)
         if "deliveries" not in data:
             self.deliveries = []
+
+    @property
+    def status(self) -> AssetStatus:
+        """How far the asset is; see :func:`_status`."""
+        return _status(self)
 
 
 class AssetDelivery(SQLModel, table=True):
@@ -210,7 +210,6 @@ class AssetDelivery(SQLModel, table=True):
         default=None,
         foreign_key="assets.id",
         ondelete="CASCADE",
-        index=True,
         nullable=False,
     )
     server_id: int | None = Field(
@@ -218,8 +217,6 @@ class AssetDelivery(SQLModel, table=True):
     )
     server_item_id: str | None = None
     channel: DeliveryChannel = Field(sa_type=enum_type(DeliveryChannel))
-    #: Whether the asset is complete only once this delivery holds its content.
-    required: bool = Field(default=True, nullable=False)
 
     #: The content last confirmed at the destination: a file's hash, or the
     #: content an upload sent and a check found the server still showing.
@@ -236,10 +233,97 @@ class AssetDelivery(SQLModel, table=True):
     height: int | None = None
     #: Seconds of a theme file's audio.
     duration: int | None = None
-    checked_at: datetime | None = None
 
     asset: "Asset" = Relationship(back_populates="deliveries")
 
 
+class DeliveryRow(NamedTuple):
+    """The columns of a delivery that reading its asset needs."""
+
+    server_id: int | None
+    server_item_id: str | None
+    channel: DeliveryChannel
+    observed_hash: str | None
+    observed_ref: str | None
+    file_mtime_ns: int | None
+    file_size: int | None
+    fingerprint: str | None
+    width: int | None
+    height: int | None
+    duration: int | None
+
+
+class AssetRow(NamedTuple):
+    """The columns of a title's asset that a view of the title reads."""
+
+    kind: ServerAsset
+    needed: bool
+    content_hash: str | None
+    url: PublicArtUrl | None
+    upload_hash: str | None
+    generated_style: ArtStyle | None
+    width: int | None
+    height: int | None
+    duration: int | None
+    youtube_id: str | None
+    youtube_id_source: ThemeIdSource | None
+    youtube_title: str | None
+    youtube_duration: int | None
+    #: The delivery to the title's own folder, if any: a title has no other.
+    deliveries: tuple[DeliveryRow, ...]
+
+    @property
+    def status(self) -> AssetStatus:
+        """How far the asset is; see :func:`_status`."""
+        return _status(self)
+
+
+class TitleAssetRows(NamedTuple):
+    """A title's poster, background and theme, as rows."""
+
+    assets: list[AssetRow]
+
+
+#: What reading an asset, or one of its deliveries, needs: the row or its columns.
+type AssetFacts = Asset | AssetRow
+type DeliveryFacts = AssetDelivery | DeliveryRow
+
+
+def shows_something(row: DeliveryFacts) -> bool:
+    """Whether something was seen at a delivery, Overture's content or not."""
+    return row.observed_hash is not None or row.observed_ref is not None
+
+
+def holds_content(row: DeliveryFacts, asset: AssetFacts) -> bool:
+    """Whether a delivery holds the asset's content."""
+    return asset.content_hash is not None and row.observed_hash == asset.content_hash
+
+
+def _status(asset: AssetFacts) -> AssetStatus:
+    """Return the status an asset's selection, content and deliveries give it.
+
+    One that is not needed is complete as it is; any other once it selects
+    something and every place it has to be holds its content.
+    """
+    if not asset.needed:
+        return AssetStatus.COMPLETE
+    selected = (asset.url or asset.upload_hash or asset.youtube_id) is not None
+    if selected and all(holds_content(row, asset) for row in asset.deliveries):
+        return AssetStatus.COMPLETE
+    started = (
+        selected
+        or asset.content_hash is not None
+        or any(shows_something(row) for row in asset.deliveries)
+    )
+    return AssetStatus.PARTIAL if started else AssetStatus.MISSING
+
+
 typed_columns(Asset)
 typed_columns(AssetDelivery)
+
+#: The asset selects something, as SQL.
+SELECTED = or_(
+    col(Asset.url).is_not(None),
+    col(Asset.upload_hash).is_not(None),
+    col(Asset.youtube_id).is_not(None),
+)

@@ -1,11 +1,13 @@
 """Coverage for the application settings route-facing service."""
 
+lazy from unittest.mock import AsyncMock
+
 lazy import pytest
-lazy from pydantic import SecretStr, ValidationError
+lazy from pydantic import SecretStr
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.config import Settings
-lazy from overture.db.models.settings import AppSettings, get_app_settings
+lazy from overture.db.models.settings import AppSettings
 lazy from overture.db.session import Database
 lazy from overture.domain import (
     ArtLanguageFilter,
@@ -16,7 +18,9 @@ lazy from overture.domain import (
     ServerType,
     Workflow,
 )
-lazy from overture.schemas.settings import AppSettingsUpdate
+lazy from overture.integrations.tmdb import TMDBClient
+lazy from overture.media_servers.registry import ProviderRegistry
+lazy from overture.schemas.settings import AppSettingsUpdate, ConnectivityStatusResponse
 lazy from overture.services.needs import AssetNeeds
 lazy from overture.services.settings import SettingsService
 lazy from overture.utils.errors import InvalidRequestError
@@ -27,58 +31,18 @@ lazy from tests.helpers.runtime_helpers import (
 )
 
 
-def settings_service(database: Database, app_config: Settings) -> SettingsService:
+def settings_service(
+    database: Database, app_config: Settings, registry: ProviderRegistry | None = None
+) -> SettingsService:
     """The settings service over *database*, with the configured servers."""
-    registry = attached_registry(app_config)
+    registry = registry or attached_registry(app_config)
     return SettingsService(
         database=database,
         app_config=app_config,
         provider_registry=registry,
         needs=AssetNeeds(database=database, provider_registry=registry),
-        tmdb=FakeTmdbClient(),
+        tmdb=TMDBClient(app_config=app_config),
     )
-
-
-class FakeTmdbClient:
-    def __init__(self, *, connected: bool = True) -> None:
-        self._connected = connected
-
-    async def test_connection(self) -> bool:
-        return self._connected
-
-
-@pytest.mark.parametrize("workflow", ["art", "art_and_themes", "themes"])
-def test_workflow_values(workflow: str) -> None:
-    assert AppSettingsUpdate.model_validate({"workflow": workflow}).workflow == workflow
-
-
-@pytest.mark.parametrize(
-    "policy", ["off", "art", "theme", "art_or_theme", "art_and_theme"]
-)
-def test_auto_unmonitor_values(policy: str) -> None:
-    assert (
-        AppSettingsUpdate.model_validate({"auto_unmonitor": policy}).auto_unmonitor
-        == policy
-    )
-
-
-@pytest.mark.parametrize(
-    "payload",
-    [
-        {"workflow": "invalid"},
-        {"auto_unmonitor": "invalid"},
-        {"default_tab": "art"},
-        {"auto_advance_art_section": True},
-        {"auto_advance_to_theme": True},
-        {"auto_advance_to_next_item": True},
-        {"auto_advance_delay_ms": 300},
-    ],
-)
-def test_workflow_rejects_invalid_and_removed_settings(
-    payload: dict[str, object],
-) -> None:
-    with pytest.raises(ValidationError):
-        AppSettingsUpdate.model_validate(payload)
 
 
 async def test_get_settings_creates_default_row(
@@ -107,28 +71,6 @@ async def test_get_settings_creates_default_row(
         result.collection_delete_when_inactive,
     ) == (2, True, [], ArtStyle.DARK, True, True, True)
     assert (result.radarr_search, result.sonarr_search) == (False, False)
-
-
-async def test_get_settings_defaults_skip_tmdb_urls_disabled_even_when_tmdb_configured(
-    db_session: AsyncSession, *, app_config: Settings
-) -> None:
-    app_config.TMDB_READ_ACCESS_TOKEN = SecretStr("a" * 32)
-
-    result = await settings_service(
-        database_for(one_session(db_session)), app_config
-    ).get()
-
-    assert result.skip_media_server_tmdb_urls is False
-
-
-async def test_get_settings_returns_existing_row_without_recreating(
-    db_session: AsyncSession, *, app_config: Settings
-) -> None:
-    database = database_for(one_session(db_session))
-    first = await settings_service(database, app_config).get()
-    second = await settings_service(database, app_config).get()
-
-    assert first.workflow == second.workflow == "art_and_themes"
 
 
 async def test_update_settings_creates_row_when_absent_and_applies_all_fields(
@@ -167,22 +109,18 @@ async def test_update_settings_creates_row_when_absent_and_applies_all_fields(
     assert result.updated_at is not None
 
 
-async def test_update_settings_with_no_fields_preserves_existing_row(
+async def test_null_clears_a_choice_and_an_unsent_field_keeps_its_value(
     db_session: AsyncSession, *, app_config: Settings
 ) -> None:
-    database = database_for(one_session(db_session))
-    await settings_service(database, app_config).get()
+    service = settings_service(database_for(one_session(db_session)), app_config)
+    await service.update(
+        AppSettingsUpdate(radarr_quality_profile_id=4, sonarr_quality_profile_id=5)
+    )
 
-    result = await settings_service(database, app_config).update(AppSettingsUpdate())
+    result = await service.update(AppSettingsUpdate(radarr_quality_profile_id=None))
 
-    assert result.workflow == "art_and_themes"
-    assert result.auto_match_art is False
-
-
-def test_update_schema_rejects_overlong_theme_search_format() -> None:
-    """The length limit is declared on the persisted field, not restated."""
-    with pytest.raises(ValidationError, match="at most 200 characters"):
-        AppSettingsUpdate(theme_search_format="x" * 201)
+    assert result.radarr_quality_profile_id is None
+    assert result.sonarr_quality_profile_id == 5
 
 
 @pytest.mark.parametrize(
@@ -229,18 +167,21 @@ async def test_settings_mapping_includes_environment_fields(
         (1, "jellyfin")
     ]
     assert result.tmdb_configured is True
-    assert result.collections_supported is True
     assert result.collection_themes_unavailable == (
         "Set MEDIA_SERVER_JELLYFIN_COLLECTIONS_PATH to store collection themes"
     )
     assert (result.art_download_workers, result.theme_download_workers) == (3, 2)
 
 
-async def test_get_app_settings_returns_defaults_when_unsaved(
-    db_session: AsyncSession,
+async def test_connectivity_reports_the_media_servers_and_tmdb_apart(
+    monkeypatch: pytest.MonkeyPatch, *, app_config: Settings, database: Database
 ) -> None:
-    settings = await get_app_settings(db_session)
-    assert settings.skip_media_server_tmdb_urls is False
-    assert settings.auto_match_art is False
-    assert settings.disable_media_server_art is False
-    assert settings.workflow == "art_and_themes"
+    configure(app_config, type=ServerType.EMBY)
+    registry = attached_registry(app_config)
+    [provider] = registry.providers()
+    monkeypatch.setattr(provider, "test_connection", AsyncMock(return_value=True))
+    service = settings_service(database, app_config, registry)
+
+    assert await service.connectivity() == ConnectivityStatusResponse(
+        media_server=True, tmdb=False
+    )

@@ -3,9 +3,9 @@
 lazy import asyncio
 lazy from datetime import date
 lazy from pathlib import Path
-lazy from typing import override
+lazy from types import SimpleNamespace
+lazy from typing import Any, override
 
-lazy import httpx2
 lazy import pytest
 
 lazy from overture.config import Settings
@@ -27,45 +27,37 @@ lazy from overture.domain import (
 )
 lazy from overture.media_servers.adapters import ServerTheme
 lazy from overture.media_servers.errors import MediaServerError
-lazy from overture.media_servers.jellyfin import JellyfinProvider
-lazy from overture.media_servers.plex import PlexProvider
+lazy from overture.media_servers.jellyfin.provider import JellyfinProvider
+lazy from overture.media_servers.plex.provider import PlexProvider
 lazy from overture.schemas.audit import (
     AuditRequest,
     AuditResult,
     AuditStatus,
 )
-lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.audit import collection_assets, themes
 lazy from overture.services.audit.compare import audit_target, differences
-lazy from overture.services.audit.context import AuditContext, on_server
+lazy from overture.services.audit.context import (
+    finding,
+    on_servers,
+)
 lazy from overture.services.audit.work import (
     AuditTarget,
-    CollectionAuditTarget,
     plan_collection_audit,
 )
-lazy from overture.services.downloads.theme import DownloadThemeHandler
-lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.servers import copies as server_copies
-lazy from overture.services.storage.assets import AssetStorage
+lazy from overture.services.servers.identity import ServerCopy
 lazy from overture.utils.hashing import compute_bytes_hash
-lazy from overture.utils.time import utc_now
+lazy from tests.helpers.audit_helpers import MakeContext, serving
 lazy from tests.helpers.collection_helpers import stored_collection
 lazy from tests.helpers.factories import seed_theme
-lazy from tests.helpers.http_mock import mock_client_factory
 lazy from tests.helpers.media_servers import (
     TEST_SERVER_ID,
     configure,
     served_item,
     server_of,
 )
-lazy from tests.helpers.publishers import NullEventPublisher
 lazy from tests.helpers.runtime_helpers import (
-    NoopProviderRegistry,
     RecordingPublisher,
-    StaticImageClients,
-    make_local_assets,
-    make_server_copies,
-    unused,
 )
 
 LOCAL_AUDIO = b"local theme audio"
@@ -128,8 +120,8 @@ def hashed(monkeypatch: pytest.MonkeyPatch) -> list[bytes]:
 async def _audit(
     tmp_path: Path,
     *,
-    app_config: Settings,
     database: Database,
+    make_context: MakeContext,
     themes: list[ServerTheme],
     served: bytes | None = None,
     local: bytes = LOCAL_AUDIO,
@@ -158,33 +150,8 @@ async def _audit(
             )
         )
 
-    factory, _ = mock_client_factory(
-        lambda _request: (
-            httpx2.Response(404)
-            if served is None
-            else httpx2.Response(200, content=served)
-        )
-    )
-    image_workers = ImageWorkers(app_config.IMAGE_WORKERS)
-    context = AuditContext(
-        provider_registry=NoopProviderRegistry(ThemeProvider(themes)),
-        asset_storage=AssetStorage(app_config=app_config),
-        local_assets=make_local_assets(
-            app_config=app_config, database=database, image_workers=image_workers
-        ),
-        image_workers=image_workers,
-        database=database,
-        collection_art=unused(CollectionArtService),
-        server_copies=make_server_copies(
-            app_config=app_config,
-            image_clients=StaticImageClients(factory()),
-            config_dir=tmp_path / "config",
-            image_workers=image_workers,
-        ),
-        theme_handler=unused(DownloadThemeHandler),
-        publisher=NullEventPublisher(),
-    )
-    results = await audit_target(AuditTarget(1), context=context)
+    context = make_context(ThemeProvider(themes), transport=serving(served))
+    results = await audit_target(AuditTarget(ServerAsset.THEME, 1), context=context)
     actionable = differences(results)
     return (actionable or results)[0], actionable
 
@@ -199,13 +166,13 @@ async def test_a_served_theme_of_the_local_audio_matches_whatever_its_tags(
     hashed: list[bytes],
     served: bytes,
     *,
-    app_config: Settings,
     database: Database,
+    make_context: MakeContext,
 ) -> None:
     result, actionable = await _audit(
         tmp_path,
-        app_config=app_config,
         database=database,
+        make_context=make_context,
         themes=[PLEX_THEME],
         served=served,
     )
@@ -239,13 +206,13 @@ async def test_a_served_theme_of_other_audio_differs_and_both_files_are_timed(
     reason: str,
     server_duration: float,
     *,
-    app_config: Settings,
     database: Database,
+    make_context: MakeContext,
 ) -> None:
     result, actionable = await _audit(
         tmp_path,
-        app_config=app_config,
         database=database,
+        make_context=make_context,
         themes=[PLEX_THEME],
         served=served,
     )
@@ -263,11 +230,11 @@ async def test_a_served_theme_of_other_audio_differs_and_both_files_are_timed(
 async def test_a_theme_that_cannot_be_downloaded_is_unknown(
     tmp_path: Path,
     *,
-    app_config: Settings,
     database: Database,
+    make_context: MakeContext,
 ) -> None:
     result, actionable = await _audit(
-        tmp_path, app_config=app_config, database=database, themes=[PLEX_THEME]
+        tmp_path, database=database, make_context=make_context, themes=[PLEX_THEME]
     )
 
     assert actionable == [result]
@@ -280,13 +247,13 @@ async def test_a_theme_that_cannot_be_downloaded_is_unknown(
 async def test_a_served_theme_without_readable_audio_is_unknown(
     tmp_path: Path,
     *,
-    app_config: Settings,
     database: Database,
+    make_context: MakeContext,
 ) -> None:
     result, actionable = await _audit(
         tmp_path,
-        app_config=app_config,
         database=database,
+        make_context=make_context,
         themes=[PLEX_THEME],
         served=UNREADABLE,
     )
@@ -302,13 +269,13 @@ async def test_a_local_theme_without_readable_audio_is_unknown_without_download(
     tmp_path: Path,
     hashed: list[bytes],
     *,
-    app_config: Settings,
     database: Database,
+    make_context: MakeContext,
 ) -> None:
     result, actionable = await _audit(
         tmp_path,
-        app_config=app_config,
         database=database,
+        make_context=make_context,
         themes=[PLEX_THEME],
         served=LOCAL_AUDIO,
         local=UNREADABLE,
@@ -325,14 +292,14 @@ async def test_a_theme_played_from_the_local_path_matches_without_reading_it(
     probed: list[bytes],
     hashed: list[bytes],
     *,
-    app_config: Settings,
     database: Database,
+    make_context: MakeContext,
 ) -> None:
     local = tmp_path / "Movie (2000)" / "theme.mp3"
     result, actionable = await _audit(
         tmp_path,
-        app_config=app_config,
         database=database,
+        make_context=make_context,
         themes=[ServerTheme(id="t1", path=str(local), duration=9.0)],
     )
 
@@ -343,13 +310,17 @@ async def test_a_theme_played_from_the_local_path_matches_without_reading_it(
 
 
 async def test_a_theme_played_from_another_path_differs_whatever_its_length(
-    tmp_path: Path, probed: list[bytes], *, app_config: Settings, database: Database
+    tmp_path: Path,
+    probed: list[bytes],
+    *,
+    database: Database,
+    make_context: MakeContext,
 ) -> None:
     other = tmp_path / "Movie (2000)" / "theme-music" / "extra.mp3"
     result, actionable = await _audit(
         tmp_path,
-        app_config=app_config,
         database=database,
+        make_context=make_context,
         themes=[ServerTheme(id="t1", path=str(other), duration=61.0)],
     )
 
@@ -365,12 +336,12 @@ async def test_a_theme_played_from_another_path_differs_whatever_its_length(
 
 @pytest.mark.usefixtures("probed")
 async def test_a_theme_without_a_reported_file_is_unknown(
-    tmp_path: Path, *, app_config: Settings, database: Database
+    tmp_path: Path, *, database: Database, make_context: MakeContext
 ) -> None:
     result, actionable = await _audit(
         tmp_path,
-        app_config=app_config,
         database=database,
+        make_context=make_context,
         themes=[ServerTheme(id="t1", path=None, duration=60.0)],
     )
 
@@ -381,10 +352,10 @@ async def test_a_theme_without_a_reported_file_is_unknown(
 
 @pytest.mark.usefixtures("probed")
 async def test_a_missing_server_theme_shows_the_local_duration(
-    tmp_path: Path, *, app_config: Settings, database: Database
+    tmp_path: Path, *, database: Database, make_context: MakeContext
 ) -> None:
     result, actionable = await _audit(
-        tmp_path, app_config=app_config, database=database, themes=[]
+        tmp_path, database=database, make_context=make_context, themes=[]
     )
 
     assert actionable == [result]
@@ -393,12 +364,16 @@ async def test_a_missing_server_theme_shows_the_local_duration(
 
 
 async def test_the_recorded_length_of_an_unchanged_file_is_not_probed_again(
-    tmp_path: Path, probed: list[bytes], *, app_config: Settings, database: Database
+    tmp_path: Path,
+    probed: list[bytes],
+    *,
+    database: Database,
+    make_context: MakeContext,
 ) -> None:
     result, _ = await _audit(
         tmp_path,
-        app_config=app_config,
         database=database,
+        make_context=make_context,
         themes=[],
         recorded_duration=75,
     )
@@ -408,12 +383,16 @@ async def test_the_recorded_length_of_an_unchanged_file_is_not_probed_again(
 
 
 async def test_a_file_changed_since_it_was_recorded_is_probed(
-    tmp_path: Path, probed: list[bytes], *, app_config: Settings, database: Database
+    tmp_path: Path,
+    probed: list[bytes],
+    *,
+    database: Database,
+    make_context: MakeContext,
 ) -> None:
     result, _ = await _audit(
         tmp_path,
-        app_config=app_config,
         database=database,
+        make_context=make_context,
         themes=[],
         recorded_duration=75,
         recorded_size=1,
@@ -465,7 +444,6 @@ async def test_a_file_changed_since_it_was_recorded_is_probed(
     ],
 )
 async def test_plex_collection_theme_audit_checks_served_audio_and_updates_delivery(
-    tmp_path: Path,
     probed: list[bytes],
     hashed: list[bytes],
     themes: list[ServerTheme],
@@ -476,6 +454,7 @@ async def test_plex_collection_theme_audit_checks_served_audio_and_updates_deliv
     *,
     app_config: Settings,
     database: Database,
+    make_context: MakeContext,
 ) -> None:
     del probed, hashed
 
@@ -492,7 +471,6 @@ async def test_plex_collection_theme_audit_checks_served_audio_and_updates_deliv
             server_item_id="box",
             media_type=MediaType.MOVIE,
             title="Saga",
-            last_synced_at=utc_now(),
         )
         seed_theme(
             row,
@@ -524,37 +502,20 @@ async def test_plex_collection_theme_audit_checks_served_audio_and_updates_deliv
         AuditRequest(check_collections=True),
         database=database,
         today=date(2026, 1, 1),
-    ) == [CollectionAuditTarget(1, ServerAsset.THEME)]
+    ) == [AuditTarget(ServerAsset.THEME, collection_id=1)]
 
     publisher = RecordingPublisher()
-    factory, _ = mock_client_factory(lambda _req: httpx2.Response(200, content=served))
-    image_workers = ImageWorkers(app_config.IMAGE_WORKERS)
-    context = AuditContext(
-        provider_registry=NoopProviderRegistry(
-            PlexCollectionProvider(
-                server=server_of(app_config),
-                server_id=TEST_SERVER_ID,
-                app_config=app_config,
-            )
-        ),
-        asset_storage=AssetStorage(app_config=app_config),
-        local_assets=make_local_assets(
-            app_config=app_config, database=database, image_workers=image_workers
-        ),
-        image_workers=image_workers,
-        server_copies=make_server_copies(
+    context = make_context(
+        PlexCollectionProvider(
+            server=server_of(app_config),
+            server_id=TEST_SERVER_ID,
             app_config=app_config,
-            image_clients=StaticImageClients(factory()),
-            config_dir=tmp_path / "config",
-            image_workers=image_workers,
         ),
-        database=database,
-        collection_art=unused(CollectionArtService),
+        transport=serving(served),
         publisher=publisher,
-        theme_handler=unused(DownloadThemeHandler),
     )
     [result] = await audit_target(
-        CollectionAuditTarget(1, ServerAsset.THEME), context=context
+        AuditTarget(ServerAsset.THEME, collection_id=1), context=context
     )
     assert result.status is expected_status
     async with database.read_session() as session:
@@ -588,6 +549,7 @@ async def test_jellyfin_collection_theme_audit_inspects_folder_and_updates_deliv
     *,
     app_config: Settings,
     database: Database,
+    make_context: MakeContext,
 ) -> None:
     del probed
     folder = tmp_path / "Saga [boxset]"
@@ -605,7 +567,6 @@ async def test_jellyfin_collection_theme_audit_inspects_folder_and_updates_deliv
             media_type=MediaType.MOVIE,
             title="Saga",
             server_path="/config/collections/Saga [boxset]",
-            last_synced_at=utc_now(),
         )
         seed_theme(
             row,
@@ -625,34 +586,16 @@ async def test_jellyfin_collection_theme_audit_inspects_folder_and_updates_deliv
         theme_path.write_bytes(disk_bytes)
 
     publisher = RecordingPublisher()
-    factory, _ = mock_client_factory(lambda _req: httpx2.Response(404))
-    image_workers = ImageWorkers(app_config.IMAGE_WORKERS)
-    context = AuditContext(
-        provider_registry=NoopProviderRegistry(
-            JellyfinProvider(
-                server=server_of(app_config, ServerType.JELLYFIN),
-                server_id=TEST_SERVER_ID,
-                app_config=app_config,
-            )
-        ),
-        asset_storage=AssetStorage(app_config=app_config),
-        local_assets=make_local_assets(
-            app_config=app_config, database=database, image_workers=image_workers
-        ),
-        image_workers=image_workers,
-        server_copies=make_server_copies(
+    context = make_context(
+        JellyfinProvider(
+            server=server_of(app_config, ServerType.JELLYFIN),
+            server_id=TEST_SERVER_ID,
             app_config=app_config,
-            image_clients=StaticImageClients(factory()),
-            config_dir=tmp_path / "config",
-            image_workers=image_workers,
         ),
-        database=database,
-        collection_art=unused(CollectionArtService),
         publisher=publisher,
-        theme_handler=unused(DownloadThemeHandler),
     )
     [result] = await audit_target(
-        CollectionAuditTarget(1, ServerAsset.THEME), context=context
+        AuditTarget(ServerAsset.THEME, collection_id=1), context=context
     )
     assert result.status is expected_status
     async with database.read_session() as session:
@@ -673,8 +616,8 @@ async def test_local_theme_reuses_recorded_fingerprint_until_file_changes(
     probed: list[bytes],
     hashed: list[bytes],
     *,
-    app_config: Settings,
     database: Database,
+    make_context: MakeContext,
 ) -> None:
     del probed
     folder = tmp_path / "Movie (2000)"
@@ -704,59 +647,45 @@ async def test_local_theme_reuses_recorded_fingerprint_until_file_changes(
         )
         session.add(item)
 
-    factory, _ = mock_client_factory(
-        lambda _request: httpx2.Response(200, content=RETAGGED_AUDIO)
-    )
-    image_workers = ImageWorkers(app_config.IMAGE_WORKERS)
-    context = AuditContext(
-        provider_registry=NoopProviderRegistry(ThemeProvider([PLEX_THEME])),
-        asset_storage=AssetStorage(app_config=app_config),
-        local_assets=make_local_assets(
-            app_config=app_config, database=database, image_workers=image_workers
-        ),
-        image_workers=image_workers,
-        database=database,
-        collection_art=unused(CollectionArtService),
-        server_copies=make_server_copies(
-            app_config=app_config,
-            image_clients=StaticImageClients(factory()),
-            config_dir=tmp_path / "config",
-            image_workers=image_workers,
-        ),
-        theme_handler=unused(DownloadThemeHandler),
-        publisher=NullEventPublisher(),
+    context = make_context(
+        ThemeProvider([PLEX_THEME]), transport=serving(RETAGGED_AUDIO)
     )
 
-    [result] = await audit_target(AuditTarget(1), context=context)
+    [result] = await audit_target(AuditTarget(ServerAsset.THEME, 1), context=context)
     assert result.status is AuditStatus.THEME_MATCH
     assert hashed == [RETAGGED_AUDIO]
 
     hashed.clear()
     theme.write_bytes(RETAGGED_AUDIO)
-    [changed] = await audit_target(AuditTarget(1), context=context)
+    [changed] = await audit_target(AuditTarget(ServerAsset.THEME, 1), context=context)
     assert changed.status is AuditStatus.THEME_MATCH
     assert hashed == [RETAGGED_AUDIO, RETAGGED_AUDIO]
 
 
 async def test_a_server_that_fails_leaves_what_another_found() -> None:
-    plex = AuditResult(
+    about = AuditResult(
         kind="theme",
         art_type=ServerAsset.THEME,
         status=AuditStatus.ERROR,
         title="Movie",
-        server="Plex",
     )
-    jellyfin = plex.model_copy(update={"server": "Jellyfin"})
 
-    async def failing() -> list[AuditResult]:
-        raise MediaServerError("Could not reach Plex")
+    def copy(server_id: int, title: str) -> ServerCopy:
+        provider: Any = SimpleNamespace(
+            server_id=server_id, server=SimpleNamespace(title=title)
+        )
+        return ServerCopy(provider, f"s{server_id}")
 
-    async def matching() -> list[AuditResult]:
-        return [jellyfin.model_copy(update={"status": AuditStatus.THEME_MATCH})]
+    async def compare(result: AuditResult, copy: ServerCopy) -> list[AuditResult]:
+        if copy.provider.server_id == 1:
+            raise MediaServerError("Could not reach Plex")
+        return [finding(result, AuditStatus.THEME_MATCH, "Same file")]
 
-    found = [*await on_server(plex, failing()), *await on_server(jellyfin, matching())]
+    found = await on_servers(about, [copy(1, "Plex"), copy(2, "Jellyfin")], compare)
 
-    assert [(each.server, each.status, each.reason) for each in found] == [
-        ("Plex", AuditStatus.ERROR, "Could not reach Plex"),
-        ("Jellyfin", AuditStatus.THEME_MATCH, None),
+    assert [
+        (each.server, each.server_item_id, each.status, each.reason) for each in found
+    ] == [
+        ("Plex", "s1", AuditStatus.ERROR, "Could not reach Plex"),
+        ("Jellyfin", "s2", AuditStatus.THEME_MATCH, "Same file"),
     ]

@@ -1,12 +1,13 @@
 <script lang="ts">
   import {
     ART_SOURCE_LABELS,
+    CURRENT_SELECTION,
     MATCH_THRESHOLD_MAX,
     PERFECT_MATCH_ONLY,
   } from "../../../generated/settings";
   import type { AssetsForm } from "../../features/operations/assetsForm.svelte";
   import { SOURCE_ORDER_NOTE } from "../../features/operations/assetsPopup";
-  import { distanceBand } from "../../utils/artwork/matchStatus";
+  import { distanceBand } from "../../utils/artwork/matchDistance";
   import ArtTypeOptions from "./ArtTypeOptions.svelte";
   import SourceOrderList from "./SourceOrderList.svelte";
   import WorkflowCard from "./WorkflowCard.svelte";
@@ -21,7 +22,7 @@
   <WorkflowSection label="Types">
     <!-- Collections have no seasons, so only a show library offers season art. -->
     <ArtTypeOptions
-      selected={config.artTypes}
+      selected={form.artTypesToRun}
       enabled={form.hasSelectedLibraries}
       hasShows={form.hasShowLibraries}
       offersSeasons={!form.collectionScope || form.hasShowLibraries}
@@ -31,14 +32,13 @@
 
   <WorkflowSection label="Sources" note={SOURCE_ORDER_NOTE}>
     <SourceOrderList
-      sourceOrder={config.artSourceOrder}
-      selectedSources={config.selectedArtSources}
-      required={form.requiredSources}
+      sourceOrder={form.artSources.order}
+      selectedSources={form.artSources.chosen}
+      required={[CURRENT_SELECTION]}
       labels={ART_SOURCE_LABELS}
       unavailable={form.unavailableSources}
-      storageKey="art"
-      ontoggle={(source) => form.toggleArtSource(source)}
-      onmove={(source, target) => form.moveArtSource(source, target)}
+      ontoggle={form.artSources.toggle}
+      onmove={form.artSources.move}
     />
   </WorkflowSection>
 
@@ -50,14 +50,14 @@
         min={PERFECT_MATCH_ONLY}
         max={MATCH_THRESHOLD_MAX}
         bind:value={config.threshold}
-        disabled={!form.localArtMatchingEnabled}
+        disabled={!form.artSources.active.includes("local_art_matching")}
         class="flex-1"
       />
       {#if config.threshold === PERFECT_MATCH_ONLY}
-        <span class="badge badge-success">Perfect match</span>
+        <span class="badge" data-tone="success">Perfect match</span>
       {:else}
         {const band = $derived(distanceBand(config.threshold))}
-        <span class={["badge", `badge-${band.tone}`]}>
+        <span class="badge" data-tone={band.tone}>
           {config.threshold} - {band.label}
         </span>
       {/if}

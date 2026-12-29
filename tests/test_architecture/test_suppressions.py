@@ -1,8 +1,8 @@
 """Every suppressed check says why it does not apply.
 
-A suppression names its rule and its reason, after ``--`` on the line or in
-a comment directly above the lines it covers, so a reader can tell whether
-it still holds. Generated code, which no one edits, is left out.
+A suppression names its rule and its reason, after ``--`` on its line, so a
+reader can tell whether it still holds. Generated code, which no one edits, is
+left out.
 """
 
 lazy import re
@@ -23,27 +23,15 @@ SOURCES = {
     "frontend/scripts": "*.ts",
 }
 GENERATED = ("frontend/src/generated/", "src/overture/frontend/")
-COMMENT = ("#", "//", "/*", "*", "<!--")
 
 
 def _unexplained(path: Path) -> list[str]:
     lines = path.read_text(encoding="utf-8").splitlines()
-    found: list[str] = []
-    for number, line in enumerate(lines):
-        match = SUPPRESSION.search(line)
-        if match is None or " -- " in line[match.start() :]:
-            continue
-        above = number - 1
-        # A reason above a run of suppressed lines, blank lines between
-        # import groups included, covers each of them.
-        while above >= 0 and (
-            SUPPRESSION.search(lines[above])
-            or (not lines[above].strip() and SUPPRESSION.search(lines[above - 1]))
-        ):
-            above -= 1
-        if above < 0 or not lines[above].strip().startswith(COMMENT):
-            found.append(f"{path.relative_to(ROOT)}:{number + 1}")
-    return found
+    return [
+        f"{path.relative_to(ROOT)}:{number}"
+        for number, line in enumerate(lines, 1)
+        if (match := SUPPRESSION.search(line)) and " -- " not in line[match.start() :]
+    ]
 
 
 def test_every_suppression_says_why() -> None:
@@ -58,4 +46,4 @@ def test_every_suppression_says_why() -> None:
     ]
     assert len(paths) > 500
     unexplained = [line for path in paths for line in _unexplained(path)]
-    assert unexplained == [], "Say why after `--`, or in a comment above"
+    assert unexplained == [], "Say why after `--`"

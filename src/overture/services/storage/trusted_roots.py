@@ -33,16 +33,11 @@ def _resolve_roots(folder_paths: list[str]) -> list[str]:
     return sorted(roots)
 
 
-async def trusted_media_roots(database: Database) -> list[str]:
-    """Resolve filesystem roots after releasing the database connection."""
-    async with database.read_session() as session:
-        folder_paths = await MediaItemRepository(session).folder_paths()
-    return await owned_thread(_resolve_roots, folder_paths)
-
-
 async def require_trusted_media_roots(database: Database) -> list[str]:
     """Return trusted media roots or raise a public authorization error."""
-    roots = await trusted_media_roots(database)
+    async with database.read_session() as session:
+        folder_paths = await MediaItemRepository(session).folder_paths()
+    roots = await owned_thread(_resolve_roots, folder_paths)
     if not roots:
         raise ForbiddenError(
             "No trusted media roots are available. Run a library sync first.",

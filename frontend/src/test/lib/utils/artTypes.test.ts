@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { assetsInScope } from "../../../lib/utils/artTypes";
+import { artSlot, assetsInScope, slotArtType, slotSeason } from "../../../lib/utils/artTypes";
+
+it.each([
+  ["poster", null, "poster"],
+  ["background", null, "background"],
+  ["season_poster", null, "seasons"],
+  ["season_poster", 0, "season:0"],
+] as const)("names the slot of a %s of season %s", (artType, seasonNum, slot) => {
+  expect(artSlot(artType, seasonNum)).toBe(slot);
+  expect(slotArtType(slot)).toBe(artType);
+  expect(slotSeason(slot)).toBe(seasonNum);
+});
 
 describe("assetsInScope", () => {
   it("keeps nothing when the scope selects nothing", () => {

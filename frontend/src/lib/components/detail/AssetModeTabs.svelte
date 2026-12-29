@@ -2,24 +2,23 @@
   import Image from "@lucide/svelte/icons/image";
   import Music from "@lucide/svelte/icons/music";
   import type { StatusTone } from "../../utils/sidebar/sidebarShared";
-  import type { AssetMode } from "../../utils/artTypes";
+  import type { CollectionView } from "../../router/routes";
+  import type { Slot } from "../../utils/artTypes";
   import StatusTab from "../ui/StatusTab.svelte";
   let {
-    mode,
+    view,
     artStatus,
     themeStatus,
-    onart,
-    onthemes,
+    onselect,
     onclearart = null,
     oncleartheme = null,
     artBusy = false,
     themeBusy = false,
   }: {
-    mode: AssetMode | "configure";
+    view: CollectionView;
     artStatus: StatusTone | null;
     themeStatus: StatusTone | null;
-    onart: () => void;
-    onthemes: () => void;
+    onselect: (slot: Slot) => void;
     onclearart?: (() => void) | null;
     oncleartheme?: (() => void) | null;
     artBusy?: boolean;
@@ -30,9 +29,9 @@
 <StatusTab
   icon={Image}
   label="Art"
-  active={mode === "art"}
+  active={view !== "configure" && view !== "theme"}
   status={artStatus}
-  onselect={onart}
+  onselect={() => onselect("poster")}
   clearLabel="Clear all art"
   onclear={onclearart}
   clearDisabled={artBusy}
@@ -40,9 +39,9 @@
 <StatusTab
   icon={Music}
   label="Themes"
-  active={mode === "themes"}
+  active={view === "theme"}
   status={themeStatus}
-  onselect={onthemes}
+  onselect={() => onselect("theme")}
   clearLabel="Clear theme"
   onclear={oncleartheme}
   clearDisabled={themeBusy}

@@ -1,7 +1,6 @@
 /** State for the audit job. */
 import { ASSET_LABELS, AUDIT_STATUS_LABELS } from "../../generated/settings";
-import type { ArtType } from "../../generated/rest/types.gen";
-import type { AuditResult } from "../../generated/ws";
+import type { AuditResult } from "../../generated/rest/types.gen";
 
 import { CollectingJobState, type Selectable } from "./collectingJobState.svelte";
 import { settingsState } from "./settingsState.svelte";
@@ -9,57 +8,14 @@ import { settingsState } from "./settingsState.svelte";
 export type SelectableAuditResult = Selectable<AuditResult>;
 
 /**
- * Whether a fix can act on an art row: one not yet fixed that names the server
- * copy to fix. A row naming no server, such as a missing local file, has
- * nothing there to fix.
+ * Whether a fix can act on a finding: one not yet fixed that names the server
+ * copy to fix, as a missing local file does not. A theme's server must also be
+ * able to say it holds one.
  */
-export function fixableArtResult<T extends AuditResult>(
-  result: T,
-): result is T & { art_type: ArtType; server_id: number } {
-  return (
-    result.kind === "art" &&
-    !result.refreshed &&
-    result.server_id != null &&
-    result.art_type !== "theme"
-  );
-}
-
-/** The same for a theme row, whose server must also be able to say it holds one. */
-export function fixableThemeResult<T extends AuditResult>(
-  result: T,
-): result is T & { server_id: number; server_item_id: string } {
-  return (
-    result.kind === "theme" &&
-    !result.refreshed &&
-    result.server_id != null &&
-    !!result.server_item_id &&
-    result.status !== "theme_unknown" &&
-    (result.item_id != null || result.collection_id != null)
-  );
-}
-
-/** Stable key identifying one audit row across result pages and fix runs. */
-export function auditRowKey(
-  result: Pick<
-    AuditResult,
-    | "kind"
-    | "item_id"
-    | "collection_id"
-    | "season_id"
-    | "art_type"
-    | "server_id"
-    | "server_item_id"
-    | "theme_id"
-  >,
-): string {
-  const server = result.server_id ?? "";
-  if (result.collection_id) {
-    return `collection:${result.collection_id}:${result.art_type}:${server}`;
-  }
-  if (result.kind === "theme") {
-    return `theme:${result.item_id}:${result.server_item_id ?? ""}:${result.theme_id ?? ""}:${server}`;
-  }
-  return `art:${result.item_id}:${result.season_id ?? ""}:${result.art_type}:${server}`;
+function fixable(result: AuditResult): boolean {
+  if (result.refreshed || result.server_id == null) return false;
+  if (result.kind === "art") return true;
+  return !!result.server_item_id && result.status !== "theme_unknown";
 }
 
 /** The group of the results about one media server, named as it is configured now. */
@@ -80,15 +36,8 @@ class AuditState extends CollectingJobState<AuditResult> {
         ...Object.keys(ASSET_LABELS).map((type) => `type:${type}`),
         ...Object.keys(AUDIT_STATUS_LABELS).map((status) => `status:${status}`),
       ],
-      actionable: (result) => fixableArtResult(result) || fixableThemeResult(result),
+      actionable: fixable,
     });
-  }
-
-  /** Forget the last fix outcome of the rows *keys* names, as a new fix begins. */
-  clearRefreshErrors(keys: ReadonlySet<string>) {
-    this.items = this.items.map((result) =>
-      keys.has(auditRowKey(result)) ? { ...result, refresh_error: null } : result,
-    );
   }
 }
 

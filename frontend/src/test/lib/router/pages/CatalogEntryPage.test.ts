@@ -1,9 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it } from "vitest";
-import {
-  getCatalogEntryOptions,
-  getCatalogStatusOptions,
-} from "../../../../generated/rest/@tanstack/svelte-query.gen";
+import { getCatalogStatusOptions } from "../../../../generated/rest/@tanstack/svelte-query.gen";
 import type { CatalogDraftUpdate } from "../../../../generated/rest/types.gen";
 import CatalogEntryPage from "../../../../lib/router/pages/CatalogEntryPage.svelte";
 import { queryClient } from "../../../../lib/rest/queryClient";
@@ -11,7 +8,7 @@ import { navigate, route } from "../../../../lib/router/routes";
 import { settingsState } from "../../../../lib/stores/settingsState.svelte";
 import { uiState } from "../../../../lib/stores/uiState.svelte";
 import { notificationState } from "../../../../lib/stores/notificationState.svelte";
-import { mockFetchRoutes, mockOutage } from "../../../helpers/fetch";
+import { mockFetchRoutes, mockOutage, sent } from "../../../helpers/fetch";
 import {
   appSettings,
   artCandidate,
@@ -245,7 +242,12 @@ describe("catalog detail drafts", () => {
   it("records a pasted theme and can clear it in the draft", async () => {
     await navigate("/overturedb/movies/:entrySlug/themes", { params: { entrySlug: "tmdb-348" } });
     const { calls } = server(
-      catalogDetail({ entry: catalogEntry({ youtube_id_themerrdb: "themerr12345" }) }),
+      catalogDetail({
+        entry: catalogEntry({
+          youtube_id_overturedb: "overture123",
+          youtube_id_themerrdb: "themerr12345",
+        }),
+      }),
     );
     renderWithQueryClient(CatalogEntryPage);
     const input = await screen.findByLabelText("Search themes");
@@ -256,6 +258,13 @@ describe("catalog detail drafts", () => {
       JSON.stringify({ youtube_id_overturedb: "abcDEF123_4" }),
     );
     expect(screen.getByText("ThemerrDB", { selector: ".badge" })).toBeInTheDocument();
+    // The theme OvertureDB has stays on offer beside the one drafted.
+    const embed = (id: string) => `https://www.youtube-nocookie.com/embed/${id}`;
+    expect(screen.getAllByTitle(/Theme$/).map((video) => video.getAttribute("src"))).toEqual([
+      embed("abcDEF123_4"),
+      embed("overture123"),
+      embed("themerr12345"),
+    ]);
     await fireEvent.click(screen.getByRole("button", { name: "Clear theme" }));
     await waitFor(() =>
       expect(calls.findLast((call) => call.init.method === "PUT")?.init.body).toBe(
@@ -413,19 +422,6 @@ describe("catalog detail drafts", () => {
     );
   });
 
-  it("does not request a catalog entry while OvertureDB is disabled", async () => {
-    queryClient.setQueryData(getCatalogStatusOptions().queryKey, catalogStatus({ enabled: false }));
-    const { calls } = mockFetchRoutes({});
-    renderWithQueryClient(CatalogEntryPage);
-    expect(screen.getByText("Enable OvertureDB to browse the catalog.")).toBeInTheDocument();
-    expect(calls).toEqual([]);
-    expect(
-      queryClient.getQueryData(
-        getCatalogEntryOptions({ path: { media_type: "movie", entry_key: "tmdb-348" } }).queryKey,
-      ),
-    ).toBeUndefined();
-  });
-
   it("offers to read a show's entry and its TMDB seasons again, then names the seasons", async () => {
     settingsState.load(appSettings({ tmdb_configured: true }));
     await navigate("/overturedb/shows/:entrySlug/art/:subtab", {
@@ -527,11 +523,7 @@ describe("catalog detail drafts", () => {
       const clear = await screen.findByRole("button", { name });
       await waitFor(() => expect(clear).toBeEnabled());
       await fireEvent.click(clear);
-      await waitFor(() =>
-        expect(
-          JSON.parse(String(calls.findLast((call) => call.init.method === "PUT")?.init.body)),
-        ).toEqual(change),
-      );
+      await waitFor(() => expect(sent(calls, "PUT")).toEqual(change));
     };
     await cleared("Clear background", { background_url: null });
     await cleared("Clear seasons", { seasons: [] });

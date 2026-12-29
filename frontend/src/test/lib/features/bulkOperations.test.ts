@@ -1,8 +1,12 @@
 import { expect, it, vi } from "vitest";
-import { createNotifier, type Notifier } from "../../../lib/stores/notificationState.svelte";
+import {
+  createNotifier,
+  notificationState,
+  type Notifier,
+} from "../../../lib/stores/notificationState.svelte";
 import {
   describeFailures,
-  reportBulk,
+  reportOutcome,
   runBulkCollections,
 } from "../../../lib/features/bulkOperations";
 
@@ -24,19 +28,23 @@ it("leaves reasons past the third to the log, and names records it does not know
       { id: 1, title: "Alien" },
     ]),
   ).toBe("Alien: First; 2: Second; 3: Third; 2 more reasons in the log");
+  expect(describeFailures({ 1: "Gone", 2: "Gone", 3: "Gone", 4: "Gone", 5: "Gone" }, [])).toBe(
+    "1, 2, 3, and 2 more: Gone",
+  );
 });
 
 it("says nothing when the user cancels, and why when the request itself fails", async () => {
   const feedback: Notifier = createNotifier();
   const success = vi.spyOn(feedback, "success");
-  const error = vi.spyOn(feedback, "error");
 
-  await reportBulk(feedback, [], "Bulk operation failed", async () => null);
+  await reportOutcome(feedback, [], "Bulk operation failed", async () => null);
   expect(success).not.toHaveBeenCalled();
-  expect(error).not.toHaveBeenCalled();
+  expect(notificationState.toasts).toEqual([]);
 
-  await reportBulk(feedback, [], "Bulk operation failed", async () => {
+  await reportOutcome(feedback, [], "Bulk operation failed", async () => {
     throw new Error("Could not reach Overture");
   });
-  expect(error).toHaveBeenCalledExactlyOnceWith("Could not reach Overture");
+  expect(notificationState.toasts.map((toast) => toast.message)).toEqual([
+    "Could not reach Overture",
+  ]);
 });

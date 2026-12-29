@@ -65,13 +65,13 @@ class CollectionPolicy:
     visible_library: bool
     sort_title_format: str
     summary_format: str
-    active_start_mmdd: str | None = None
-    active_end_mmdd: str | None = None
-    delete_when_inactive: bool = False
-    request_missing: bool = False
-    member_label: str | None = None
-    arr_tag: str | None = None
-    home_order: int | None = None
+    active_start_mmdd: str | None
+    active_end_mmdd: str | None
+    delete_when_inactive: bool
+    request_missing: bool
+    member_label: str | None
+    arr_tag: str | None
+    home_order: int | None
 
     @property
     def contributed_style(self) -> CollectionPosterStyle:

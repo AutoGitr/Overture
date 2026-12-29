@@ -16,7 +16,7 @@ lazy from overture.config import Settings
 lazy from overture.db import metadata
 lazy from overture.db.session import Database
 lazy from overture.main import create_app
-lazy from overture.runtime import build_runtime
+lazy from overture.runtime import RuntimeServices
 lazy from overture.services.auth.service import AuthService
 lazy from tests.helpers.oidc_provider import TestOIDCProvider
 
@@ -62,8 +62,8 @@ def create_browser_app() -> FastAPI:
     database = Database(
         f"sqlite+aiosqlite:///{Path(directory.name).as_posix()}/test.db"
     )
-    runtime = build_runtime(
-        app_settings=config,
+    runtime = RuntimeServices(
+        config,
         database=database,
         config_dir=Path(directory.name),
     )

@@ -43,9 +43,3 @@ def upgrade() -> None:
     # batch rebuilds the table, so the default goes only once the row holds it.
     with op.batch_alter_table("app_settings") as batch:
         batch.alter_column("mediux_art", server_default=None)
-
-
-def downgrade() -> None:
-    with op.batch_alter_table("app_settings") as batch:
-        batch.drop_column("mediux_art")
-    _rename_language_filter("art_language_filter", "tmdb_language_filter")

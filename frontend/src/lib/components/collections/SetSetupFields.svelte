@@ -1,9 +1,8 @@
 <script lang="ts">
-  import { TEXT_LIMITS } from "../../../generated/settings";
-  import type { CollectionDimensionRead } from "../../../generated/rest/types.gen";
-  import type { SetGenerator } from "../../features/collections/collectionFormShared.svelte";
+  import { DIMENSION_LABELS, TEXT_LIMITS } from "../../../generated/settings";
+  import type { CollectionDimensionRead, SetDimension } from "../../../generated/rest/types.gen";
   import FieldRow from "../ui/FieldRow.svelte";
-  import SetDimensionField from "./SetDimensionField.svelte";
+  import Select from "../ui/Select.svelte";
 
   let {
     dimension,
@@ -11,8 +10,8 @@
     dimensions,
     onchoose,
   }: {
-    dimension: SetGenerator["dimension"];
-    titleFormat: SetGenerator["title_format"];
+    dimension: SetDimension;
+    titleFormat: string;
     dimensions: CollectionDimensionRead[];
     onchoose: (dimension: CollectionDimensionRead) => void;
   } = $props();
@@ -21,7 +20,18 @@
 </script>
 
 <!-- What a set splits by, and how it titles each collection. -->
-<SetDimensionField value={dimension} {dimensions} {onchoose} />
+<FieldRow label="Split by" for="{id}-dimension">
+  <Select
+    id="{id}-dimension"
+    options={dimensions.map((entry) => ({
+      value: entry.dimension,
+      label: entry.label,
+      choose: () => onchoose(entry),
+    }))}
+    placeholder="{DIMENSION_LABELS[dimension]} (not offered for these libraries)"
+    value={dimension}
+  />
+</FieldRow>
 <FieldRow
   label="Title template"
   for="{id}-title"

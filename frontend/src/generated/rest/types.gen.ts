@@ -65,6 +65,11 @@ export type ApiKeyRead = {
 };
 
 /**
+ * A tag an operation carries.
+ */
+export type ApiTag = 'art' | 'assets' | 'audit' | 'auth' | 'backups' | 'catalog' | 'collections' | 'health' | 'job-snapshots' | 'library' | 'library-filters' | 'media-server' | 'notifications' | 'realtime' | 'renamer' | 'schedules' | 'settings' | 'stats' | 'sync' | 'themes' | 'tmdb';
+
+/**
  * AppSettingsRead
  *
  * Schema for reading settings.
@@ -167,10 +172,6 @@ export type AppSettingsRead = {
      */
     collection_visible_shared: boolean;
     /**
-     * Collections Supported
-     */
-    collections_supported: boolean;
-    /**
      * Disable Media Server Art
      */
     disable_media_server_art: boolean;
@@ -262,126 +263,123 @@ export type AppSettingsRead = {
  *
  * Schema for updating settings.
  *
- * Every field of :class:`AppSettingsBase` is here as optional: only the ones
- * a request actually sends are applied, which is what
- * ``model_dump(exclude_unset=True)`` gives the service. Each field takes its
- * range from the persisted model below, so the schema states it, and a test
- * keeps the two field lists equal.
+ * Only the settings a request sends are changed. A rule that spans settings
+ * needs the saved values too, so the service checks those.
  */
 export type AppSettingsUpdate = {
-    art_language_filter?: ArtLanguageFilter | null;
-    aspect_ratio_tolerance?: AspectRatioTolerance | null;
-    auto_advance?: AutoAdvance | null;
+    art_language_filter?: ArtLanguageFilter;
+    aspect_ratio_tolerance?: AspectRatioTolerance;
+    auto_advance?: AutoAdvance;
     /**
      * Auto Advance Skip Completed
      */
-    auto_advance_skip_completed?: boolean | null;
+    auto_advance_skip_completed?: boolean;
     /**
      * Auto Match Art
      */
-    auto_match_art?: boolean | null;
+    auto_match_art?: boolean;
     /**
      * Auto Search Themes
      */
-    auto_search_themes?: boolean | null;
-    auto_unmonitor?: AutoUnmonitor | null;
+    auto_search_themes?: boolean;
+    auto_unmonitor?: AutoUnmonitor;
     /**
      * Collection Auto Art
      */
-    collection_auto_art?: Array<AutoArtSource> | null;
+    collection_auto_art?: Array<AutoArtSource>;
     /**
      * Collection Auto Match Theme
      */
-    collection_auto_match_theme?: boolean | null;
+    collection_auto_match_theme?: boolean;
     /**
      * Collection Backgrounds
      */
-    collection_backgrounds?: boolean | null;
+    collection_backgrounds?: boolean;
     /**
      * Collection Delete Below Minimum
      */
-    collection_delete_below_minimum?: boolean | null;
+    collection_delete_below_minimum?: boolean;
     /**
      * Collection Delete When Inactive
      */
-    collection_delete_when_inactive?: boolean | null;
-    collection_filtering_default?: CollectionFiltering | null;
-    collection_generated_style?: ArtStyle | null;
+    collection_delete_when_inactive?: boolean;
+    collection_filtering_default?: CollectionFiltering;
+    collection_generated_style?: ArtStyle;
     /**
      * Collection Generated Title Only
      */
-    collection_generated_title_only?: boolean | null;
+    collection_generated_title_only?: boolean;
     /**
      * Collection Import Unmanaged
      */
-    collection_import_unmanaged?: boolean | null;
+    collection_import_unmanaged?: boolean;
     /**
      * Collection Minimum Items
      */
-    collection_minimum_items?: number | null;
-    collection_mode_default?: CollectionMode | null;
-    collection_order_default?: CollectionOrder | null;
+    collection_minimum_items?: number;
+    collection_mode_default?: CollectionMode;
+    collection_order_default?: CollectionOrder;
     /**
      * Collection Overturedb Posters
      */
-    collection_overturedb_posters?: Array<CollectionPosterStyle> | null;
+    collection_overturedb_posters?: Array<CollectionPosterStyle>;
     /**
      * Collection Request Missing
      */
-    collection_request_missing?: boolean | null;
+    collection_request_missing?: boolean;
     /**
      * Collection Sort Title Format
      */
-    collection_sort_title_format?: string | null;
+    collection_sort_title_format?: string;
     /**
      * Collection Summary Format
      */
-    collection_summary_format?: string | null;
-    collection_sync_mode?: SyncMode | null;
+    collection_summary_format?: string;
+    collection_sync_mode?: SyncMode;
     /**
      * Collection Themes
      */
-    collection_themes?: boolean | null;
+    collection_themes?: boolean;
     /**
      * Collection Visible Home
      */
-    collection_visible_home?: boolean | null;
+    collection_visible_home?: boolean;
     /**
      * Collection Visible Library
      */
-    collection_visible_library?: boolean | null;
+    collection_visible_library?: boolean;
     /**
      * Collection Visible Shared
      */
-    collection_visible_shared?: boolean | null;
+    collection_visible_shared?: boolean;
     /**
      * Disable Media Server Art
      */
-    disable_media_server_art?: boolean | null;
+    disable_media_server_art?: boolean;
     /**
      * Max Duration Seconds
      */
-    max_duration_seconds?: number | null;
+    max_duration_seconds?: number;
     /**
      * Mediux Art
      */
-    mediux_art?: boolean | null;
+    mediux_art?: boolean;
     /**
      * Min Duration Seconds
      */
-    min_duration_seconds?: number | null;
+    min_duration_seconds?: number;
     /**
      * Normalize Theme Loudness
      */
-    normalize_theme_loudness?: boolean | null;
+    normalize_theme_loudness?: boolean;
     /**
      * Overturedb Browse
      */
-    overturedb_browse?: boolean | null;
+    overturedb_browse?: boolean;
     /**
      * Overturedb No Theme
      */
-    overturedb_no_theme?: boolean | null;
+    overturedb_no_theme?: boolean;
     /**
      * Radarr Quality Profile Id
      */
@@ -389,11 +387,11 @@ export type AppSettingsUpdate = {
     /**
      * Radarr Search
      */
-    radarr_search?: boolean | null;
+    radarr_search?: boolean;
     /**
      * Skip Media Server Tmdb Urls
      */
-    skip_media_server_tmdb_urls?: boolean | null;
+    skip_media_server_tmdb_urls?: boolean;
     /**
      * Sonarr Quality Profile Id
      */
@@ -401,16 +399,16 @@ export type AppSettingsUpdate = {
     /**
      * Sonarr Search
      */
-    sonarr_search?: boolean | null;
+    sonarr_search?: boolean;
     /**
      * Theme Search Format
      */
-    theme_search_format?: string | null;
+    theme_search_format?: string;
     /**
      * Tmdb Region
      */
-    tmdb_region?: string | null;
-    workflow?: Workflow | null;
+    tmdb_region?: string;
+    workflow?: Workflow;
 };
 
 /**
@@ -435,10 +433,7 @@ export type ArrTagRead = {
  * Poster or background status and thumbnail identity in list views.
  */
 export type ArtAssetSummary = {
-    /**
-     * File Hash
-     */
-    file_hash: string | null;
+    file: AssetFileSummary | null;
     /**
      * Height
      */
@@ -493,7 +488,7 @@ export type ArtCandidate = {
     /**
      * Perfect Match
      */
-    perfect_match: boolean | null;
+    perfect_match: boolean;
     poster_style: CollectionPosterStyle | null;
     /**
      * Preview Url
@@ -534,31 +529,14 @@ export type ArtLanguageFilter = 'en_null' | 'all';
 /**
  * ArtMatchResponse
  *
- * Artwork match response.
+ * What matching found for one slot.
  */
 export type ArtMatchResponse = {
-    /**
-     * Errors
-     */
-    errors: Array<PublicText>;
-    /**
-     * Failed
-     */
-    failed: number;
     /**
      * Matches
      */
     matches: Array<ArtCandidate>;
-    /**
-     * Prefiltered
-     */
-    prefiltered: number;
-    reason: PublicText | null;
-    reference: MatchReference | null;
-    /**
-     * Total Compared
-     */
-    total_compared: number;
+    status: PublicText;
 };
 
 /**
@@ -818,42 +796,12 @@ export type ArtUrl = string;
 export type AspectRatioTolerance = 'strict' | 'lenient' | 'off';
 
 /**
- * AssetDeleteResponse
- *
- * What deleting each file came to.
- */
-export type AssetDeleteResponse = {
-    /**
-     * Results
-     */
-    results: Array<AssetDeleteResult>;
-};
-
-/**
- * AssetDeleteResult
- *
- * What deleting one file came to.
- */
-export type AssetDeleteResult = {
-    /**
-     * Current Path
-     */
-    current_path: string;
-    reason: PublicText | null;
-    status: DeleteStatus;
-};
-
-/**
  * AssetDeliveryRead
  *
  * One place the asset has to be, and whether it holds the content.
  */
 export type AssetDeliveryRead = {
     channel: DeliveryChannel;
-    /**
-     * Checked At
-     */
-    checked_at: string | null;
     /**
      * Delivered
      */
@@ -862,10 +810,6 @@ export type AssetDeliveryRead = {
      * Present
      */
     present: boolean;
-    /**
-     * Required
-     */
-    required: boolean;
     /**
      * Server Id
      */
@@ -898,6 +842,86 @@ export type AssetFileRead = {
      * Width
      */
     width: number | null;
+};
+
+/**
+ * AssetFileSummary
+ *
+ * The file in the item's own folder, as list views name it.
+ */
+export type AssetFileSummary = {
+    /**
+     * Hash
+     */
+    hash: string;
+};
+
+/**
+ * AssetIssue
+ *
+ * One misnamed asset issue detected by an asset scan.
+ */
+export type AssetIssue = {
+    /**
+     * Conflict
+     *
+     * Another file holds the slot, or is suggested for it instead.
+     */
+    conflict: boolean;
+    /**
+     * Conflict With
+     *
+     * The file the suggestion conflicts with.
+     */
+    conflict_with: string | null;
+    /**
+     * Current Filename
+     */
+    current_filename: string;
+    /**
+     * Current Path
+     */
+    current_path: string;
+    /**
+     * Deleted
+     */
+    deleted: boolean | null;
+    /**
+     * Folder
+     */
+    folder: string;
+    /**
+     * Height
+     */
+    height: number;
+    /**
+     * Potential False Positive
+     *
+     * Only the file's shape suggests this slot; its name does not.
+     */
+    potential_false_positive: boolean;
+    rename_error: PublicText | null;
+    /**
+     * Renamed
+     */
+    renamed: boolean | null;
+    /**
+     * Season Num
+     */
+    season_num: number | null;
+    /**
+     * Suggested Filename
+     */
+    suggested_filename: string;
+    /**
+     * Suggested Path
+     */
+    suggested_path: string;
+    type: ServerAsset;
+    /**
+     * Width
+     */
+    width: number;
 };
 
 /**
@@ -995,33 +1019,31 @@ export type AssetRemoval = {
 };
 
 /**
- * AssetRenameResponse
+ * AssetRemovalRequest
  *
- * What renaming each file came to.
+ * Which assets to remove, and what removing them does.
  */
-export type AssetRenameResponse = {
-    /**
-     * Results
-     */
-    results: Array<AssetRenameResult>;
+export type AssetRemovalRequest = {
+    removal: AssetRemoval;
+    target: RemovalTarget;
 };
 
 /**
- * AssetRenameResult
+ * AssetRemovalResult
  *
- * What renaming one file came to.
+ * The items or collections whose asset was removed, each on its own.
  */
-export type AssetRenameResult = {
+export type AssetRemovalResult = {
     /**
-     * Current Path
+     * Errors
      */
-    current_path: string;
-    reason: PublicText | null;
-    status: RenameStatus;
+    errors: {
+        [key: string]: PublicText;
+    };
     /**
-     * Suggested Path
+     * Ids
      */
-    suggested_path: string | null;
+    ids: Array<number>;
 };
 
 /**
@@ -1168,11 +1190,11 @@ export type AssetsRunResponse = {
 };
 
 /**
- * AssetsScheduleResponse
+ * AssetsScheduleRead
  *
- * Saved unified assets schedule response.
+ * A saved assets schedule.
  */
-export type AssetsScheduleResponse = {
+export type AssetsScheduleRead = {
     config: AssetsRequestOutput;
     /**
      * Created At
@@ -1232,23 +1254,11 @@ export type AssetsScheduleWrite = {
      * Enabled
      */
     enabled?: boolean;
+    /**
+     * Kind
+     */
+    kind: 'assets';
     name: DisplayName;
-};
-
-/**
- * AssetsStopRequest
- *
- * Selected assets workflows to stop.
- */
-export type AssetsStopRequest = {
-    /**
-     * Art
-     */
-    art?: boolean;
-    /**
-     * Themes
-     */
-    themes?: boolean;
 };
 
 /**
@@ -1273,34 +1283,6 @@ export type AssetsThemeConfigOutput = {
      * Sources in the order they are tried. Those before `current_selection` may replace what a slot holds, its saved selection or a theme in place; those after it only fill slots that hold nothing. A saved selection missing from disk is downloaded again when no source replaces it.
      */
     source_order: SourceOrderThemeSourceStep;
-};
-
-/**
- * AuditRefreshTarget
- *
- * One image target selected from audit results.
- *
- * An item's image is refreshed from its local file; a collection's is
- * uploaded again from the image Overture kept.
- */
-export type AuditRefreshTarget = {
-    art_type: ArtType;
-    /**
-     * Collection Id
-     */
-    collection_id?: number | null;
-    /**
-     * Item Id
-     */
-    item_id?: number | null;
-    /**
-     * Season Id
-     */
-    season_id?: number | null;
-    /**
-     * Server Id
-     */
-    server_id: number;
 };
 
 /**
@@ -1338,36 +1320,93 @@ export type AuditRequest = {
 };
 
 /**
- * AuditThemeDeleteTarget
+ * AuditResult
  *
- * One theme delete target selected from audit results.
- *
- * Without a ``theme_id`` the server has no theme to delete, so the item is
- * only refreshed to pick up the local file. Collections name
- * ``collection_id`` instead and re-deliver their saved or downloaded theme.
+ * One audit result row sent over WebSocket.
  */
-export type AuditThemeDeleteTarget = {
+export type AuditResult = {
+    art_type: ServerAsset;
     /**
      * Collection Id
      */
-    collection_id?: number | null;
+    collection_id: number | null;
+    /**
+     * Hamming
+     */
+    hamming: number | null;
     /**
      * Item Id
      */
-    item_id?: number | null;
+    item_id: number | null;
+    /**
+     * Kind
+     */
+    kind: 'art' | 'theme';
+    /**
+     * Local Duration
+     */
+    local_duration: number | null;
+    /**
+     * Local Path
+     */
+    local_path: string | null;
+    media_type: MediaType | null;
+    reason: PublicText | null;
+    /**
+     * Why the last fix failed, or how the server still differs.
+     */
+    refresh_error: PublicText | null;
+    /**
+     * Refreshed
+     *
+     * A fix ran and the media server now matches the local file.
+     */
+    refreshed: boolean | null;
+    /**
+     * Season Id
+     */
+    season_id: number | null;
+    /**
+     * Season Num
+     */
+    season_num: number | null;
+    /**
+     * Server
+     */
+    server: string | null;
+    /**
+     * Server Duration
+     */
+    server_duration: number | null;
     /**
      * Server Id
      */
-    server_id: number;
+    server_id: number | null;
+    /**
+     * Server Image Present
+     */
+    server_image_present: boolean | null;
     /**
      * Server Item Id
      */
-    server_item_id: string;
+    server_item_id: string | null;
+    status: AuditStatus;
     /**
      * Theme Id
      */
-    theme_id?: string | null;
+    theme_id: string | null;
+    /**
+     * Title
+     */
+    title: string;
 };
+
+/**
+ * AuditStatus
+ *
+ * What an audit found when it compared one local file with the server.
+ */
+export type AuditStatus = 'phash_match' | 'phash_mismatch' | 'server_missing' | 'theme_match' | 'theme_mismatch' | 'theme_server_missing' | 'theme_unknown' | 'local_missing' | 'unresolved_server_id' | 'error';
 
 /**
  * AuthConfig
@@ -1384,10 +1423,6 @@ export type AuthConfig = {
      * Display Name
      */
     display_name: string;
-    /**
-     * Oidc Enabled
-     */
-    oidc_enabled: boolean;
 };
 
 export type AuthMode = 'password' | 'oidc' | 'both' | 'none';
@@ -1596,19 +1631,6 @@ export type BackupStats = {
 };
 
 /**
- * BulkCollectionMonitorUpdate
- *
- * Validate bulk collection monitor updates.
- */
-export type BulkCollectionMonitorUpdate = {
-    collection_ids: CollectionIds;
-    /**
-     * Monitored
-     */
-    monitored: boolean;
-};
-
-/**
  * BulkCollectionOperation
  *
  * One bounded operation over an explicit collection selection.
@@ -1625,9 +1647,8 @@ export type BulkCollectionOperation = {
     /**
      * Operation
      */
-    operation: 'set_visibility' | 'set_order' | 'set_monitored' | 'set_group' | 'apply_sort_title_format' | 'adopt' | 'orphan' | 'remove_artwork' | 'remove_themes' | 'delete';
+    operation: 'set_visibility' | 'set_order' | 'set_monitored' | 'set_group' | 'apply_sort_title_format' | 'adopt' | 'orphan' | 'delete';
     order_type?: CollectionOrder | null;
-    removal?: AssetRemoval;
     sort_title_format?: SortTitleFormat | null;
     /**
      * Visible Home
@@ -1659,53 +1680,6 @@ export type BulkCollectionOperationResult = {
     errors: {
         [key: string]: PublicText;
     };
-};
-
-/**
- * BulkItemOperation
- *
- * Apply an operation to item records.
- */
-export type BulkItemOperation = {
-    /**
-     * Item Ids
-     */
-    item_ids: Array<number>;
-    operation: BulkItemOperationKind;
-    removal?: AssetRemoval;
-};
-
-export type BulkItemOperationKind = 'artwork' | 'themes' | ItemRecordOperation;
-
-/**
- * BulkItemOperationResult
- *
- * The items a bulk operation actually changed.
- */
-export type BulkItemOperationResult = {
-    /**
-     * Errors
-     */
-    errors: {
-        [key: string]: PublicText;
-    };
-    /**
-     * Item Ids
-     */
-    item_ids: Array<number>;
-    operation: BulkItemOperationKind;
-};
-
-/**
- * BulkMonitorResponse
- *
- * How many records a bulk monitor update changed.
- */
-export type BulkMonitorResponse = {
-    /**
-     * Updated
-     */
-    updated: number;
 };
 
 /**
@@ -2013,149 +1987,6 @@ export type CatalogEntryRow = {
 export type CatalogMediaType = 'movie' | 'show' | 'collection';
 
 /**
- * CatalogRecord
- *
- * Catalog record response.
- */
-export type CatalogRecord = {
-    collection: CatalogRecordCollection | null;
-    /**
-     * Found
-     */
-    found: boolean;
-    item: CatalogRecordItem | null;
-    /**
-     * Seasons
-     */
-    seasons: Array<CatalogRecordSeason>;
-};
-
-/**
- * CatalogRecordCollection
- *
- * Persisted catalog collection record.
- */
-export type CatalogRecordCollection = {
-    /**
-     * Background Url
-     */
-    background_url: string | null;
-    /**
-     * Id
-     */
-    id: number | null;
-    /**
-     * No Theme
-     */
-    no_theme: boolean;
-    /**
-     * Poster Url Individual
-     */
-    poster_url_individual: string | null;
-    /**
-     * Poster Url Matte
-     */
-    poster_url_matte: string | null;
-    /**
-     * Poster Url Overlay
-     */
-    poster_url_overlay: string | null;
-    /**
-     * Title
-     */
-    title: string;
-    /**
-     * Tmdb Id
-     */
-    tmdb_id: number;
-    /**
-     * Youtube Id Overturedb
-     */
-    youtube_id_overturedb: string | null;
-    /**
-     * Youtube Id Themerrdb
-     */
-    youtube_id_themerrdb: string | null;
-};
-
-/**
- * CatalogRecordItem
- *
- * Persisted catalog item record.
- */
-export type CatalogRecordItem = {
-    /**
-     * Background Url
-     */
-    background_url: string | null;
-    /**
-     * Id
-     */
-    id: number | null;
-    /**
-     * Imdb Id
-     */
-    imdb_id: string | null;
-    media_type: MediaType;
-    /**
-     * No Theme
-     */
-    no_theme: boolean;
-    /**
-     * Poster Url
-     */
-    poster_url: string | null;
-    /**
-     * Title
-     */
-    title: string | null;
-    /**
-     * Tmdb Id
-     */
-    tmdb_id: number | null;
-    /**
-     * Tvdb Id
-     */
-    tvdb_id: number | null;
-    /**
-     * Year
-     */
-    year: number | null;
-    /**
-     * Youtube Id Overturedb
-     */
-    youtube_id_overturedb: string | null;
-    /**
-     * Youtube Id Themerrdb
-     */
-    youtube_id_themerrdb: string | null;
-};
-
-/**
- * CatalogRecordSeason
- *
- * Persisted catalog season record.
- */
-export type CatalogRecordSeason = {
-    /**
-     * Catalog Item Id
-     */
-    catalog_item_id: number;
-    /**
-     * Id
-     */
-    id: number | null;
-    /**
-     * Poster Url
-     */
-    poster_url: string | null;
-    /**
-     * Season Num
-     */
-    season_num: number;
-};
-
-/**
  * CatalogSeason
  *
  * One season poster of a catalog entry.
@@ -2165,27 +1996,6 @@ export type CatalogSeason = {
      * Poster Url
      */
     poster_url: string;
-    /**
-     * Season Num
-     */
-    season_num: number;
-};
-
-/**
- * CatalogSeasonSource
- *
- * One catalog season source.
- */
-export type CatalogSeasonSource = {
-    candidate: ArtCandidate;
-    /**
-     * Poster Url
-     */
-    poster_url: string;
-    /**
-     * Season Id
-     */
-    season_id: number | null;
     /**
      * Season Num
      */
@@ -2204,51 +2014,6 @@ export type CatalogSelections = {
     poster: Agreement;
     season_posters: Agreement | null;
     theme: Agreement;
-};
-
-/**
- * CatalogSources
- *
- * Catalog sources response.
- */
-export type CatalogSources = {
-    /**
-     * Found
-     */
-    found: boolean;
-    item: CatalogSourcesItem | null;
-    /**
-     * Seasons
-     */
-    seasons: Array<CatalogSeasonSource>;
-};
-
-/**
- * CatalogSourcesItem
- *
- * Item-level catalog sources.
- */
-export type CatalogSourcesItem = {
-    /**
-     * Background
-     */
-    background: Array<ArtCandidate>;
-    /**
-     * Entry Key
-     */
-    entry_key: string | null;
-    /**
-     * Poster
-     */
-    poster: Array<ArtCandidate>;
-    /**
-     * Youtube Id Overturedb
-     */
-    youtube_id_overturedb: string | null;
-    /**
-     * Youtube Id Themerrdb
-     */
-    youtube_id_themerrdb: string | null;
 };
 
 /**
@@ -2336,19 +2101,6 @@ export type CatalogSyncStats = {
 };
 
 /**
- * CollectionAdoptionPlan
- *
- * The rule and TMDB collection adopting a collection would save.
- */
-export type CollectionAdoptionPlan = {
-    rule: CollectionRuleWriteOutput;
-    /**
-     * Tmdb Collection Id
-     */
-    tmdb_collection_id: number | null;
-};
-
-/**
  * CollectionAdoptionRequest
  *
  * The group a collection joins when Overture adopts it.
@@ -2381,10 +2133,6 @@ export type CollectionArtworkSource = 'overturedb' | 'tmdb';
  */
 export type CollectionCapabilities = {
     /**
-     * Arr
-     */
-    arr: boolean;
-    /**
      * Charts
      */
     charts: Array<TmdbChart>;
@@ -2397,10 +2145,6 @@ export type CollectionCapabilities = {
      */
     fields: Array<CollectionFieldRead>;
     /**
-     * Member Labels
-     */
-    member_labels: boolean;
-    /**
      * Orders
      */
     orders: Array<CollectionOrder>;
@@ -2408,10 +2152,6 @@ export type CollectionCapabilities = {
      * Server Types
      */
     server_types: Array<ServerType>;
-    /**
-     * Smart
-     */
-    smart: boolean;
     /**
      * Smart Orders
      */
@@ -2424,10 +2164,6 @@ export type CollectionCapabilities = {
      * Spans Libraries
      */
     spans_libraries: boolean;
-    /**
-     * Visibility
-     */
-    visibility: boolean;
 };
 
 /**
@@ -2448,24 +2184,6 @@ export type CollectionCopyRead = {
      * Server Item Id
      */
     server_item_id: string;
-};
-
-/**
- * CollectionCreate
- *
- * Create a collection; its rule names the libraries and holds its settings.
- */
-export type CollectionCreate = {
-    collection_group?: GroupName | null;
-    rule: CollectionRuleWriteInput;
-    /**
-     * Title
-     */
-    title: string;
-    /**
-     * Tmdb Collection Id
-     */
-    tmdb_collection_id?: number | null;
 };
 
 /**
@@ -2548,14 +2266,6 @@ export type CollectionDeleteTarget = 'server' | 'both';
  * One collection with its members and what limits its theme.
  */
 export type CollectionDetail = {
-    /**
-     * Active End Mmdd
-     */
-    active_end_mmdd: string | null;
-    /**
-     * Active Start Mmdd
-     */
-    active_start_mmdd: string | null;
     art_status: AssetStatus;
     assets: TitleAssets;
     /**
@@ -2576,28 +2286,18 @@ export type CollectionDetail = {
      */
     catalog_themerrdb: boolean;
     /**
-     * Catalog Title
-     */
-    catalog_title: string | null;
-    /**
      * Child Count
      */
     child_count: number;
-    collection_filtering: CollectionFiltering | null;
     /**
      * Collection Group
      */
     collection_group: string | null;
-    collection_mode: CollectionMode | null;
     contributed_style: CollectionPosterStyle;
     /**
      * Copies
      */
     copies: Array<CollectionCopyRead>;
-    /**
-     * Delete When Inactive
-     */
-    delete_when_inactive: boolean | null;
     effective_sync_mode: SyncMode;
     /**
      * Generated Value
@@ -2667,17 +2367,9 @@ export type CollectionDetail = {
      */
     sort_title: string | null;
     /**
-     * Sort Title Format
-     */
-    sort_title_format: string | null;
-    /**
      * Summary
      */
     summary: string | null;
-    /**
-     * Summary Format
-     */
-    summary_format: string | null;
     /**
      * Sync Failed
      */
@@ -2686,10 +2378,6 @@ export type CollectionDetail = {
      * Theme Unavailable
      */
     theme_unavailable: string | null;
-    /**
-     * Theme Writable
-     */
-    theme_writable: boolean;
     /**
      * Title
      */
@@ -2702,18 +2390,6 @@ export type CollectionDetail = {
      * Unsynced
      */
     unsynced: boolean;
-    /**
-     * Visible Home
-     */
-    visible_home: boolean;
-    /**
-     * Visible Library
-     */
-    visible_library: boolean;
-    /**
-     * Visible Shared
-     */
-    visible_shared: boolean;
     /**
      * Withheld
      */
@@ -2755,35 +2431,6 @@ export type CollectionDimensionRead = {
 };
 
 /**
- * CollectionDownloadTarget
- *
- * Target for a collection's artwork or theme, uploaded to its server copies.
- */
-export type CollectionDownloadTarget = {
-    art_type: ArtType | null;
-    /**
-     * Collection Id
-     */
-    collection_id: number;
-    /**
-     * Job Type
-     */
-    job_type: 'collection_art' | 'collection_theme';
-    /**
-     * Source
-     */
-    source: string | null;
-    /**
-     * Target Type
-     */
-    target_type: 'collection';
-    /**
-     * Title
-     */
-    title: string;
-};
-
-/**
  * CollectionFieldRead
  *
  * A criteria field as the servers offer it.
@@ -2799,10 +2446,6 @@ export type CollectionFieldRead = {
     choices: Array<FieldChoice>;
     field: FilterField;
     /**
-     * Free Values
-     */
-    free_values: boolean;
-    /**
      * Ignores Case
      */
     ignores_case: boolean;
@@ -2811,14 +2454,6 @@ export type CollectionFieldRead = {
      * Label
      */
     label: string;
-    /**
-     * Labelled
-     */
-    labelled: boolean;
-    /**
-     * Library Status
-     */
-    library_status: boolean;
     /**
      * Local
      */
@@ -3179,7 +2814,7 @@ export type CollectionKind = 'regular' | 'smart' | 'separator';
  * A rule being edited, to recommend the collection kind for.
  */
 export type CollectionKindRequest = {
-    rule: CollectionRuleWriteInput;
+    rule: CollectionRuleWrite;
 };
 
 /**
@@ -3384,7 +3019,7 @@ export type CollectionPreviewRequest = {
      * Collection Id
      */
     collection_id?: number | null;
-    rule: CollectionRuleWriteInput;
+    rule: CollectionRuleWrite;
 };
 
 /**
@@ -3393,14 +3028,6 @@ export type CollectionPreviewRequest = {
  * Media-server collection response.
  */
 export type CollectionRead = {
-    /**
-     * Active End Mmdd
-     */
-    active_end_mmdd: string | null;
-    /**
-     * Active Start Mmdd
-     */
-    active_start_mmdd: string | null;
     art_status: AssetStatus;
     assets: TitleAssets;
     /**
@@ -3420,21 +3047,15 @@ export type CollectionRead = {
      * Child Count
      */
     child_count: number;
-    collection_filtering: CollectionFiltering | null;
     /**
      * Collection Group
      */
     collection_group: string | null;
-    collection_mode: CollectionMode | null;
     contributed_style: CollectionPosterStyle;
     /**
      * Copies
      */
     copies: Array<CollectionCopyRead>;
-    /**
-     * Delete When Inactive
-     */
-    delete_when_inactive: boolean | null;
     /**
      * Generated Value
      */
@@ -3494,17 +3115,9 @@ export type CollectionRead = {
      */
     sort_title: string | null;
     /**
-     * Sort Title Format
-     */
-    sort_title_format: string | null;
-    /**
      * Summary
      */
     summary: string | null;
-    /**
-     * Summary Format
-     */
-    summary_format: string | null;
     /**
      * Sync Failed
      */
@@ -3521,18 +3134,6 @@ export type CollectionRead = {
      * Unsynced
      */
     unsynced: boolean;
-    /**
-     * Visible Home
-     */
-    visible_home: boolean;
-    /**
-     * Visible Library
-     */
-    visible_library: boolean;
-    /**
-     * Visible Shared
-     */
-    visible_shared: boolean;
     /**
      * Withheld
      */
@@ -3682,7 +3283,7 @@ export type CollectionRuleRead = {
  *
  * Each library's criteria, which decide membership, and policy overrides.
  */
-export type CollectionRuleWriteInput = {
+export type CollectionRuleWrite = {
     active_end_mmdd?: SeasonalDate | null;
     active_start_mmdd?: SeasonalDate | null;
     arr_tag?: MemberTagFormat | null;
@@ -3759,90 +3360,6 @@ export type CollectionRuleWriteInput = {
      * Visible Shared
      */
     visible_shared?: boolean | null;
-};
-
-/**
- * CollectionRuleWrite
- *
- * Each library's criteria, which decide membership, and policy overrides.
- */
-export type CollectionRuleWriteOutput = {
-    active_end_mmdd: SeasonalDate | null;
-    active_start_mmdd: SeasonalDate | null;
-    arr_tag: MemberTagFormat | null;
-    /**
-     * Auto Art
-     */
-    auto_art: Array<AutoArtSource> | null;
-    /**
-     * Auto Match Theme
-     */
-    auto_match_theme: boolean | null;
-    /**
-     * Backgrounds
-     */
-    backgrounds: boolean | null;
-    collection_filtering: CollectionFiltering | null;
-    collection_mode: CollectionMode | null;
-    /**
-     * Delete Below Minimum
-     */
-    delete_below_minimum: boolean | null;
-    /**
-     * Delete When Inactive
-     */
-    delete_when_inactive: boolean | null;
-    generated_style: ArtStyle | null;
-    /**
-     * Generated Title Only
-     */
-    generated_title_only: boolean | null;
-    /**
-     * Home Order
-     */
-    home_order: number | null;
-    /**
-     * Libraries
-     */
-    libraries: Array<CollectionLibraryCriteriaOutput>;
-    /**
-     * Limit
-     */
-    limit: number | null;
-    member_label: MemberTagFormat | null;
-    minimum_items: MinimumItems | null;
-    order_type: CollectionOrder | null;
-    /**
-     * Overturedb Posters
-     */
-    overturedb_posters: Array<CollectionPosterStyle> | null;
-    /**
-     * Request Missing
-     */
-    request_missing: boolean | null;
-    /**
-     * Smart
-     */
-    smart: boolean;
-    sort_title_format: SortTitleFormat | null;
-    summary_format: SummaryFormat | null;
-    sync_mode: SyncMode | null;
-    /**
-     * Themes
-     */
-    themes: boolean | null;
-    /**
-     * Visible Home
-     */
-    visible_home: boolean | null;
-    /**
-     * Visible Library
-     */
-    visible_library: boolean | null;
-    /**
-     * Visible Shared
-     */
-    visible_shared: boolean | null;
 };
 
 /**
@@ -3952,13 +3469,29 @@ export type CollectionSourceRead = {
 };
 
 /**
- * CollectionUpdate
+ * CollectionUpdatedEvent
+ *
+ * A collection changed.
+ */
+export type CollectionUpdatedEvent = {
+    /**
+     * Collection Id
+     */
+    collection_id: number;
+    /**
+     * Titles
+     */
+    titles: boolean;
+};
+
+/**
+ * CollectionWrite
  *
  * Save what names a collection and its rule, together.
  */
-export type CollectionUpdate = {
+export type CollectionWrite = {
     collection_group?: GroupName | null;
-    rule?: CollectionRuleWriteInput | null;
+    rule?: CollectionRuleWrite | null;
     /**
      * Title
      */
@@ -4114,6 +3647,7 @@ export type CustomSetValueOutput = {
  * API shows that no column stores, so not the assets the asset rows hold.
  */
 export type DatabaseRecord = {
+    catalog: CatalogEntry | null;
     /**
      * Derived
      */
@@ -4193,39 +3727,6 @@ export type DatabaseTableCount = {
 };
 
 /**
- * DeleteCollectionThemeResponse
- *
- * Collection theme delete response: the theme as it is now.
- */
-export type DeleteCollectionThemeResponse = {
-    status: Status;
-    theme: AssetRead;
-};
-
-/**
- * DeleteRequest
- *
- * Files a scan listed, to delete.
- */
-export type DeleteRequest = {
-    /**
-     * Paths
-     */
-    paths: Array<string>;
-    /**
-     * Snapshot Finished At
-     */
-    snapshot_finished_at: string;
-};
-
-/**
- * DeleteStatus
- *
- * What happened to one file an asset delete was asked to remove.
- */
-export type DeleteStatus = 'deleted' | 'error';
-
-/**
  * DeliveryChannel
  *
  * How an asset's content reaches one destination.
@@ -4235,12 +3736,16 @@ export type DeliveryChannel = 'file' | 'upload';
 export type DisplayName = string;
 
 /**
- * DownloadJobEvent
+ * DownloadEvent
  *
- * Download manager lifecycle event.
+ * One step of a download.
  */
-export type DownloadJobEvent = {
-    job: DownloadJobMetadata;
+export type DownloadEvent = {
+    error: PublicText | null;
+    /**
+     * Id
+     */
+    id: string;
     /**
      * Percent
      */
@@ -4249,6 +3754,7 @@ export type DownloadJobEvent = {
      * Stage
      */
     stage: string | null;
+    status: DownloadStatus;
     /**
      * Step
      */
@@ -4257,36 +3763,11 @@ export type DownloadJobEvent = {
      * Steps
      */
     steps: number | null;
+    target: DownloadTarget;
     /**
      * Unchanged
      */
     unchanged: boolean;
-};
-
-/**
- * DownloadJobMetadata
- *
- * Canonical metadata for item and collection download events.
- */
-export type DownloadJobMetadata = {
-    error: PublicError | null;
-    /**
-     * Id
-     */
-    id: string;
-    /**
-     * Kind
-     */
-    kind: 'download';
-    status: DownloadStatus;
-    /**
-     * Target
-     */
-    target: ({
-        target_type: 'item';
-    } & ItemDownloadTarget) | ({
-        target_type: 'collection';
-    } & CollectionDownloadTarget);
 };
 
 /**
@@ -4295,6 +3776,35 @@ export type DownloadJobMetadata = {
  * One step of a queued download, as its events name it.
  */
 export type DownloadStatus = 'pending' | 'started' | 'progress' | 'completed' | 'failed' | 'cancelled';
+
+/**
+ * DownloadTarget
+ *
+ * The one asset a download fills: a title's, a season's or a collection's.
+ */
+export type DownloadTarget = {
+    asset: ServerAsset;
+    /**
+     * Collection Id
+     */
+    collection_id: number | null;
+    /**
+     * Media Item Id
+     */
+    media_item_id: number | null;
+    /**
+     * Season Id
+     */
+    season_id: number | null;
+    /**
+     * Source
+     */
+    source: string;
+    /**
+     * Title
+     */
+    title: string;
+};
 
 /**
  * ErrorResponse
@@ -4418,27 +3928,22 @@ export type FilterGroupOutput = {
  */
 export type FilterOperator = 'is' | 'is_not' | 'contains' | 'does_not_contain' | 'starts_with' | 'ends_with' | 'gt' | 'gte' | 'lt' | 'lte' | 'in_last' | 'not_in_last' | 'before' | 'after';
 
+export type Finding = AuditResult | AssetIssue;
+
 /**
- * FixAuditRequest
+ * FindingSelection
  *
- * Findings selected from one audit's results, to fix in one run.
- *
- * Item images are unlocked and refreshed, collection images uploaded again;
- * themes have their server theme deleted first, then their item is refreshed.
+ * Findings of one run to act on, each named by its place in the run's results.
  */
-export type FixAuditRequest = {
+export type FindingSelection = {
     /**
-     * Snapshot Finished At
+     * Findings
      */
-    snapshot_finished_at: string;
+    findings: Array<number>;
     /**
-     * Targets
+     * Run Id
      */
-    targets?: Array<AuditRefreshTarget>;
-    /**
-     * Themes
-     */
-    themes?: Array<AuditThemeDeleteTarget>;
+    run_id: string;
 };
 
 /**
@@ -4564,39 +4069,16 @@ export type ItemCopyRead = {
 };
 
 /**
- * ItemDownloadTarget
+ * ItemIds
  *
- * Target for a media-item artwork or theme download.
+ * Titles to change, or those a change reached.
  */
-export type ItemDownloadTarget = {
-    art_type: ArtType | null;
+export type ItemIds = {
     /**
-     * Job Type
+     * Item Ids
      */
-    job_type: 'art' | 'theme';
-    /**
-     * Media Item Id
-     */
-    media_item_id: number;
-    /**
-     * Season Id
-     */
-    season_id: number | null;
-    /**
-     * Source
-     */
-    source: string | null;
-    /**
-     * Target Type
-     */
-    target_type: 'item';
-    /**
-     * Title
-     */
-    title: string | null;
+    item_ids: Array<number>;
 };
-
-export type ItemRecordOperation = 'delete' | 'monitor' | 'unmonitor';
 
 /**
  * ItemSelectionResponse
@@ -4609,11 +4091,127 @@ export type ItemSelectionResponse = {
 };
 
 /**
+ * ItemsMonitored
+ *
+ * Whether titles are monitored.
+ */
+export type ItemsMonitored = {
+    /**
+     * Item Ids
+     */
+    item_ids: Array<number>;
+    /**
+     * Monitored
+     */
+    monitored: boolean;
+};
+
+/**
+ * JobEvent
+ *
+ * One step of a background run, with all the run's figures at that step.
+ */
+export type JobEvent = {
+    /**
+     * Done
+     *
+     * Targets the run has finished with.
+     */
+    done: number;
+    /**
+     * Why the run failed.
+     */
+    error: PublicText | null;
+    /**
+     * Finished At
+     */
+    finished_at: string | null;
+    kind: JobKind;
+    /**
+     * The entry this event adds to the job's log.
+     */
+    log: JobLogEntry | null;
+    /**
+     * Log Outcomes
+     *
+     * The run's log lines per outcome, with the one this event adds.
+     */
+    log_outcomes: {
+        [key in JobOutcome]?: number;
+    };
+    /**
+     * Log Servers
+     *
+     * The run's log lines about each media server, by its number and outcome, with the one this event adds.
+     */
+    log_servers: {
+        [key: string]: {
+            [key in JobOutcome]?: number;
+        };
+    };
+    /**
+     * Log Targets
+     *
+     * The targets the run's log lines name per outcome, with the ones this event adds; a line can sum up several.
+     */
+    log_targets: {
+        [key in JobOutcome]?: number;
+    };
+    /**
+     * Read
+     *
+     * Targets the run has read so far while it plans its work.
+     */
+    read: number;
+    /**
+     * Results
+     *
+     * The findings of an audit or a Renamer scan this event adds.
+     */
+    results: Array<Finding>;
+    /**
+     * Results Total
+     *
+     * Findings the run has collected so far.
+     */
+    results_total: number;
+    /**
+     * Run Id
+     *
+     * The persisted run whose log and findings the job pages.
+     */
+    run_id: string;
+    /**
+     * Schedule
+     *
+     * The saved schedule that started the run; none if started by hand.
+     */
+    schedule: string | null;
+    /**
+     * Settled
+     *
+     * Queued downloads that have ended, saved or failed.
+     */
+    settled: number;
+    /**
+     * Started At
+     */
+    started_at: string;
+    status: LifecycleStatus;
+    /**
+     * Total
+     *
+     * Targets the run will report on; unset while it plans.
+     */
+    total: number | null;
+};
+
+/**
  * JobKind
  *
  * One kind of job; its value names it in events and persisted results.
  */
-export type JobKind = 'sync' | 'assets_art' | 'assets_themes' | 'renamer' | 'audit' | 'audit_fix' | 'catalog_sync' | 'backup' | 'download';
+export type JobKind = 'sync' | 'assets_art' | 'assets_themes' | 'renamer' | 'audit' | 'audit_fix' | 'catalog_sync' | 'backup';
 
 /**
  * JobLogEntry
@@ -4709,17 +4307,12 @@ export type JobResults = {
 };
 
 /**
- * JobSnapshotClearResponse
+ * JobSnapshotClearedEvent
  *
- * Describe the outcome of a guarded snapshot clear request.
+ * Notify clients that a terminal popup snapshot was cleared.
  */
-export type JobSnapshotClearResponse = {
-    /**
-     * Finished At
-     */
-    finished_at: string;
+export type JobSnapshotClearedEvent = {
     kind: JobKind;
-    status: SnapshotClearStatus;
 };
 
 export type JsonValue = string | number | number | boolean | Array<JsonValue> | {
@@ -4783,6 +4376,15 @@ export type LibraryFilterMatchRequest = {
 export type LibraryId = string;
 
 export type LibraryIds = Array<string>;
+
+/**
+ * LibraryItemUpsertedEvent
+ *
+ * WebSocket payload for visible item upserts.
+ */
+export type LibraryItemUpsertedEvent = {
+    item: MediaItemRead;
+};
 
 /**
  * LibrarySectionRead
@@ -4860,6 +4462,13 @@ export type LibraryStats = {
 };
 
 /**
+ * LifecycleStatus
+ *
+ * One step of a run's lifecycle, as its events name it.
+ */
+export type LifecycleStatus = 'started' | 'progress' | 'completed' | 'stopped' | 'failed';
+
+/**
  * LoginRequest
  *
  * Validate the login request payload.
@@ -4898,8 +4507,6 @@ export type LogoutResponse = {
      */
     status: string;
 };
-
-export type MatchReference = 'local_file' | 'media_server' | 'saved_url';
 
 /**
  * MdblistListRead
@@ -4979,10 +4586,6 @@ export type MediaItemListResponse = {
      * Items
      */
     items: Array<MediaItemSummary>;
-    /**
-     * Total
-     */
-    total: number;
 };
 
 /**
@@ -5123,6 +4726,14 @@ export type MediaItemRead = {
      * Year
      */
     year: number | null;
+    /**
+     * Youtube Id Overturedb
+     */
+    youtube_id_overturedb: string | null;
+    /**
+     * Youtube Id Themerrdb
+     */
+    youtube_id_themerrdb: string | null;
 };
 
 /**
@@ -5240,10 +4851,6 @@ export type MediaItemSummary = {
  */
 export type MediaServerRead = {
     /**
-     * Collections
-     */
-    collections: boolean;
-    /**
      * Id
      */
     id: number;
@@ -5298,23 +4905,11 @@ export type MetadataIssue = 'no_tmdb_id' | 'no_tvdb_id' | 'no_imdb_id' | 'no_loc
 export type MinimumItems = number;
 
 /**
- * MonitorUpdate
+ * Monitored
  *
  * Whether an item or collection is monitored.
  */
-export type MonitorUpdate = {
-    /**
-     * Monitored
-     */
-    monitored: boolean;
-};
-
-/**
- * MonitoredResponse
- *
- * Monitored flag response.
- */
-export type MonitoredResponse = {
+export type Monitored = {
     /**
      * Monitored
      */
@@ -5444,15 +5039,7 @@ export type PortableCollectionInput = {
      * Smart
      */
     smart?: boolean;
-    /**
-     * Sort Title
-     */
-    sort_title?: string | null;
     sort_title_format?: SortTitleFormat | null;
-    /**
-     * Summary
-     */
-    summary?: string | null;
     summary_format?: SummaryFormat | null;
     /**
      * Title
@@ -5496,15 +5083,7 @@ export type PortableCollectionOutput = {
      * Smart
      */
     smart: boolean;
-    /**
-     * Sort Title
-     */
-    sort_title: string | null;
     sort_title_format: SortTitleFormat | null;
-    /**
-     * Summary
-     */
-    summary: string | null;
     summary_format: SummaryFormat | null;
     /**
      * Title
@@ -5746,7 +5325,7 @@ export type PresetImage = {
  * One OvertureDB preset in the gallery.
  */
 export type PresetListing = {
-    file: CollectionPresetFileOutput | null;
+    file: CollectionPresetFileOutput;
     /**
      * Id
      */
@@ -5756,10 +5335,6 @@ export type PresetListing = {
      * Preview Url
      */
     preview_url: string | null;
-    /**
-     * Problem
-     */
-    problem: string | null;
     /**
      * Setup
      */
@@ -5931,15 +5506,6 @@ export type PresetUses = {
     uses: Array<PresetUseRead>;
 };
 
-/**
- * PublicError
- *
- * Stable public error object.
- */
-export type PublicError = {
-    message: PublicText;
-};
-
 export type PublicText = string;
 
 /**
@@ -5993,24 +5559,6 @@ export type ReadinessResponse = {
 };
 
 /**
- * RealtimeJobSnapshot
- *
- * One managed-job event used to restore a browser view.
- */
-export type RealtimeJobSnapshot = {
-    /**
-     * Data
-     */
-    data: {
-        [key: string]: JsonValue;
-    };
-    /**
-     * Event
-     */
-    event: string;
-};
-
-/**
  * RealtimeSnapshot
  *
  * Process-local realtime state at one event-stream watermark.
@@ -6024,7 +5572,7 @@ export type RealtimeSnapshot = {
     /**
      * Downloads
      */
-    downloads: Array<DownloadJobEvent>;
+    downloads: Array<DownloadEvent>;
     /**
      * Epoch
      */
@@ -6032,7 +5580,7 @@ export type RealtimeSnapshot = {
     /**
      * Jobs
      */
-    jobs: Array<RealtimeJobSnapshot>;
+    jobs: Array<JobEvent>;
     /**
      * Media Servers
      */
@@ -6107,45 +5655,6 @@ export type RemovalTarget = {
      */
     season_id?: number | null;
 };
-
-/**
- * RenameItem
- *
- * One asset rename request.
- */
-export type RenameItem = {
-    /**
-     * Current Path
-     */
-    current_path?: string;
-    /**
-     * Suggested Path
-     */
-    suggested_path?: string;
-};
-
-/**
- * RenameRequest
- *
- * Validate the asset rename request payload.
- */
-export type RenameRequest = {
-    /**
-     * Renames
-     */
-    renames: Array<RenameItem>;
-    /**
-     * Snapshot Finished At
-     */
-    snapshot_finished_at: string;
-};
-
-/**
- * RenameStatus
- *
- * What happened to one file an asset rename was asked to move.
- */
-export type RenameStatus = 'renamed' | 'conflict' | 'error';
 
 export type RequiredGroupName = string;
 
@@ -6288,6 +5797,12 @@ export type ScanRequest = {
      */
     show_folders?: Array<string>;
 };
+
+export type ScheduleRead = ({
+    kind: 'assets';
+} & AssetsScheduleRead) | ({
+    kind: 'sync';
+} & SyncScheduleRead);
 
 export type ScheduleRunStatus = 'idle' | 'queued' | 'waiting' | 'running';
 
@@ -6443,7 +5958,6 @@ export type SetCollectionThemeResponse = {
      * Job Id
      */
     job_id: string | null;
-    theme: AssetRead;
 };
 
 /**
@@ -6470,8 +5984,6 @@ export type SetValueAlias = {
      */
     values: Array<string>;
 };
-
-export type SnapshotClearStatus = 'cleared' | 'stale' | 'empty';
 
 /**
  * SonarrTagSource
@@ -6576,7 +6088,7 @@ export type StatsResponse = {
  *
  * What a command did.
  */
-export type Status = 'ok' | 'started' | 'already_running' | 'stopping' | 'not_running' | 'idle' | 'queued' | 'cleared' | 'deleted' | 'disabled' | 'no_jobs_selected';
+export type Status = 'ok' | 'started' | 'already_running' | 'stopping' | 'not_running' | 'queued' | 'cleared' | 'deleted' | 'disabled';
 
 /**
  * StatusResponse
@@ -6657,7 +6169,7 @@ export type SyncMode = 'sync' | 'append';
 /**
  * SyncRunRequest
  *
- * Validate the sync run request payload.
+ * What a full sync covers: libraries, and every collection or a choice of them.
  */
 export type SyncRunRequest = {
     /**
@@ -6680,7 +6192,10 @@ export type SyncRunRequest = {
      * Reconcile library items; off syncs only the collections.
      */
     items?: boolean;
-    library_ids?: LibraryIds | null;
+    /**
+     * Libraries to sync; empty means every library.
+     */
+    library_ids?: LibraryIds;
 };
 
 /**
@@ -6772,11 +6287,11 @@ export type SyncScheduleConfigOutput = {
 export type SyncScheduleMode = 'full' | 'incremental';
 
 /**
- * SyncScheduleResponse
+ * SyncScheduleRead
  *
- * Saved sync schedule response.
+ * A saved sync schedule.
  */
-export type SyncScheduleResponse = {
+export type SyncScheduleRead = {
     config: SyncScheduleConfigOutput;
     /**
      * Created At
@@ -6837,19 +6352,11 @@ export type SyncScheduleWrite = {
      * Enabled
      */
     enabled?: boolean;
-    name: DisplayName;
-};
-
-/**
- * SyncStatusResponse
- *
- * Sync status response.
- */
-export type SyncStatusResponse = {
     /**
-     * Running
+     * Kind
      */
-    running: boolean;
+    kind: 'sync';
+    name: DisplayName;
 };
 
 /**
@@ -6919,17 +6426,9 @@ export type ThemeSearchResult = {
      */
     id: string;
     /**
-     * Thumbnail
-     */
-    thumbnail: string | null;
-    /**
      * Title
      */
     title: string;
-    /**
-     * Url
-     */
-    url: string | null;
 };
 
 export type ThemeSourceStep = ThemeRunSource | CurrentSelection;
@@ -7141,6 +6640,14 @@ export type TmdbItemPreview = {
      * Year
      */
     year: number | null;
+    /**
+     * Youtube Id Overturedb
+     */
+    youtube_id_overturedb: string | null;
+    /**
+     * Youtube Id Themerrdb
+     */
+    youtube_id_themerrdb: string | null;
 };
 
 /**
@@ -7426,6 +6933,25 @@ export type ValidationIssue = {
 };
 
 /**
+ * What each event of the `/ws` stream carries as its `data`.
+ */
+export type WebSocketEvents = {
+    'catalog.updated': CatalogStatus;
+    'collection.updated': CollectionUpdatedEvent;
+    'collections.changed': null;
+    download: DownloadEvent;
+    job: JobEvent;
+    'job.snapshot.cleared': JobSnapshotClearedEvent;
+    'library.item.upserted': LibraryItemUpsertedEvent;
+    'library.items.monitored': ItemsMonitored;
+    'library.items.removed': ItemIds;
+    'media-server.status': MediaServerStatus;
+    ping: null;
+    'realtime.snapshot': RealtimeSnapshot;
+    'schedules.changed': null;
+};
+
+/**
  * Workflow
  *
  * Assets included in the user's selection workflow.
@@ -7455,8 +6981,6 @@ export type ArtTypeStatsWritable = {
     poster_shows: CoverageWritable;
     season_poster: CoverageWritable;
 };
-
-export type BulkItemOperationKindWritable = 'artwork' | 'themes' | ItemRecordOperation;
 
 /**
  * Coverage
@@ -7529,47 +7053,6 @@ export type ThemeStatsWritable = {
     overall: CoverageWritable;
     shows: CoverageWritable;
 };
-
-export type GetRemovalOptionsData = {
-    body: RemovalTarget;
-    path?: never;
-    query?: never;
-    url: '/api/art/removal-options';
-};
-
-export type GetRemovalOptionsErrors = {
-    /**
-     * The body is not text in the declared encoding
-     */
-    400: ErrorResponse;
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * The body is larger than the route accepts
-     */
-    413: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-};
-
-export type GetRemovalOptionsError = GetRemovalOptionsErrors[keyof GetRemovalOptionsErrors];
-
-export type GetRemovalOptionsResponses = {
-    /**
-     * Successful Response
-     */
-    200: RemovalOptions;
-};
-
-export type GetRemovalOptionsResponse = GetRemovalOptionsResponses[keyof GetRemovalOptionsResponses];
 
 export type UploadArtData = {
     body: Blob | File;
@@ -7653,237 +7136,14 @@ export type StartAssetsResponses = {
 
 export type StartAssetsResponse = StartAssetsResponses[keyof StartAssetsResponses];
 
-export type ListAssetsSchedulesData = {
-    body?: never;
+export type RemoveAssetsData = {
+    body: AssetRemovalRequest;
     path?: never;
     query?: never;
-    url: '/api/assets/schedules';
+    url: '/api/assets/removal';
 };
 
-export type ListAssetsSchedulesErrors = {
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-};
-
-export type ListAssetsSchedulesError = ListAssetsSchedulesErrors[keyof ListAssetsSchedulesErrors];
-
-export type ListAssetsSchedulesResponses = {
-    /**
-     * Response List Assets Schedules
-     *
-     * Successful Response
-     */
-    200: Array<AssetsScheduleResponse>;
-};
-
-export type ListAssetsSchedulesResponse = ListAssetsSchedulesResponses[keyof ListAssetsSchedulesResponses];
-
-export type CreateAssetsScheduleData = {
-    body: AssetsScheduleWrite;
-    path?: never;
-    query?: never;
-    url: '/api/assets/schedules';
-};
-
-export type CreateAssetsScheduleErrors = {
-    /**
-     * The body is not text in the declared encoding
-     */
-    400: ErrorResponse;
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * Another has that name already
-     */
-    409: ErrorResponse;
-    /**
-     * The body is larger than the route accepts
-     */
-    413: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-};
-
-export type CreateAssetsScheduleError = CreateAssetsScheduleErrors[keyof CreateAssetsScheduleErrors];
-
-export type CreateAssetsScheduleResponses = {
-    /**
-     * Successful Response
-     */
-    201: AssetsScheduleResponse;
-};
-
-export type CreateAssetsScheduleResponse = CreateAssetsScheduleResponses[keyof CreateAssetsScheduleResponses];
-
-export type DeleteAssetsScheduleData = {
-    body?: never;
-    path: {
-        /**
-         * Schedule Id
-         *
-         * Saved schedule ID
-         */
-        schedule_id: number;
-    };
-    query?: never;
-    url: '/api/assets/schedules/{schedule_id}';
-};
-
-export type DeleteAssetsScheduleErrors = {
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * Nothing has the ID or key the path names
-     */
-    404: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-};
-
-export type DeleteAssetsScheduleError = DeleteAssetsScheduleErrors[keyof DeleteAssetsScheduleErrors];
-
-export type DeleteAssetsScheduleResponses = {
-    /**
-     * Successful Response
-     */
-    200: StatusResponse;
-};
-
-export type DeleteAssetsScheduleResponse = DeleteAssetsScheduleResponses[keyof DeleteAssetsScheduleResponses];
-
-export type UpdateAssetsScheduleData = {
-    body: AssetsScheduleWrite;
-    path: {
-        /**
-         * Schedule Id
-         *
-         * Saved schedule ID
-         */
-        schedule_id: number;
-    };
-    query?: never;
-    url: '/api/assets/schedules/{schedule_id}';
-};
-
-export type UpdateAssetsScheduleErrors = {
-    /**
-     * The body is not text in the declared encoding
-     */
-    400: ErrorResponse;
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * Nothing has the ID or key the path names
-     */
-    404: ErrorResponse;
-    /**
-     * Another has that name already
-     */
-    409: ErrorResponse;
-    /**
-     * The body is larger than the route accepts
-     */
-    413: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-};
-
-export type UpdateAssetsScheduleError = UpdateAssetsScheduleErrors[keyof UpdateAssetsScheduleErrors];
-
-export type UpdateAssetsScheduleResponses = {
-    /**
-     * Successful Response
-     */
-    200: AssetsScheduleResponse;
-};
-
-export type UpdateAssetsScheduleResponse = UpdateAssetsScheduleResponses[keyof UpdateAssetsScheduleResponses];
-
-export type RunAssetsScheduleData = {
-    body?: never;
-    path: {
-        /**
-         * Schedule Id
-         *
-         * Saved schedule ID
-         */
-        schedule_id: number;
-    };
-    query?: never;
-    url: '/api/assets/schedules/{schedule_id}/run';
-};
-
-export type RunAssetsScheduleErrors = {
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * Nothing has the ID or key the path names
-     */
-    404: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-};
-
-export type RunAssetsScheduleError = RunAssetsScheduleErrors[keyof RunAssetsScheduleErrors];
-
-export type RunAssetsScheduleResponses = {
-    /**
-     * Successful Response
-     */
-    200: StatusResponse;
-};
-
-export type RunAssetsScheduleResponse = RunAssetsScheduleResponses[keyof RunAssetsScheduleResponses];
-
-export type StopAssetsData = {
-    /**
-     * Body
-     */
-    body?: AssetsStopRequest | null;
-    path?: never;
-    query?: never;
-    url: '/api/assets/stop';
-};
-
-export type StopAssetsErrors = {
+export type RemoveAssetsErrors = {
     /**
      * The body is not text in the declared encoding
      */
@@ -7906,19 +7166,60 @@ export type StopAssetsErrors = {
     422: ErrorResponse | ValidationErrorResponse;
 };
 
-export type StopAssetsError = StopAssetsErrors[keyof StopAssetsErrors];
+export type RemoveAssetsError = RemoveAssetsErrors[keyof RemoveAssetsErrors];
 
-export type StopAssetsResponses = {
+export type RemoveAssetsResponses = {
     /**
      * Successful Response
      */
-    200: StatusResponse;
+    200: AssetRemovalResult;
 };
 
-export type StopAssetsResponse = StopAssetsResponses[keyof StopAssetsResponses];
+export type RemoveAssetsResponse = RemoveAssetsResponses[keyof RemoveAssetsResponses];
+
+export type GetRemovalOptionsData = {
+    body: RemovalTarget;
+    path?: never;
+    query?: never;
+    url: '/api/assets/removal-options';
+};
+
+export type GetRemovalOptionsErrors = {
+    /**
+     * The body is not text in the declared encoding
+     */
+    400: ErrorResponse;
+    /**
+     * Not signed in, or the API key is not valid
+     */
+    401: ErrorResponse;
+    /**
+     * An API key asked for a change, or the CSRF token is missing
+     */
+    403: ErrorResponse;
+    /**
+     * The body is larger than the route accepts
+     */
+    413: ErrorResponse;
+    /**
+     * The request breaks the schema or a rule
+     */
+    422: ErrorResponse | ValidationErrorResponse;
+};
+
+export type GetRemovalOptionsError = GetRemovalOptionsErrors[keyof GetRemovalOptionsErrors];
+
+export type GetRemovalOptionsResponses = {
+    /**
+     * Successful Response
+     */
+    200: RemovalOptions;
+};
+
+export type GetRemovalOptionsResponse = GetRemovalOptionsResponses[keyof GetRemovalOptionsResponses];
 
 export type FixAuditFindingsData = {
-    body: FixAuditRequest;
+    body: FindingSelection;
     path?: never;
     query?: never;
     url: '/api/audit/fix';
@@ -7938,7 +7239,7 @@ export type FixAuditFindingsErrors = {
      */
     403: ErrorResponse;
     /**
-     * No media server is configured
+     * The audit it names is stale; audit again
      */
     409: ErrorResponse;
     /**
@@ -7969,47 +7270,6 @@ export type FixAuditFindingsResponses = {
 };
 
 export type FixAuditFindingsResponse = FixAuditFindingsResponses[keyof FixAuditFindingsResponses];
-
-export type StopAuditFixData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/audit/fix/stop';
-};
-
-export type StopAuditFixErrors = {
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * No media server is configured
-     */
-    409: ErrorResponse;
-    /**
-     * A media server failed the request
-     */
-    502: ErrorResponse;
-    /**
-     * A media server is unavailable
-     */
-    503: ErrorResponse;
-};
-
-export type StopAuditFixError = StopAuditFixErrors[keyof StopAuditFixErrors];
-
-export type StopAuditFixResponses = {
-    /**
-     * Successful Response
-     */
-    200: StatusResponse;
-};
-
-export type StopAuditFixResponse = StopAuditFixResponses[keyof StopAuditFixResponses];
 
 export type StartAuditData = {
     body: AuditRequest;
@@ -8063,47 +7323,6 @@ export type StartAuditResponses = {
 };
 
 export type StartAuditResponse = StartAuditResponses[keyof StartAuditResponses];
-
-export type StopAuditData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/audit/scan/stop';
-};
-
-export type StopAuditErrors = {
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * No media server is configured
-     */
-    409: ErrorResponse;
-    /**
-     * A media server failed the request
-     */
-    502: ErrorResponse;
-    /**
-     * A media server is unavailable
-     */
-    503: ErrorResponse;
-};
-
-export type StopAuditError = StopAuditErrors[keyof StopAuditErrors];
-
-export type StopAuditResponses = {
-    /**
-     * Successful Response
-     */
-    200: StatusResponse;
-};
-
-export type StopAuditResponse = StopAuditResponses[keyof StopAuditResponses];
 
 export type ListApiKeysData = {
     body?: never;
@@ -8820,54 +8039,6 @@ export type SaveCatalogDraftResponses = {
 
 export type SaveCatalogDraftResponse = SaveCatalogDraftResponses[keyof SaveCatalogDraftResponses];
 
-export type GetCatalogEntryRecordData = {
-    body?: never;
-    path: {
-        /**
-         * Entry kind
-         */
-        media_type: CatalogMediaType;
-        /**
-         * Entry Key
-         *
-         * Entry name, as its file is named: tmdb-603
-         */
-        entry_key: string;
-    };
-    query?: never;
-    url: '/api/catalog/catalog/{media_type}/{entry_key}/record';
-};
-
-export type GetCatalogEntryRecordErrors = {
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * Nothing has the ID or key the path names
-     */
-    404: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-};
-
-export type GetCatalogEntryRecordError = GetCatalogEntryRecordErrors[keyof GetCatalogEntryRecordErrors];
-
-export type GetCatalogEntryRecordResponses = {
-    /**
-     * Successful Response
-     */
-    200: CatalogRecord;
-};
-
-export type GetCatalogEntryRecordResponse = GetCatalogEntryRecordResponses[keyof GetCatalogEntryRecordResponses];
-
 export type GetCatalogCollectionIssueData = {
     body?: never;
     path: {
@@ -8911,50 +8082,6 @@ export type GetCatalogCollectionIssueResponses = {
 };
 
 export type GetCatalogCollectionIssueResponse = GetCatalogCollectionIssueResponses[keyof GetCatalogCollectionIssueResponses];
-
-export type GetCatalogCollectionRecordData = {
-    body?: never;
-    path: {
-        /**
-         * Collection Id
-         *
-         * Collection ID
-         */
-        collection_id: number;
-    };
-    query?: never;
-    url: '/api/catalog/collections/{collection_id}/record';
-};
-
-export type GetCatalogCollectionRecordErrors = {
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * Nothing has the ID or key the path names
-     */
-    404: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-};
-
-export type GetCatalogCollectionRecordError = GetCatalogCollectionRecordErrors[keyof GetCatalogCollectionRecordErrors];
-
-export type GetCatalogCollectionRecordResponses = {
-    /**
-     * Successful Response
-     */
-    200: CatalogRecord;
-};
-
-export type GetCatalogCollectionRecordResponse = GetCatalogCollectionRecordResponses[keyof GetCatalogCollectionRecordResponses];
 
 export type SetCatalogEnabledData = {
     body: CatalogEnabledRequest;
@@ -9069,94 +8196,6 @@ export type GetCatalogItemIssueResponses = {
 };
 
 export type GetCatalogItemIssueResponse = GetCatalogItemIssueResponses[keyof GetCatalogItemIssueResponses];
-
-export type GetCatalogRecordData = {
-    body?: never;
-    path: {
-        /**
-         * Item Id
-         *
-         * Media item ID
-         */
-        item_id: number;
-    };
-    query?: never;
-    url: '/api/catalog/items/{item_id}/record';
-};
-
-export type GetCatalogRecordErrors = {
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * Nothing has the ID or key the path names
-     */
-    404: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-};
-
-export type GetCatalogRecordError = GetCatalogRecordErrors[keyof GetCatalogRecordErrors];
-
-export type GetCatalogRecordResponses = {
-    /**
-     * Successful Response
-     */
-    200: CatalogRecord;
-};
-
-export type GetCatalogRecordResponse = GetCatalogRecordResponses[keyof GetCatalogRecordResponses];
-
-export type GetCatalogSourcesData = {
-    body?: never;
-    path: {
-        /**
-         * Item Id
-         *
-         * Media item ID
-         */
-        item_id: number;
-    };
-    query?: never;
-    url: '/api/catalog/items/{item_id}/sources';
-};
-
-export type GetCatalogSourcesErrors = {
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * Nothing has the ID or key the path names
-     */
-    404: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-};
-
-export type GetCatalogSourcesError = GetCatalogSourcesErrors[keyof GetCatalogSourcesErrors];
-
-export type GetCatalogSourcesResponses = {
-    /**
-     * Successful Response
-     */
-    200: CatalogSources;
-};
-
-export type GetCatalogSourcesResponse = GetCatalogSourcesResponses[keyof GetCatalogSourcesResponses];
 
 export type GetCatalogStatusData = {
     body?: never;
@@ -9550,7 +8589,7 @@ export type ListCollectionsResponses = {
 export type ListCollectionsResponse = ListCollectionsResponses[keyof ListCollectionsResponses];
 
 export type CreateCollectionData = {
-    body: CollectionCreate;
+    body: CollectionWrite;
     path?: never;
     query?: never;
     url: '/api/collections';
@@ -9652,18 +8691,19 @@ export type GetCollectionArrOptionsResponses = {
 
 export type GetCollectionArrOptionsResponse = GetCollectionArrOptionsResponses[keyof GetCollectionArrOptionsResponses];
 
-export type BulkSetCollectionMonitoredData = {
-    body: BulkCollectionMonitorUpdate;
+export type ListArrTagsData = {
+    body?: never;
     path?: never;
-    query?: never;
-    url: '/api/collections/bulk-monitored';
+    query: {
+        /**
+         * Media type ('movie' or 'show')
+         */
+        media_type: MediaType;
+    };
+    url: '/api/collections/arr-tags';
 };
 
-export type BulkSetCollectionMonitoredErrors = {
-    /**
-     * The body is not text in the declared encoding
-     */
-    400: ErrorResponse;
+export type ListArrTagsErrors = {
     /**
      * Not signed in, or the API key is not valid
      */
@@ -9673,37 +8713,35 @@ export type BulkSetCollectionMonitoredErrors = {
      */
     403: ErrorResponse;
     /**
-     * No media server is configured
+     * A setting the service needs is not set
      */
     409: ErrorResponse;
-    /**
-     * The body is larger than the route accepts
-     */
-    413: ErrorResponse;
     /**
      * The request breaks the schema or a rule
      */
     422: ErrorResponse | ValidationErrorResponse;
     /**
-     * A media server failed the request
+     * The service failed the request
      */
     502: ErrorResponse;
     /**
-     * A media server is unavailable
+     * The service is unavailable
      */
     503: ErrorResponse;
 };
 
-export type BulkSetCollectionMonitoredError = BulkSetCollectionMonitoredErrors[keyof BulkSetCollectionMonitoredErrors];
+export type ListArrTagsError = ListArrTagsErrors[keyof ListArrTagsErrors];
 
-export type BulkSetCollectionMonitoredResponses = {
+export type ListArrTagsResponses = {
     /**
+     * Response List Arr Tags
+     *
      * Successful Response
      */
-    200: BulkMonitorResponse;
+    200: Array<ArrTagRead>;
 };
 
-export type BulkSetCollectionMonitoredResponse = BulkSetCollectionMonitoredResponses[keyof BulkSetCollectionMonitoredResponses];
+export type ListArrTagsResponse = ListArrTagsResponses[keyof ListArrTagsResponses];
 
 export type BulkOperateCollectionsData = {
     body: BulkCollectionOperation;
@@ -10505,92 +9543,6 @@ export type PreviewCollectionSetResponses = {
 
 export type PreviewCollectionSetResponse = PreviewCollectionSetResponses[keyof PreviewCollectionSetResponses];
 
-export type ListRadarrTagsData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/collections/tags/radarr';
-};
-
-export type ListRadarrTagsErrors = {
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * A setting the service needs is not set
-     */
-    409: ErrorResponse;
-    /**
-     * The service failed the request
-     */
-    502: ErrorResponse;
-    /**
-     * The service is unavailable
-     */
-    503: ErrorResponse;
-};
-
-export type ListRadarrTagsError = ListRadarrTagsErrors[keyof ListRadarrTagsErrors];
-
-export type ListRadarrTagsResponses = {
-    /**
-     * Response List Radarr Tags
-     *
-     * Successful Response
-     */
-    200: Array<ArrTagRead>;
-};
-
-export type ListRadarrTagsResponse = ListRadarrTagsResponses[keyof ListRadarrTagsResponses];
-
-export type ListSonarrTagsData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/collections/tags/sonarr';
-};
-
-export type ListSonarrTagsErrors = {
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * A setting the service needs is not set
-     */
-    409: ErrorResponse;
-    /**
-     * The service failed the request
-     */
-    502: ErrorResponse;
-    /**
-     * The service is unavailable
-     */
-    503: ErrorResponse;
-};
-
-export type ListSonarrTagsError = ListSonarrTagsErrors[keyof ListSonarrTagsErrors];
-
-export type ListSonarrTagsResponses = {
-    /**
-     * Response List Sonarr Tags
-     *
-     * Successful Response
-     */
-    200: Array<ArrTagRead>;
-};
-
-export type ListSonarrTagsResponse = ListSonarrTagsResponses[keyof ListSonarrTagsResponses];
-
 export type DeleteCollectionData = {
     body?: never;
     path: {
@@ -10709,7 +9661,7 @@ export type GetCollectionResponses = {
 export type GetCollectionResponse = GetCollectionResponses[keyof GetCollectionResponses];
 
 export type UpdateCollectionData = {
-    body: CollectionUpdate;
+    body: CollectionWrite;
     path: {
         /**
          * Collection Id
@@ -10771,62 +9723,6 @@ export type UpdateCollectionResponses = {
 };
 
 export type UpdateCollectionResponse = UpdateCollectionResponses[keyof UpdateCollectionResponses];
-
-export type PlanCollectionAdoptionData = {
-    body?: never;
-    path: {
-        /**
-         * Collection Id
-         *
-         * Collection ID
-         */
-        collection_id: number;
-    };
-    query?: never;
-    url: '/api/collections/{collection_id}/adopt';
-};
-
-export type PlanCollectionAdoptionErrors = {
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * Nothing has the ID or key the path names
-     */
-    404: ErrorResponse;
-    /**
-     * No media server is configured
-     */
-    409: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-    /**
-     * A media server failed the request
-     */
-    502: ErrorResponse;
-    /**
-     * A media server is unavailable
-     */
-    503: ErrorResponse;
-};
-
-export type PlanCollectionAdoptionError = PlanCollectionAdoptionErrors[keyof PlanCollectionAdoptionErrors];
-
-export type PlanCollectionAdoptionResponses = {
-    /**
-     * Successful Response
-     */
-    200: CollectionAdoptionPlan;
-};
-
-export type PlanCollectionAdoptionResponse = PlanCollectionAdoptionResponses[keyof PlanCollectionAdoptionResponses];
 
 export type AdoptCollectionData = {
     body: CollectionAdoptionRequest;
@@ -10891,75 +9787,6 @@ export type AdoptCollectionResponses = {
 };
 
 export type AdoptCollectionResponse = AdoptCollectionResponses[keyof AdoptCollectionResponses];
-
-export type RemoveAllCollectionArtData = {
-    body?: never;
-    path: {
-        /**
-         * Collection Id
-         *
-         * Collection ID
-         */
-        collection_id: number;
-    };
-    query?: {
-        /**
-         * Forget
-         */
-        forget?: boolean;
-        /**
-         * Delete File
-         */
-        delete_file?: boolean;
-        /**
-         * Delete From Server
-         */
-        delete_from_server?: boolean;
-    };
-    url: '/api/collections/{collection_id}/art';
-};
-
-export type RemoveAllCollectionArtErrors = {
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * Nothing has the ID or key the path names
-     */
-    404: ErrorResponse;
-    /**
-     * No media server is configured
-     */
-    409: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-    /**
-     * A media server failed the request
-     */
-    502: ErrorResponse;
-    /**
-     * A media server is unavailable
-     */
-    503: ErrorResponse;
-};
-
-export type RemoveAllCollectionArtError = RemoveAllCollectionArtErrors[keyof RemoveAllCollectionArtErrors];
-
-export type RemoveAllCollectionArtResponses = {
-    /**
-     * Successful Response
-     */
-    200: StatusResponse;
-};
-
-export type RemoveAllCollectionArtResponse = RemoveAllCollectionArtResponses[keyof RemoveAllCollectionArtResponses];
 
 export type ListCollectionArtSetsData = {
     body?: never;
@@ -11148,79 +9975,6 @@ export type ApplyCollectionArtSetResponses = {
 };
 
 export type ApplyCollectionArtSetResponse = ApplyCollectionArtSetResponses[keyof ApplyCollectionArtSetResponses];
-
-export type RemoveCollectionArtData = {
-    body?: never;
-    path: {
-        /**
-         * Collection Id
-         *
-         * Collection ID
-         */
-        collection_id: number;
-        /**
-         * Which artwork slot
-         */
-        art_type: ArtType;
-    };
-    query?: {
-        /**
-         * Forget
-         */
-        forget?: boolean;
-        /**
-         * Delete File
-         */
-        delete_file?: boolean;
-        /**
-         * Delete From Server
-         */
-        delete_from_server?: boolean;
-    };
-    url: '/api/collections/{collection_id}/art/{art_type}';
-};
-
-export type RemoveCollectionArtErrors = {
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * Nothing has the ID or key the path names
-     */
-    404: ErrorResponse;
-    /**
-     * No media server is configured
-     */
-    409: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-    /**
-     * A media server failed the request
-     */
-    502: ErrorResponse;
-    /**
-     * A media server is unavailable
-     */
-    503: ErrorResponse;
-};
-
-export type RemoveCollectionArtError = RemoveCollectionArtErrors[keyof RemoveCollectionArtErrors];
-
-export type RemoveCollectionArtResponses = {
-    /**
-     * Successful Response
-     */
-    200: StatusResponse;
-};
-
-export type RemoveCollectionArtResponse = RemoveCollectionArtResponses[keyof RemoveCollectionArtResponses];
 
 export type SaveCollectionArtData = {
     body: SaveCollectionArtRequest;
@@ -11811,7 +10565,7 @@ export type RequestCollectionMissingResponses = {
 export type RequestCollectionMissingResponse = RequestCollectionMissingResponses[keyof RequestCollectionMissingResponses];
 
 export type SetCollectionMonitoredData = {
-    body: MonitorUpdate;
+    body: Monitored;
     path: {
         /**
          * Collection Id
@@ -11869,7 +10623,7 @@ export type SetCollectionMonitoredResponses = {
     /**
      * Successful Response
      */
-    200: MonitoredResponse;
+    200: Monitored;
 };
 
 export type SetCollectionMonitoredResponse = SetCollectionMonitoredResponses[keyof SetCollectionMonitoredResponses];
@@ -11985,131 +10739,6 @@ export type GetCollectionRecordResponses = {
 };
 
 export type GetCollectionRecordResponse = GetCollectionRecordResponses[keyof GetCollectionRecordResponses];
-
-export type RemoveCollectionThemeData = {
-    body?: never;
-    path: {
-        /**
-         * Collection Id
-         *
-         * Collection ID
-         */
-        collection_id: number;
-    };
-    query?: {
-        /**
-         * Forget
-         */
-        forget?: boolean;
-        /**
-         * Delete File
-         */
-        delete_file?: boolean;
-        /**
-         * Delete From Server
-         */
-        delete_from_server?: boolean;
-    };
-    url: '/api/collections/{collection_id}/theme';
-};
-
-export type RemoveCollectionThemeErrors = {
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * Nothing has the ID or key the path names
-     */
-    404: ErrorResponse;
-    /**
-     * No media server is configured
-     */
-    409: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-    /**
-     * A media server failed the request
-     */
-    502: ErrorResponse;
-    /**
-     * A media server is unavailable
-     */
-    503: ErrorResponse;
-};
-
-export type RemoveCollectionThemeError = RemoveCollectionThemeErrors[keyof RemoveCollectionThemeErrors];
-
-export type RemoveCollectionThemeResponses = {
-    /**
-     * Successful Response
-     */
-    200: DeleteCollectionThemeResponse;
-};
-
-export type RemoveCollectionThemeResponse = RemoveCollectionThemeResponses[keyof RemoveCollectionThemeResponses];
-
-export type GetCollectionThemeData = {
-    body?: never;
-    path: {
-        /**
-         * Collection Id
-         *
-         * Collection ID
-         */
-        collection_id: number;
-    };
-    query?: never;
-    url: '/api/collections/{collection_id}/theme';
-};
-
-export type GetCollectionThemeErrors = {
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * Nothing has the ID or key the path names
-     */
-    404: ErrorResponse;
-    /**
-     * No media server is configured
-     */
-    409: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-    /**
-     * A media server failed the request
-     */
-    502: ErrorResponse;
-    /**
-     * A media server is unavailable
-     */
-    503: ErrorResponse;
-};
-
-export type GetCollectionThemeError = GetCollectionThemeErrors[keyof GetCollectionThemeErrors];
-
-export type GetCollectionThemeResponses = {
-    /**
-     * Successful Response
-     */
-    200: AssetRead;
-};
-
-export type GetCollectionThemeResponse = GetCollectionThemeResponses[keyof GetCollectionThemeResponses];
 
 export type SetCollectionThemeData = {
     body: SetCollectionThemeRequest;
@@ -12300,7 +10929,7 @@ export type GetJobResultsResponses = {
 
 export type GetJobResultsResponse = GetJobResultsResponses[keyof GetJobResultsResponses];
 
-export type ClearJobSnapshotData = {
+export type StopJobData = {
     body?: never;
     path: {
         /**
@@ -12308,13 +10937,52 @@ export type ClearJobSnapshotData = {
          */
         kind: JobKind;
     };
-    query: {
+    query?: never;
+    url: '/api/job-snapshots/{kind}/stop';
+};
+
+export type StopJobErrors = {
+    /**
+     * Not signed in, or the API key is not valid
+     */
+    401: ErrorResponse;
+    /**
+     * An API key asked for a change, or the CSRF token is missing
+     */
+    403: ErrorResponse;
+    /**
+     * Nothing has the ID or key the path names
+     */
+    404: ErrorResponse;
+    /**
+     * The request breaks the schema or a rule
+     */
+    422: ErrorResponse | ValidationErrorResponse;
+};
+
+export type StopJobError = StopJobErrors[keyof StopJobErrors];
+
+export type StopJobResponses = {
+    /**
+     * Successful Response
+     */
+    200: StatusResponse;
+};
+
+export type StopJobResponse = StopJobResponses[keyof StopJobResponses];
+
+export type ClearJobSnapshotData = {
+    body?: never;
+    path: {
         /**
-         * Finished At
+         * Run Id
+         *
+         * Job run ID
          */
-        finished_at: string;
+        run_id: string;
     };
-    url: '/api/job-snapshots/{kind}';
+    query?: never;
+    url: '/api/job-snapshots/{run_id}';
 };
 
 export type ClearJobSnapshotErrors = {
@@ -12342,7 +11010,7 @@ export type ClearJobSnapshotResponses = {
     /**
      * Successful Response
      */
-    200: JobSnapshotClearResponse;
+    200: StatusResponse;
 };
 
 export type ClearJobSnapshotResponse = ClearJobSnapshotResponses[keyof ClearJobSnapshotResponses];
@@ -12735,14 +11403,14 @@ export type ListItemsResponses = {
 
 export type ListItemsResponse = ListItemsResponses[keyof ListItemsResponses];
 
-export type BulkOperateItemsData = {
-    body: BulkItemOperation;
+export type SetItemsMonitoredData = {
+    body: ItemsMonitored;
     path?: never;
     query?: never;
-    url: '/api/library/items/bulk-operation';
+    url: '/api/library/items';
 };
 
-export type BulkOperateItemsErrors = {
+export type SetItemsMonitoredErrors = {
     /**
      * The body is not text in the declared encoding
      */
@@ -12756,9 +11424,46 @@ export type BulkOperateItemsErrors = {
      */
     403: ErrorResponse;
     /**
-     * A media server cannot do what it asks
+     * The body is larger than the route accepts
      */
-    409: ErrorResponse;
+    413: ErrorResponse;
+    /**
+     * The request breaks the schema or a rule
+     */
+    422: ErrorResponse | ValidationErrorResponse;
+};
+
+export type SetItemsMonitoredError = SetItemsMonitoredErrors[keyof SetItemsMonitoredErrors];
+
+export type SetItemsMonitoredResponses = {
+    /**
+     * Successful Response
+     */
+    200: ItemsMonitored;
+};
+
+export type SetItemsMonitoredResponse = SetItemsMonitoredResponses[keyof SetItemsMonitoredResponses];
+
+export type RemoveItemsData = {
+    body: ItemIds;
+    path?: never;
+    query?: never;
+    url: '/api/library/items/removal';
+};
+
+export type RemoveItemsErrors = {
+    /**
+     * The body is not text in the declared encoding
+     */
+    400: ErrorResponse;
+    /**
+     * Not signed in, or the API key is not valid
+     */
+    401: ErrorResponse;
+    /**
+     * An API key asked for a change, or the CSRF token is missing
+     */
+    403: ErrorResponse;
     /**
      * The body is larger than the route accepts
      */
@@ -12769,60 +11474,16 @@ export type BulkOperateItemsErrors = {
     422: ErrorResponse | ValidationErrorResponse;
 };
 
-export type BulkOperateItemsError = BulkOperateItemsErrors[keyof BulkOperateItemsErrors];
+export type RemoveItemsError = RemoveItemsErrors[keyof RemoveItemsErrors];
 
-export type BulkOperateItemsResponses = {
+export type RemoveItemsResponses = {
     /**
      * Successful Response
      */
-    200: BulkItemOperationResult;
+    200: ItemIds;
 };
 
-export type BulkOperateItemsResponse = BulkOperateItemsResponses[keyof BulkOperateItemsResponses];
-
-export type DeleteItemData = {
-    body?: never;
-    path: {
-        /**
-         * Item Id
-         *
-         * Media item ID
-         */
-        item_id: number;
-    };
-    query?: never;
-    url: '/api/library/items/{item_id}';
-};
-
-export type DeleteItemErrors = {
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * Nothing has the ID or key the path names
-     */
-    404: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-};
-
-export type DeleteItemError = DeleteItemErrors[keyof DeleteItemErrors];
-
-export type DeleteItemResponses = {
-    /**
-     * Successful Response
-     */
-    200: StatusResponse;
-};
-
-export type DeleteItemResponse = DeleteItemResponses[keyof DeleteItemResponses];
+export type RemoveItemsResponse = RemoveItemsResponses[keyof RemoveItemsResponses];
 
 export type GetItemData = {
     body?: never;
@@ -12867,67 +11528,6 @@ export type GetItemResponses = {
 };
 
 export type GetItemResponse = GetItemResponses[keyof GetItemResponses];
-
-export type RemoveAllArtData = {
-    body?: never;
-    path: {
-        /**
-         * Item Id
-         *
-         * Media item ID
-         */
-        item_id: number;
-    };
-    query?: {
-        /**
-         * Forget
-         */
-        forget?: boolean;
-        /**
-         * Delete File
-         */
-        delete_file?: boolean;
-        /**
-         * Delete From Server
-         */
-        delete_from_server?: boolean;
-    };
-    url: '/api/library/items/{item_id}/art';
-};
-
-export type RemoveAllArtErrors = {
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * Nothing has the ID or key the path names
-     */
-    404: ErrorResponse;
-    /**
-     * A media server cannot do what it asks
-     */
-    409: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-};
-
-export type RemoveAllArtError = RemoveAllArtErrors[keyof RemoveAllArtErrors];
-
-export type RemoveAllArtResponses = {
-    /**
-     * Successful Response
-     */
-    200: StatusResponse;
-};
-
-export type RemoveAllArtResponse = RemoveAllArtResponses[keyof RemoveAllArtResponses];
 
 export type ListArtSetsData = {
     body?: never;
@@ -13088,75 +11688,6 @@ export type ApplyArtSetResponses = {
 };
 
 export type ApplyArtSetResponse = ApplyArtSetResponses[keyof ApplyArtSetResponses];
-
-export type RemoveArtData = {
-    body?: never;
-    path: {
-        /**
-         * Item Id
-         *
-         * Media item ID
-         */
-        item_id: number;
-        /**
-         * Which artwork slot
-         */
-        art_type: ArtType;
-    };
-    query?: {
-        /**
-         * Forget
-         */
-        forget?: boolean;
-        /**
-         * Delete File
-         */
-        delete_file?: boolean;
-        /**
-         * Delete From Server
-         */
-        delete_from_server?: boolean;
-        /**
-         * Season Id
-         */
-        season_id?: number | null;
-    };
-    url: '/api/library/items/{item_id}/art/{art_type}';
-};
-
-export type RemoveArtErrors = {
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * Nothing has the ID or key the path names
-     */
-    404: ErrorResponse;
-    /**
-     * A media server cannot do what it asks
-     */
-    409: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-};
-
-export type RemoveArtError = RemoveArtErrors[keyof RemoveArtErrors];
-
-export type RemoveArtResponses = {
-    /**
-     * Successful Response
-     */
-    200: StatusResponse;
-};
-
-export type RemoveArtResponse = RemoveArtResponses[keyof RemoveArtResponses];
 
 export type SaveArtData = {
     body: SaveArtRequest;
@@ -13361,6 +11892,12 @@ export type ServeLocalImageData = {
     };
     query?: {
         /**
+         * Season Id
+         *
+         * Required for season_poster, ignored otherwise
+         */
+        season_id?: number | null;
+        /**
          * Size
          *
          * Downscaled rendition to return; omit for the original
@@ -13404,58 +11941,6 @@ export type ServeLocalImageResponses = {
     200: unknown;
 };
 
-export type SetMonitoredData = {
-    body: MonitorUpdate;
-    path: {
-        /**
-         * Item Id
-         *
-         * Media item ID
-         */
-        item_id: number;
-    };
-    query?: never;
-    url: '/api/library/items/{item_id}/monitored';
-};
-
-export type SetMonitoredErrors = {
-    /**
-     * The body is not text in the declared encoding
-     */
-    400: ErrorResponse;
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * Nothing has the ID or key the path names
-     */
-    404: ErrorResponse;
-    /**
-     * The body is larger than the route accepts
-     */
-    413: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-};
-
-export type SetMonitoredError = SetMonitoredErrors[keyof SetMonitoredErrors];
-
-export type SetMonitoredResponses = {
-    /**
-     * Successful Response
-     */
-    200: MonitoredResponse;
-};
-
-export type SetMonitoredResponse = SetMonitoredResponses[keyof SetMonitoredResponses];
-
 export type ProxyItemProviderArtData = {
     body?: never;
     path: {
@@ -13468,9 +11953,15 @@ export type ProxyItemProviderArtData = {
     };
     query?: {
         /**
-         * An item slot
+         * Which artwork slot
          */
         type?: ArtType;
+        /**
+         * Season Id
+         *
+         * Required for season_poster, ignored otherwise
+         */
+        season_id?: number | null;
         /**
          * Size
          *
@@ -13605,63 +12096,6 @@ export type GetSeasonsResponses = {
 
 export type GetSeasonsResponse = GetSeasonsResponses[keyof GetSeasonsResponses];
 
-export type RemoveThemeData = {
-    body?: never;
-    path: {
-        /**
-         * Item Id
-         *
-         * Media item ID
-         */
-        item_id: number;
-    };
-    query?: {
-        /**
-         * Forget
-         */
-        forget?: boolean;
-        /**
-         * Delete File
-         */
-        delete_file?: boolean;
-        /**
-         * Delete From Server
-         */
-        delete_from_server?: boolean;
-    };
-    url: '/api/library/items/{item_id}/theme';
-};
-
-export type RemoveThemeErrors = {
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * Nothing has the ID or key the path names
-     */
-    404: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-};
-
-export type RemoveThemeError = RemoveThemeErrors[keyof RemoveThemeErrors];
-
-export type RemoveThemeResponses = {
-    /**
-     * Successful Response
-     */
-    200: StatusResponse;
-};
-
-export type RemoveThemeResponse = RemoveThemeResponses[keyof RemoveThemeResponses];
-
 export type SelectThemeData = {
     body: SelectThemeRequest;
     path: {
@@ -13755,116 +12189,6 @@ export type GetLibrariesResponses = {
 };
 
 export type GetLibrariesResponse = GetLibrariesResponses[keyof GetLibrariesResponses];
-
-export type ServeLocalSeasonImageData = {
-    body?: never;
-    path: {
-        /**
-         * Season Id
-         *
-         * Season ID
-         */
-        season_id: number;
-    };
-    query?: {
-        /**
-         * Size
-         *
-         * Downscaled rendition to return; omit for the original
-         */
-        size?: ImageSize | null;
-        /**
-         * T
-         *
-         * The artwork hash the client shows; a current one is cacheable
-         */
-        t?: string | null;
-    };
-    url: '/api/library/seasons/{season_id}/local-image';
-};
-
-export type ServeLocalSeasonImageErrors = {
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * Nothing has the ID or key the path names
-     */
-    404: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-};
-
-export type ServeLocalSeasonImageError = ServeLocalSeasonImageErrors[keyof ServeLocalSeasonImageErrors];
-
-export type ServeLocalSeasonImageResponses = {
-    /**
-     * Successful Response
-     */
-    200: unknown;
-};
-
-export type ProxySeasonProviderArtData = {
-    body?: never;
-    path: {
-        /**
-         * Season Id
-         *
-         * Season ID
-         */
-        season_id: number;
-    };
-    query?: {
-        /**
-         * Size
-         *
-         * Downscaled rendition to return; omit for the original
-         */
-        size?: ImageSize | null;
-        /**
-         * T
-         *
-         * Changes whenever the shown image does, so a cached copy is never reused for another; the server does not read it
-         */
-        t?: string | null;
-    };
-    url: '/api/library/seasons/{season_id}/provider-art';
-};
-
-export type ProxySeasonProviderArtErrors = {
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * Nothing has the ID or key the path names
-     */
-    404: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-};
-
-export type ProxySeasonProviderArtError = ProxySeasonProviderArtErrors[keyof ProxySeasonProviderArtErrors];
-
-export type ProxySeasonProviderArtResponses = {
-    /**
-     * Successful Response
-     */
-    200: unknown;
-};
 
 export type ListServerLibrariesData = {
     body?: never;
@@ -14118,7 +12442,7 @@ export type GetRealtimeSnapshotResponses = {
 export type GetRealtimeSnapshotResponse = GetRealtimeSnapshotResponses[keyof GetRealtimeSnapshotResponses];
 
 export type DeleteAssetsData = {
-    body: DeleteRequest;
+    body: FindingSelection;
     path?: never;
     query?: never;
     url: '/api/renamer/delete';
@@ -14157,13 +12481,13 @@ export type DeleteAssetsResponses = {
     /**
      * Successful Response
      */
-    200: AssetDeleteResponse;
+    200: StatusResponse;
 };
 
 export type DeleteAssetsResponse = DeleteAssetsResponses[keyof DeleteAssetsResponses];
 
 export type RenameAssetsData = {
-    body: RenameRequest;
+    body: FindingSelection;
     path?: never;
     query?: never;
     url: '/api/renamer/rename';
@@ -14202,7 +12526,7 @@ export type RenameAssetsResponses = {
     /**
      * Successful Response
      */
-    200: AssetRenameResponse;
+    200: StatusResponse;
 };
 
 export type RenameAssetsResponse = RenameAssetsResponses[keyof RenameAssetsResponses];
@@ -14248,14 +12572,14 @@ export type StartScanResponses = {
 
 export type StartScanResponse = StartScanResponses[keyof StartScanResponses];
 
-export type StopScanData = {
+export type ListSchedulesData = {
     body?: never;
     path?: never;
     query?: never;
-    url: '/api/renamer/scan/stop';
+    url: '/api/schedules';
 };
 
-export type StopScanErrors = {
+export type ListSchedulesErrors = {
     /**
      * Not signed in, or the API key is not valid
      */
@@ -14266,16 +12590,225 @@ export type StopScanErrors = {
     403: ErrorResponse;
 };
 
-export type StopScanError = StopScanErrors[keyof StopScanErrors];
+export type ListSchedulesError = ListSchedulesErrors[keyof ListSchedulesErrors];
 
-export type StopScanResponses = {
+export type ListSchedulesResponses = {
+    /**
+     * Response List Schedules
+     *
+     * Successful Response
+     */
+    200: Array<ScheduleRead>;
+};
+
+export type ListSchedulesResponse = ListSchedulesResponses[keyof ListSchedulesResponses];
+
+export type CreateScheduleData = {
+    /**
+     * Body
+     */
+    body: ({
+        kind: 'assets';
+    } & AssetsScheduleWrite) | ({
+        kind: 'sync';
+    } & SyncScheduleWrite);
+    path?: never;
+    query?: never;
+    url: '/api/schedules';
+};
+
+export type CreateScheduleErrors = {
+    /**
+     * The body is not text in the declared encoding
+     */
+    400: ErrorResponse;
+    /**
+     * Not signed in, or the API key is not valid
+     */
+    401: ErrorResponse;
+    /**
+     * An API key asked for a change, or the CSRF token is missing
+     */
+    403: ErrorResponse;
+    /**
+     * Another has that name already
+     */
+    409: ErrorResponse;
+    /**
+     * The body is larger than the route accepts
+     */
+    413: ErrorResponse;
+    /**
+     * The request breaks the schema or a rule
+     */
+    422: ErrorResponse | ValidationErrorResponse;
+};
+
+export type CreateScheduleError = CreateScheduleErrors[keyof CreateScheduleErrors];
+
+export type CreateScheduleResponses = {
+    /**
+     * Successful Response
+     */
+    201: ScheduleRead;
+};
+
+export type CreateScheduleResponse = CreateScheduleResponses[keyof CreateScheduleResponses];
+
+export type DeleteScheduleData = {
+    body?: never;
+    path: {
+        /**
+         * Schedule Id
+         *
+         * Saved schedule ID
+         */
+        schedule_id: number;
+    };
+    query?: never;
+    url: '/api/schedules/{schedule_id}';
+};
+
+export type DeleteScheduleErrors = {
+    /**
+     * Not signed in, or the API key is not valid
+     */
+    401: ErrorResponse;
+    /**
+     * An API key asked for a change, or the CSRF token is missing
+     */
+    403: ErrorResponse;
+    /**
+     * Nothing has the ID or key the path names
+     */
+    404: ErrorResponse;
+    /**
+     * The request breaks the schema or a rule
+     */
+    422: ErrorResponse | ValidationErrorResponse;
+};
+
+export type DeleteScheduleError = DeleteScheduleErrors[keyof DeleteScheduleErrors];
+
+export type DeleteScheduleResponses = {
     /**
      * Successful Response
      */
     200: StatusResponse;
 };
 
-export type StopScanResponse = StopScanResponses[keyof StopScanResponses];
+export type DeleteScheduleResponse = DeleteScheduleResponses[keyof DeleteScheduleResponses];
+
+export type UpdateScheduleData = {
+    /**
+     * Body
+     */
+    body: ({
+        kind: 'assets';
+    } & AssetsScheduleWrite) | ({
+        kind: 'sync';
+    } & SyncScheduleWrite);
+    path: {
+        /**
+         * Schedule Id
+         *
+         * Saved schedule ID
+         */
+        schedule_id: number;
+    };
+    query?: never;
+    url: '/api/schedules/{schedule_id}';
+};
+
+export type UpdateScheduleErrors = {
+    /**
+     * The body is not text in the declared encoding
+     */
+    400: ErrorResponse;
+    /**
+     * Not signed in, or the API key is not valid
+     */
+    401: ErrorResponse;
+    /**
+     * An API key asked for a change, or the CSRF token is missing
+     */
+    403: ErrorResponse;
+    /**
+     * Nothing has the ID or key the path names
+     */
+    404: ErrorResponse;
+    /**
+     * Another has that name already
+     */
+    409: ErrorResponse;
+    /**
+     * The body is larger than the route accepts
+     */
+    413: ErrorResponse;
+    /**
+     * The request breaks the schema or a rule
+     */
+    422: ErrorResponse | ValidationErrorResponse;
+};
+
+export type UpdateScheduleError = UpdateScheduleErrors[keyof UpdateScheduleErrors];
+
+export type UpdateScheduleResponses = {
+    /**
+     * Successful Response
+     */
+    200: ScheduleRead;
+};
+
+export type UpdateScheduleResponse = UpdateScheduleResponses[keyof UpdateScheduleResponses];
+
+export type RunScheduleData = {
+    body?: never;
+    path: {
+        /**
+         * Schedule Id
+         *
+         * Saved schedule ID
+         */
+        schedule_id: number;
+    };
+    query?: never;
+    url: '/api/schedules/{schedule_id}/run';
+};
+
+export type RunScheduleErrors = {
+    /**
+     * Not signed in, or the API key is not valid
+     */
+    401: ErrorResponse;
+    /**
+     * An API key asked for a change, or the CSRF token is missing
+     */
+    403: ErrorResponse;
+    /**
+     * Nothing has the ID or key the path names
+     */
+    404: ErrorResponse;
+    /**
+     * A sync needs a media server, and none is configured
+     */
+    409: ErrorResponse;
+    /**
+     * The request breaks the schema or a rule
+     */
+    422: ErrorResponse | ValidationErrorResponse;
+};
+
+export type RunScheduleError = RunScheduleErrors[keyof RunScheduleErrors];
+
+export type RunScheduleResponses = {
+    /**
+     * Successful Response
+     */
+    200: StatusResponse;
+};
+
+export type RunScheduleResponse = RunScheduleResponses[keyof RunScheduleResponses];
 
 export type GetSettingsData = {
     body?: never;
@@ -14457,360 +12990,6 @@ export type RunSyncResponses = {
 };
 
 export type RunSyncResponse = RunSyncResponses[keyof RunSyncResponses];
-
-export type ListSyncSchedulesData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/sync/schedules';
-};
-
-export type ListSyncSchedulesErrors = {
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * No media server is configured
-     */
-    409: ErrorResponse;
-    /**
-     * A media server failed the request
-     */
-    502: ErrorResponse;
-    /**
-     * A media server is unavailable
-     */
-    503: ErrorResponse;
-};
-
-export type ListSyncSchedulesError = ListSyncSchedulesErrors[keyof ListSyncSchedulesErrors];
-
-export type ListSyncSchedulesResponses = {
-    /**
-     * Response List Sync Schedules
-     *
-     * Successful Response
-     */
-    200: Array<SyncScheduleResponse>;
-};
-
-export type ListSyncSchedulesResponse = ListSyncSchedulesResponses[keyof ListSyncSchedulesResponses];
-
-export type CreateSyncScheduleData = {
-    body: SyncScheduleWrite;
-    path?: never;
-    query?: never;
-    url: '/api/sync/schedules';
-};
-
-export type CreateSyncScheduleErrors = {
-    /**
-     * The body is not text in the declared encoding
-     */
-    400: ErrorResponse;
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * Another has that name already
-     */
-    409: ErrorResponse;
-    /**
-     * The body is larger than the route accepts
-     */
-    413: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-    /**
-     * A media server failed the request
-     */
-    502: ErrorResponse;
-    /**
-     * A media server is unavailable
-     */
-    503: ErrorResponse;
-};
-
-export type CreateSyncScheduleError = CreateSyncScheduleErrors[keyof CreateSyncScheduleErrors];
-
-export type CreateSyncScheduleResponses = {
-    /**
-     * Successful Response
-     */
-    201: SyncScheduleResponse;
-};
-
-export type CreateSyncScheduleResponse = CreateSyncScheduleResponses[keyof CreateSyncScheduleResponses];
-
-export type DeleteSyncScheduleData = {
-    body?: never;
-    path: {
-        /**
-         * Schedule Id
-         *
-         * Saved schedule ID
-         */
-        schedule_id: number;
-    };
-    query?: never;
-    url: '/api/sync/schedules/{schedule_id}';
-};
-
-export type DeleteSyncScheduleErrors = {
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * Nothing has the ID or key the path names
-     */
-    404: ErrorResponse;
-    /**
-     * No media server is configured
-     */
-    409: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-    /**
-     * A media server failed the request
-     */
-    502: ErrorResponse;
-    /**
-     * A media server is unavailable
-     */
-    503: ErrorResponse;
-};
-
-export type DeleteSyncScheduleError = DeleteSyncScheduleErrors[keyof DeleteSyncScheduleErrors];
-
-export type DeleteSyncScheduleResponses = {
-    /**
-     * Successful Response
-     */
-    200: StatusResponse;
-};
-
-export type DeleteSyncScheduleResponse = DeleteSyncScheduleResponses[keyof DeleteSyncScheduleResponses];
-
-export type UpdateSyncScheduleData = {
-    body: SyncScheduleWrite;
-    path: {
-        /**
-         * Schedule Id
-         *
-         * Saved schedule ID
-         */
-        schedule_id: number;
-    };
-    query?: never;
-    url: '/api/sync/schedules/{schedule_id}';
-};
-
-export type UpdateSyncScheduleErrors = {
-    /**
-     * The body is not text in the declared encoding
-     */
-    400: ErrorResponse;
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * Nothing has the ID or key the path names
-     */
-    404: ErrorResponse;
-    /**
-     * Another has that name already
-     */
-    409: ErrorResponse;
-    /**
-     * The body is larger than the route accepts
-     */
-    413: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-    /**
-     * A media server failed the request
-     */
-    502: ErrorResponse;
-    /**
-     * A media server is unavailable
-     */
-    503: ErrorResponse;
-};
-
-export type UpdateSyncScheduleError = UpdateSyncScheduleErrors[keyof UpdateSyncScheduleErrors];
-
-export type UpdateSyncScheduleResponses = {
-    /**
-     * Successful Response
-     */
-    200: SyncScheduleResponse;
-};
-
-export type UpdateSyncScheduleResponse = UpdateSyncScheduleResponses[keyof UpdateSyncScheduleResponses];
-
-export type RunSyncScheduleData = {
-    body?: never;
-    path: {
-        /**
-         * Schedule Id
-         *
-         * Saved schedule ID
-         */
-        schedule_id: number;
-    };
-    query?: never;
-    url: '/api/sync/schedules/{schedule_id}/run';
-};
-
-export type RunSyncScheduleErrors = {
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * Nothing has the ID or key the path names
-     */
-    404: ErrorResponse;
-    /**
-     * No media server is configured
-     */
-    409: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-    /**
-     * A media server failed the request
-     */
-    502: ErrorResponse;
-    /**
-     * A media server is unavailable
-     */
-    503: ErrorResponse;
-};
-
-export type RunSyncScheduleError = RunSyncScheduleErrors[keyof RunSyncScheduleErrors];
-
-export type RunSyncScheduleResponses = {
-    /**
-     * Successful Response
-     */
-    200: StatusResponse;
-};
-
-export type RunSyncScheduleResponse = RunSyncScheduleResponses[keyof RunSyncScheduleResponses];
-
-export type GetSyncStatusData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/sync/status';
-};
-
-export type GetSyncStatusErrors = {
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * No media server is configured
-     */
-    409: ErrorResponse;
-    /**
-     * A media server failed the request
-     */
-    502: ErrorResponse;
-    /**
-     * A media server is unavailable
-     */
-    503: ErrorResponse;
-};
-
-export type GetSyncStatusError = GetSyncStatusErrors[keyof GetSyncStatusErrors];
-
-export type GetSyncStatusResponses = {
-    /**
-     * Successful Response
-     */
-    200: SyncStatusResponse;
-};
-
-export type GetSyncStatusResponse = GetSyncStatusResponses[keyof GetSyncStatusResponses];
-
-export type StopSyncData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/sync/stop';
-};
-
-export type StopSyncErrors = {
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * No media server is configured
-     */
-    409: ErrorResponse;
-    /**
-     * A media server failed the request
-     */
-    502: ErrorResponse;
-    /**
-     * A media server is unavailable
-     */
-    503: ErrorResponse;
-};
-
-export type StopSyncError = StopSyncErrors[keyof StopSyncErrors];
-
-export type StopSyncResponses = {
-    /**
-     * Successful Response
-     */
-    200: StatusResponse;
-};
-
-export type StopSyncResponse = StopSyncResponses[keyof StopSyncResponses];
 
 export type SearchYoutubeData = {
     body?: never;
@@ -15240,66 +13419,6 @@ export type GetTmdbArtSourcesResponses = {
 };
 
 export type GetTmdbArtSourcesResponse = GetTmdbArtSourcesResponses[keyof GetTmdbArtSourcesResponses];
-
-export type GetTmdbCatalogSourcesData = {
-    body?: never;
-    path: {
-        /**
-         * Media type ('movie' or 'show')
-         */
-        media_type: MediaType;
-        /**
-         * Tmdb Id
-         *
-         * TMDB ID
-         */
-        tmdb_id: number;
-    };
-    query?: never;
-    url: '/api/tmdb/{media_type}/{tmdb_id}/catalog';
-};
-
-export type GetTmdbCatalogSourcesErrors = {
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * Nothing has the ID or key the path names
-     */
-    404: ErrorResponse;
-    /**
-     * A setting the service needs is not set
-     */
-    409: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-    /**
-     * The service failed the request
-     */
-    502: ErrorResponse;
-    /**
-     * The service is unavailable
-     */
-    503: ErrorResponse;
-};
-
-export type GetTmdbCatalogSourcesError = GetTmdbCatalogSourcesErrors[keyof GetTmdbCatalogSourcesErrors];
-
-export type GetTmdbCatalogSourcesResponses = {
-    /**
-     * Successful Response
-     */
-    200: CatalogSources;
-};
-
-export type GetTmdbCatalogSourcesResponse = GetTmdbCatalogSourcesResponses[keyof GetTmdbCatalogSourcesResponses];
 
 export type SelectTmdbThemeData = {
     body: SelectThemeRequest;

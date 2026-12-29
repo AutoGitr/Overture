@@ -1,11 +1,12 @@
 """FastAPI application coverage using TestClient."""
 
 lazy import asyncio
+lazy import json
 lazy from collections import deque
 lazy from collections.abc import Awaitable, Callable, Iterator, Sequence
 lazy from pathlib import Path
 lazy from types import SimpleNamespace
-lazy from typing import Any, cast, override
+lazy from typing import cast, override
 
 lazy import pytest
 lazy from fastapi import FastAPI, WebSocket
@@ -31,6 +32,7 @@ lazy from overture.utils.passwords import hash_password
 lazy from overture.ws.connection_manager import ConnectionManager
 lazy from tests.helpers.factories import seed_asset
 lazy from tests.helpers.runtime_helpers import make_runtime
+lazy from tests.helpers.waits import HANG_GUARD
 
 
 @pytest.fixture
@@ -118,18 +120,6 @@ def test_a_body_past_the_limit_is_refused_before_anyone_signs_in(
 
     assert response.status_code == 413
     assert response.text == "Content Too Large"
-
-
-@pytest.mark.parametrize("content", ["", "null", "{}"])
-def test_assets_stop_accepts_omitted_null_and_default_bodies(
-    authenticated_client: TestClient, auth_headers: dict[str, str], content: str
-) -> None:
-    response = authenticated_client.post(
-        "/api/assets/stop",
-        content=content,
-        headers={**auth_headers, "Content-Type": "application/json"},
-    )
-    assert response.status_code == 200
 
 
 def test_login_rejects_explicit_null_body(client: TestClient) -> None:
@@ -333,7 +323,7 @@ def test_provider_art_rejects_invalid_type(
 
     assert unknown.status_code == 422
     assert season_slot.status_code == 422
-    assert season_slot.json() == {"detail": "An item has no season artwork"}
+    assert season_slot.json() == {"detail": "A season poster needs its season_id"}
 
 
 async def test_local_image_returns_its_connection_before_rendering_thumbnail(
@@ -382,7 +372,6 @@ def test_image_routes_reject_an_unknown_size(
     for path in (
         "/api/library/items/1/local-image/poster?size=huge",
         "/api/library/items/1/provider-art?size=huge",
-        "/api/library/seasons/1/provider-art?size=huge",
         "/api/collections/1/image/poster?size=huge",
     ):
         assert client.get(path).status_code == 422, path
@@ -402,6 +391,7 @@ class ScriptedClient:
         self.url = SimpleNamespace(scheme="ws")
         self.messages = deque(messages)
         self.sent: list[str] = []
+        self.first_frame = asyncio.Event()
         self.closed: list[int] = []
         self._on_accept = on_accept
 
@@ -415,104 +405,77 @@ class ScriptedClient:
 
     async def send_text(self, text: str) -> None:
         self.sent.append(text)
+        self.first_frame.set()
 
-    async def receive_json(self) -> object:
-        message = self.messages.popleft() if self.messages else WebSocketDisconnect()
+    async def receive(self) -> object:
+        if not self.messages:
+            return {"type": "websocket.disconnect"}
+        message = self.messages.popleft()
         if isinstance(message, Exception):
             raise message
-        return message
+        return {"type": "websocket.receive", "text": message}
 
 
 async def _receives(client: ScriptedClient, manager: ConnectionManager) -> bool:
-    """Whether *client* is still sent what *manager* broadcasts."""
+    """Whether *client* is still sent what *manager* publishes."""
     sent = len(client.sent)
-    await manager.broadcast("collections.changed")
+    manager.publish("collections.changed")
     await asyncio.sleep(0)
     return len(client.sent) > sent
 
 
-async def test_a_message_that_is_no_object_is_ignored(
+async def test_a_socket_starts_with_a_snapshot_whatever_its_browser_says(
     tmp_path: Path, *, app_config: Settings, session_token: str, database: Database
 ) -> None:
-    client = ScriptedClient(session_token, [])
-    manager = ConnectionManager()
     runtime = make_runtime(
-        config_dir=tmp_path,
-        websockets=manager,
-        app_config=app_config,
-        database=database,
+        config_dir=tmp_path, app_config=app_config, database=database
     )
 
-    await websocket_endpoint(cast("WebSocket", client), runtime)
-
-    assert not client.messages
-    assert not await _receives(client, manager)
-
-
-async def test_a_browser_may_ask_for_the_state_again(
-    tmp_path: Path, *, app_config: Settings, session_token: str, database: Database
-) -> None:
-    sent: list[object] = []
-
-    class Hub(ConnectionManager):
+    class Waiting(ScriptedClient):
         @override
-        async def send_snapshot(self, websocket: Any, capture: Any) -> None:
-            sent.append(websocket)
+        async def receive(self) -> object:
+            await self.first_frame.wait()
+            return await super().receive()
 
-    client = ScriptedClient(session_token, {"event": "client.resync"})
-    runtime = make_runtime(
-        config_dir=tmp_path, websockets=Hub(), app_config=app_config, database=database
-    )
+    client = Waiting(session_token, "not JSON")
+    async with asyncio.timeout(HANG_GUARD):
+        await websocket_endpoint(cast("WebSocket", client), runtime)
 
-    await websocket_endpoint(cast("WebSocket", client), runtime)
+    assert [json.loads(frame)["event"] for frame in client.sent] == [
+        "realtime.snapshot"
+    ]
+    assert not await _receives(client, runtime.websockets)
 
-    assert sent == [client]
 
-
-@pytest.mark.parametrize(
-    ("failure", "code"), [(TimeoutError(), 4001), (ValueError("not JSON"), None)]
-)
-async def test_an_expired_session_or_a_broken_message_ends_the_socket(
-    failure: Exception,
-    code: int | None,
-    tmp_path: Path,
-    *,
-    app_config: Settings,
-    session_token: str,
-    database: Database,
+async def test_an_expired_session_ends_the_socket(
+    tmp_path: Path, *, app_config: Settings, session_token: str, database: Database
 ) -> None:
-    client = ScriptedClient(session_token, failure)
-    manager = ConnectionManager()
+    client = ScriptedClient(session_token, TimeoutError())
     runtime = make_runtime(
-        config_dir=tmp_path,
-        websockets=manager,
-        app_config=app_config,
-        database=database,
+        config_dir=tmp_path, app_config=app_config, database=database
     )
 
     await websocket_endpoint(cast("WebSocket", client), runtime)
 
-    assert not await _receives(client, manager)
-    assert (code in client.closed) is (code is not None)
+    assert not await _receives(client, runtime.websockets)
+    assert 4001 in client.closed
 
 
 async def test_a_session_revoked_while_its_socket_connects_receives_nothing(
     tmp_path: Path, *, app_config: Settings, session_token: str, database: Database
 ) -> None:
-    manager = ConnectionManager()
     runtime = make_runtime(
         config_dir=tmp_path,
-        websockets=manager,
         app_config=app_config,
         database=database,
     )
     client = ScriptedClient(
         session_token,
-        {"event": "never read"},
+        "never read",
         on_accept=lambda: runtime.auth.revoke(SecretStr(session_token)),
     )
 
     await websocket_endpoint(cast("WebSocket", client), runtime)
 
     assert len(client.messages) == 1
-    assert not await _receives(client, manager)
+    assert not await _receives(client, runtime.websockets)

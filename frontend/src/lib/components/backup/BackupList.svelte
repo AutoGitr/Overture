@@ -53,7 +53,7 @@
   }
 
   .backup-name {
-    font-family: var(--font-mono, monospace);
+    font-family: var(--font-mono);
     color: var(--text-primary);
     flex: 1;
     min-width: 0;

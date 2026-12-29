@@ -15,12 +15,12 @@
   let storageSegments = $derived.by(() => {
     const total = stats.storage.total_footprint_bytes || 1;
     return [
-      { label: "Artwork", bytes: stats.storage.artwork_size_bytes, tone: "seg-art" },
-      { label: "Themes", bytes: stats.storage.themes_size_bytes, tone: "seg-theme" },
-      { label: "Image cache", bytes: stats.storage.image_cache_size_bytes, tone: "seg-cache" },
-      { label: "Uploads", bytes: stats.storage.uploads_size_bytes, tone: "seg-upload" },
-      { label: "Database", bytes: stats.storage.database_size_bytes, tone: "seg-db" },
-      { label: "Backups", bytes: stats.storage.backups_size_bytes, tone: "seg-backup" },
+      { label: "Artwork", bytes: stats.storage.artwork_size_bytes, tone: "art" },
+      { label: "Themes", bytes: stats.storage.themes_size_bytes, tone: "theme" },
+      { label: "Image cache", bytes: stats.storage.image_cache_size_bytes, tone: "info" },
+      { label: "Uploads", bytes: stats.storage.uploads_size_bytes, tone: "accent" },
+      { label: "Database", bytes: stats.storage.database_size_bytes, tone: "warning" },
+      { label: "Backups", bytes: stats.storage.backups_size_bytes, tone: "success" },
     ].map((segment) => ({ ...segment, percent: ((segment.bytes / total) * 100).toFixed(1) }));
   });
 </script>
@@ -143,7 +143,8 @@
   <div class="multi-progress-bar" aria-label="Storage allocation bar">
     {#each storageSegments as segment (segment.label)}
       <div
-        class="bar-seg {segment.tone}"
+        class="bar-seg"
+        data-tone={segment.tone}
         style:width="{segment.percent}%"
         title="{segment.label}: {formatBytes(segment.bytes)} ({segment.percent}%)"
       ></div>
@@ -152,7 +153,7 @@
   <div class="legend-row">
     {#each storageSegments as segment (segment.label)}
       <div class="legend-item">
-        <span class="legend-dot {segment.tone}"></span>
+        <span class="legend-dot" data-tone={segment.tone}></span>
         <span>{segment.label} ({segment.percent}%)</span>
       </div>
     {/each}
@@ -240,30 +241,7 @@
 
   .bar-seg {
     height: 100%;
-  }
-
-  .seg-art {
-    background: var(--asset-art);
-  }
-
-  .seg-theme {
-    background: var(--asset-theme);
-  }
-
-  .seg-cache {
-    background: var(--info);
-  }
-
-  .seg-upload {
-    background: var(--accent);
-  }
-
-  .seg-db {
-    background: var(--warning);
-  }
-
-  .seg-backup {
-    background: var(--success);
+    background: var(--tone);
   }
 
   .legend-row {
@@ -284,6 +262,7 @@
     width: 8px;
     height: 8px;
     border-radius: 50%;
+    background: var(--tone);
   }
 
   .library-grid {

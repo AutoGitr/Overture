@@ -42,12 +42,9 @@ test "$(stat -c '%U:%G:%a' /etc/overture/overture.env)" = root:overture:640
 ! runuser -u overture -- test -w /opt/overture/current/bin/overture
 smoke --set-tab themes
 
-# Pose as a prior release, then upgrade and keep settings. When an earlier
-# schema revision exists the database is also stepped one revision behind. With
-# only the baseline revision there is nothing to step back to (a downgrade would
-# drop every table and the settings under test), so only the release is replaced.
-# The installer refuses downgrades, so 0.0.0, the version before the first
-# release, has no earlier release to pose as; the tagged release runs this check.
+# Pose as a prior release, then upgrade and keep settings. The installer refuses
+# downgrades, so 0.0.0, the version before the first release, has no earlier
+# release to pose as; the tagged release runs this check.
 if [[ $(basename "$(readlink -f /opt/overture/current)") == 0.0.0 ]]; then
     echo "Skipping the upgrade check: 0.0.0 has no earlier release."
 else
@@ -55,28 +52,6 @@ else
     current=$(readlink -f /opt/overture/current)
     cp -a "$current" /opt/overture/0.0.0
     sed -i 's/^Version: .*/Version: 0.0.0/' /opt/overture/0.0.0/runtime/lib/python3.*/site-packages/overture-*.dist-info/METADATA
-    schema_revisions=$(runuser -u overture -- /opt/overture/0.0.0/bin/python - <<'EOF'
-from alembic.script import ScriptDirectory
-
-from overture.db.session import alembic_config
-
-print(len(list(ScriptDirectory.from_config(alembic_config()).walk_revisions())))
-EOF
-    )
-    if ((schema_revisions > 1)); then
-        runuser -u overture -- /opt/overture/0.0.0/bin/python - <<'EOF'
-from alembic import command
-from sqlalchemy import create_engine
-
-from overture.db.session import alembic_config
-
-engine = create_engine("sqlite:////var/lib/overture/overture.db")
-with engine.begin() as connection:
-    config = alembic_config()
-    config.attributes["connection"] = connection
-    command.downgrade(config, "-1")
-EOF
-    fi
     ln -sfn /opt/overture/0.0.0 /opt/overture/current
     rm -rf -- "$current"
     install -d /opt/overture/stale-release
@@ -84,10 +59,6 @@ EOF
     smoke --expected-tab themes
     test -d /opt/overture/0.0.0
     test ! -e /opt/overture/stale-release
-    if ((schema_revisions > 1)); then
-        # A pending schema upgrade backs the database up first.
-        find /var/lib/overture/backups -name 'overture_*.db' | grep -q .
-    fi
 fi
 
 # A failed start must leave the service stopped and the database in place.

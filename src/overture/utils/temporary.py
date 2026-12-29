@@ -2,52 +2,23 @@
 
 lazy import shutil
 lazy import tempfile
-lazy from collections.abc import Generator
-lazy from contextlib import contextmanager, suppress
 lazy from pathlib import Path
-lazy from typing import override
 
 _OPERATIONS_DIR = ".tmp"
 _OPERATION_PREFIX = "overture-operation-"
 
 
-def _clean_empty_root(config_dir: Path) -> None:
-    with suppress(OSError):
-        (config_dir / _OPERATIONS_DIR).rmdir()
-
-
-class OperationDirectory(tempfile.TemporaryDirectory[str]):
-    """An operation directory whose owner controls its lifetime.
-
-    Releasing it removes the operations root too once that is empty.
-    """
-
-    def __init__(self, config_dir: Path) -> None:
-        self._config_dir = config_dir
-        root = config_dir / _OPERATIONS_DIR
-        root.mkdir(parents=True, exist_ok=True)
-        super().__init__(prefix=_OPERATION_PREFIX, dir=root)
-
-    @override
-    def cleanup(self) -> None:
-        super().cleanup()
-        _clean_empty_root(self._config_dir)
-
-
-@contextmanager
-def operation_directory(config_dir: Path) -> Generator[Path]:
-    """Keep bulk temporary payloads on the persistent config filesystem."""
-    with OperationDirectory(config_dir) as name:
-        yield Path(name)
+def operation_directory(config_dir: Path) -> tempfile.TemporaryDirectory[str]:
+    """A directory for bulk temporary files, on the persistent config filesystem."""
+    root = config_dir / _OPERATIONS_DIR
+    root.mkdir(parents=True, exist_ok=True)
+    return tempfile.TemporaryDirectory(prefix=_OPERATION_PREFIX, dir=root)
 
 
 def clean_abandoned_operations(config_dir: Path) -> None:
     """Remove only owned operation directories before runtime producers start."""
     root = (config_dir / _OPERATIONS_DIR).resolve()
-    if not root.is_dir():
-        return
     for candidate in root.glob(f"{_OPERATION_PREFIX}*"):
         if candidate.is_symlink() or not candidate.is_dir():
             continue
         shutil.rmtree(candidate, ignore_errors=True)
-    _clean_empty_root(config_dir)

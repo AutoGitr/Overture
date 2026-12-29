@@ -2,6 +2,7 @@
   import type { ArtType, ServerAsset } from "../../../generated/rest/types.gen";
   import { ASSET_LABELS, ITEM_ART_TYPES, SEASON_ART_TYPES } from "../../../generated/settings";
   import { SEASON_ONLY } from "../../utils/artTypes";
+  import CheckboxList from "../ui/CheckboxList.svelte";
 
   let {
     selected,
@@ -10,6 +11,7 @@
     offersSeasons = true,
     ontoggle,
   }: {
+    /** The chosen types the run has files for. */
     selected: readonly ServerAsset[];
     /** Whether anything the types apply to is chosen. */
     enabled: boolean;
@@ -19,27 +21,20 @@
     offersSeasons?: boolean;
     ontoggle: (type: ArtType) => void;
   } = $props();
+
+  let options = $derived([
+    ...ITEM_ART_TYPES.map((value) => ({
+      value,
+      label: ASSET_LABELS[value],
+      disabled: !enabled,
+    })),
+    ...(offersSeasons ? SEASON_ART_TYPES : []).map((value) => ({
+      value,
+      label: ASSET_LABELS[value],
+      disabled: !enabled || !hasShows,
+      title: enabled && hasShows ? undefined : SEASON_ONLY,
+    })),
+  ]);
 </script>
 
-{#snippet option(artType: ArtType, available: boolean, reason?: string)}
-  <label class="checkbox-group" title={available ? undefined : reason}>
-    <input
-      type="checkbox"
-      checked={available && selected.includes(artType)}
-      disabled={!available}
-      onchange={() => ontoggle(artType)}
-    />
-    <span>{ASSET_LABELS[artType]}</span>
-  </label>
-{/snippet}
-
-<div class="filter-options">
-  {#each ITEM_ART_TYPES as artType (artType)}
-    {@render option(artType, enabled)}
-  {/each}
-  {#if offersSeasons}
-    {#each SEASON_ART_TYPES as artType (artType)}
-      {@render option(artType, enabled && hasShows, SEASON_ONLY)}
-    {/each}
-  {/if}
-</div>
+<CheckboxList {options} selected={enabled ? selected : []} {ontoggle} />

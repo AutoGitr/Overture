@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PresetUseRead } from "../../../../generated/rest/types.gen";
 import PresetUseNotice from "../../../../lib/components/collections/PresetUseNotice.svelte";
 import { queryClient } from "../../../../lib/rest/queryClient";
-import { mockFetchRoutes } from "../../../helpers/fetch";
+import { mockFetchRoutes, sent } from "../../../helpers/fetch";
 import { renderWithQueryClient } from "../../../helpers/render";
 
 const USE: PresetUseRead = {
@@ -47,8 +47,10 @@ describe("PresetUseNotice", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Take changes" }));
 
     await waitFor(() => expect(onreviewed).toHaveBeenCalled());
-    const review = calls.find((call) => call.url === "/api/collections/presets/uses/review");
-    expect(JSON.parse(String(review?.init.body))).toEqual({ collection_id: 12, take: true });
+    expect(sent(calls, "/api/collections/presets/uses/review")).toEqual({
+      collection_id: 12,
+      take: true,
+    });
   });
 
   it("keeps a group's set as it is when asked to", async () => {
@@ -66,8 +68,10 @@ describe("PresetUseNotice", () => {
     await waitFor(() =>
       expect(calls.some((call) => call.url === "/api/collections/presets/uses/review")).toBe(true),
     );
-    const review = calls.find((call) => call.url === "/api/collections/presets/uses/review");
-    expect(JSON.parse(String(review?.init.body))).toEqual({ group: "Decades", take: false });
+    expect(sent(calls, "/api/collections/presets/uses/review")).toEqual({
+      group: "Decades",
+      take: false,
+    });
   });
 
   it("offers to stop tracking an item OvertureDB no longer publishes", async () => {

@@ -4,13 +4,13 @@ Each builder stores what its workload reads and returns the work to measure, so
 a budget in CI and a benchmark run by hand time the same thing.
 """
 
+lazy import asyncio
 lazy from collections.abc import Awaitable, Callable
 lazy from dataclasses import dataclass
 lazy from itertools import batched
 lazy from pathlib import Path
 lazy from typing import Any, override
 
-lazy import pytest
 lazy from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     async_sessionmaker,
@@ -18,10 +18,8 @@ lazy from sqlalchemy.ext.asyncio import (
 )
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from overture.catalog_contract.contract import SCHEMA_VERSION
 lazy from overture.config import Settings
 lazy from overture.db import metadata
-lazy from overture.db.models.catalog import CatalogItem, CatalogItemSeason
 lazy from overture.db.models.library import Library
 lazy from overture.db.models.season import Season
 lazy from overture.db.session import as_writer, configure_sqlite
@@ -39,11 +37,9 @@ lazy from overture.repositories.collection_items import (
     CollectionItemRepository,
 )
 lazy from overture.repositories.terms import TermRepository
-lazy from overture.schemas.catalog import CatalogSyncStats
 lazy from overture.schemas.criteria import FieldCondition, FilterGroup
-lazy from overture.schemas.downloads import DownloadJobEvent
+lazy from overture.schemas.downloads import DownloadEvent
 lazy from overture.schemas.library import MediaItemSummary
-lazy from overture.services.catalog import remote, staging
 lazy from overture.services.collections.criteria import (
     CriteriaContext,
     criteria_terms,
@@ -51,25 +47,21 @@ lazy from overture.services.collections.criteria import (
     order_items,
 )
 lazy from overture.services.items.library import list_library_summaries
-lazy from overture.services.sync.reconciler import LibraryReconciler
 lazy from overture.utils.time import utc_now
 lazy from overture.ws.connection_manager import ClientConnection, ConnectionManager
 lazy from tests.helpers.catalog_payloads import (
-    catalog_jsonl,
     catalog_payload,
+    import_catalog,
 )
-lazy from tests.helpers.factories import seed_asset
+lazy from tests.helpers.factories import catalog_entry, seed_asset
 lazy from tests.helpers.media_servers import seed_test_server, served_item
-lazy from tests.helpers.publishers import NullEventPublisher
-lazy from tests.helpers.realtime import snapshot_capture
+lazy from tests.helpers.realtime import join, snapshot_capture
 lazy from tests.helpers.runtime_helpers import (
-    NoopDownloads,
     database_for,
-    make_local_assets,
 )
-lazy from tests.helpers.sync_helpers import RecordedReport, sync_full
+lazy from tests.helpers.sync_helpers import RecordedReport, make_reconciler, sync_full
 
-#: A poster URL every catalog entry shares, so its host is resolved once.
+#: A poster URL every catalog entry shares.
 SHARED_POSTER = "https://image.tmdb.org/t/p/original/poster.jpg"
 
 
@@ -121,13 +113,7 @@ async def library_sync(
     """A full sync of *count* movies, into an empty library or one *synced* before."""
     engine = await database(path)
     database_ = database_for(_sessions(engine))
-    reconciler = LibraryReconciler(
-        publisher=NullEventPublisher(),
-        local_assets=make_local_assets(app_config=app_config, database=database_),
-        downloads=NoopDownloads(),
-        app_config=app_config,
-        database=database_,
-    )
+    reconciler = make_reconciler(app_config, database_)
     items = served_movies(count)
     if synced:
         await sync_full(reconciler, items)
@@ -164,37 +150,17 @@ def catalog_entries(count: int) -> list[dict[str, Any]]:
     ]
 
 
-async def catalog_import(
-    path: Path,
-    app_config: Settings,
-    monkeypatch: pytest.MonkeyPatch,
-    count: int,
-) -> tuple[Scenario[None], list[str]]:
-    """Importing a catalog of *count* entries, and each host it resolved."""
-    resolved: list[str] = []
-
-    async def public_url(url: str, **_kwargs: object) -> str:
-        resolved.append(url)
-        return url
-
-    monkeypatch.setattr(remote, "public_art_url", public_url)
+async def catalog_import(path: Path, count: int) -> Scenario[None]:
+    """Importing a catalog of *count* entries."""
     engine = await database(path / "catalog.db")
     sessions = _sessions(engine)
-    stats = CatalogSyncStats(entries=count, schema_version=SCHEMA_VERSION)
-    payload = catalog_payload()
-    payload["entries"] = catalog_entries(count)
-    source = path / "catalog.jsonl"
-    source.write_bytes(catalog_jsonl(payload))
+    payload = {**catalog_payload(), "entries": catalog_entries(count)}
 
     async def run() -> None:
-        staged = path / "catalog.sqlite"
-        staged.unlink(missing_ok=True)
-        await staging.prepare(source, staged, app_config=app_config)
         async with sessions() as session:
-            await staging.replace(session, staged, stats)
-            await session.commit()
+            await import_catalog(session, payload)
 
-    return Scenario(run, engine.dispose, engine), resolved
+    return Scenario(run, engine.dispose, engine)
 
 
 class RecordingSocket(ClientConnection):
@@ -202,6 +168,7 @@ class RecordingSocket(ClientConnection):
 
     def __init__(self) -> None:
         self.message = ""
+        self.sent = asyncio.Event()
 
     @override
     async def accept(self) -> None:
@@ -210,6 +177,7 @@ class RecordingSocket(ClientConnection):
     @override
     async def send_text(self, data: str, /) -> None:
         self.message = data
+        self.sent.set()
 
     @override
     async def close(self, code: int = 1000) -> None:
@@ -220,24 +188,18 @@ async def realtime_snapshot(count: int) -> tuple[Scenario[None], RecordingSocket
     """Sending a snapshot of *count* downloads to one browser, and that browser."""
     manager = ConnectionManager()
     socket = RecordingSocket()
-    await manager.connect(socket)
     capture = snapshot_capture(
         [
-            DownloadJobEvent.model_validate(
+            DownloadEvent.model_validate(
                 {
-                    "job": {
-                        "kind": "download",
-                        "status": "pending",
-                        "id": f"{index:032x}",
-                        "target": {
-                            "target_type": "item",
-                            "media_item_id": index,
-                            "title": f"Title {index}",
-                            "job_type": "art",
-                            "art_type": "poster",
-                            "source": "image.tmdb.org",
-                        },
-                    }
+                    "id": f"{index:032x}",
+                    "status": "pending",
+                    "target": {
+                        "asset": "poster",
+                        "media_item_id": index,
+                        "title": f"Title {index}",
+                        "source": "TMDB",
+                    },
                 }
             )
             for index in range(count)
@@ -245,7 +207,10 @@ async def realtime_snapshot(count: int) -> tuple[Scenario[None], RecordingSocket
     )
 
     async def run() -> None:
-        await manager.send_snapshot(socket, capture)
+        socket.sent.clear()
+        await join(manager, socket, capture)
+        await socket.sent.wait()
+        manager.disconnect(socket)
 
     return Scenario(run, manager.close), socket
 
@@ -364,24 +329,15 @@ async def _listing_library(
             if i % 4 == 0
         )
         session.add_all(
-            CatalogItem(
-                id=i,
+            catalog_entry(
                 media_type=MediaType.SHOW if i % 4 == 0 else MediaType.MOVIE,
                 tmdb_id=i,
                 tvdb_id=i if i % 4 == 0 else None,
                 poster_url=f"https://image.tmdb.org/t/p/original/p{i}.jpg",
                 background_url=f"https://image.tmdb.org/t/p/original/b{i}.jpg",
+                seasons={1: f"https://image.tmdb.org/t/p/original/s{i}.jpg"},
             )
             for i in range(1, count + 1)
-        )
-        session.add_all(
-            CatalogItemSeason(
-                catalog_item_id=i,
-                season_num=1,
-                poster_url=f"https://image.tmdb.org/t/p/original/s{i}.jpg",
-            )
-            for i in range(1, count + 1)
-            if i % 4 == 0
         )
         await session.commit()
 
@@ -397,3 +353,8 @@ async def library_listing(path: Path, count: int) -> Scenario[list[MediaItemSumm
             return await list_library_summaries(session)
 
     return Scenario(run, engine.dispose, engine)
+
+
+def left_in(config_dir: Path) -> list[Path]:
+    """The temporary files an operation left behind in *config_dir*."""
+    return list(config_dir.glob(".tmp/*"))

@@ -99,6 +99,9 @@ class TmdbItemPreview(StrictBaseModel):
     poster_url: str | None = None
     poster_preview_url: str | None = None
     background_url: str | None = None
+    #: The themes OvertureDB and ThemerrDB hold for the title.
+    youtube_id_overturedb: str | None = None
+    youtube_id_themerrdb: str | None = None
     seasons: list[TmdbSeasonPreview]
     #: The stored item matching these IDs, which opens instead.
     existing_item_id: int | None = None

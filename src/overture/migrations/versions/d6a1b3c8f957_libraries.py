@@ -67,11 +67,3 @@ def upgrade() -> None:
                 ["id", "media_type"],
                 ondelete="RESTRICT",
             )
-
-
-def downgrade() -> None:
-    """Drop the libraries; items and collections keep their library keys."""
-    for table, name in _REFERENCES:
-        with op.batch_alter_table(table) as batch:
-            batch.drop_constraint(name, type_="foreignkey")
-    op.drop_table("libraries")

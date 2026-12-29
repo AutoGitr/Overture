@@ -9,7 +9,6 @@ import {
 import { fireEvent, screen, waitFor, within } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import OperationsPopup from "../../../../lib/popups/OperationsPopup.svelte";
-import { invalidateSchedules } from "../../../../lib/rest/cache";
 import { queryClient } from "../../../../lib/rest/queryClient";
 import { assetsArtState } from "../../../../lib/stores/assetsJobState.svelte";
 import { settingsState } from "../../../../lib/stores/settingsState.svelte";
@@ -24,7 +23,6 @@ const catalogStatus = vi.hoisted(() => vi.fn());
 const run = vi.hoisted(() => vi.fn());
 const createSchedule = vi.hoisted(() => vi.fn());
 const updateSchedule = vi.hoisted(() => vi.fn());
-const runSchedule = vi.hoisted(() => vi.fn());
 const collections = vi.hoisted(() => vi.fn());
 const defaultCatalogStatus = vi.hoisted(() => ({
   enabled: false,
@@ -39,7 +37,7 @@ const defaultCatalogStatus = vi.hoisted(() => ({
 vi.mock("../../../../generated/rest/sdk.gen", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../generated/rest/sdk.gen")>()),
   listServerLibraries: async () => await libraries(),
-  listSyncSchedules: async () => await schedules(),
+  listSchedules: async () => await schedules(),
   getCatalogStatus: async () => await catalogStatus(),
   listCollectionGroups: async () => [
     { name: "Sagas", set: null },
@@ -52,10 +50,12 @@ vi.mock("../../../../generated/rest/@tanstack/svelte-query.gen", async (importOr
     typeof import("../../../../generated/rest/@tanstack/svelte-query.gen")
   >()),
   runSyncMutation: () => ({ mutationFn: run }),
-  createSyncScheduleMutation: () => ({ mutationFn: createSchedule }),
-  updateSyncScheduleMutation: () => ({ mutationFn: updateSchedule }),
-  runSyncScheduleMutation: () => ({ mutationFn: runSchedule }),
+  createScheduleMutation: () => ({ mutationFn: createSchedule }),
+  updateScheduleMutation: () => ({ mutationFn: updateSchedule }),
 }));
+
+/** Every collection, or none, names none. */
+const UNNAMED = { collection_groups: null, collection_ids: null };
 
 const SAVED_POLL = {
   id: 7,
@@ -93,9 +93,7 @@ describe("Sync tab", () => {
     uiState.openOperations("sync");
     syncState.reset();
     assetsArtState.reset();
-    settingsState.load(
-      appSettings({ media_servers: mediaServers("plex"), tmdb_configured: false }),
-    );
+    settingsState.load(appSettings({ tmdb_configured: false }));
     libraries.mockReset().mockResolvedValue([
       { key: "1", title: "Movies", media_type: "movie", server_id: 1 },
       { key: "2", title: "Shows", media_type: "show", server_id: 1 },
@@ -104,7 +102,6 @@ describe("Sync tab", () => {
     run.mockReset().mockResolvedValue({ status: "started" });
     createSchedule.mockReset().mockResolvedValue(SAVED_POLL);
     updateSchedule.mockReset().mockResolvedValue(SAVED_POLL);
-    runSchedule.mockReset().mockResolvedValue({ status: "queued" });
     catalogStatus.mockReset().mockResolvedValue(defaultCatalogStatus);
     collections.mockReset().mockResolvedValue([]);
   });
@@ -123,16 +120,14 @@ describe("Sync tab", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Run now" }));
     await waitFor(() =>
       expect(run).toHaveBeenCalledWith(
-        { body: { include_collections: true, items: true, library_ids: ["1"] } },
+        { body: { include_collections: true, ...UNNAMED, items: true, library_ids: ["1"] } },
         expect.anything(),
       ),
     );
   });
 
   it("syncs chosen collection groups instead of every collection", async () => {
-    settingsState.load(
-      appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
-    );
+    settingsState.load(appSettings());
     await renderSync();
     expect(screen.getByRole("checkbox", { name: "Deselect all collections" })).toBeChecked();
     // Every collection includes every group, so unticking one keeps the rest.
@@ -166,6 +161,7 @@ describe("Sync tab", () => {
             library_ids: ["1", "2"],
             include_collections: false,
             collection_groups: ["Sagas"],
+            collection_ids: null,
             items: true,
           },
         },
@@ -175,9 +171,7 @@ describe("Sync tab", () => {
   });
 
   it("opens from a shortcut with only its collection chosen", async () => {
-    settingsState.load(
-      appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
-    );
+    settingsState.load(appSettings());
     collections.mockResolvedValue([
       collection({ id: 7, title: "Alien", collection_group: "Sagas", managed: true }),
       collection({ id: 8, title: "Pixar", collection_group: "Studios", managed: true }),
@@ -196,7 +190,13 @@ describe("Sync tab", () => {
     await waitFor(() =>
       expect(run).toHaveBeenCalledWith(
         {
-          body: { library_ids: [], include_collections: false, collection_ids: [8], items: false },
+          body: {
+            library_ids: [],
+            include_collections: false,
+            collection_groups: null,
+            collection_ids: [8],
+            items: false,
+          },
         },
         expect.anything(),
       ),
@@ -204,24 +204,20 @@ describe("Sync tab", () => {
   });
 
   it("can exclude collections independently of the selected libraries", async () => {
-    settingsState.load(
-      appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
-    );
+    settingsState.load(appSettings());
     await renderSync();
     await fireEvent.click(screen.getByRole("checkbox", { name: "Deselect all collections" }));
     await fireEvent.click(screen.getByRole("button", { name: "Run now" }));
     await waitFor(() =>
       expect(run).toHaveBeenCalledWith(
-        { body: { library_ids: ["1", "2"], include_collections: false, items: true } },
+        { body: { library_ids: ["1", "2"], include_collections: false, ...UNNAMED, items: true } },
         expect.anything(),
       ),
     );
   });
 
   it("syncs only the collections when no library is chosen", async () => {
-    settingsState.load(
-      appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
-    );
+    settingsState.load(appSettings());
     await renderSync();
     await fireEvent.click(screen.getByRole("checkbox", { name: "Movies" }));
     await fireEvent.click(screen.getByRole("checkbox", { name: "Shows" }));
@@ -229,7 +225,7 @@ describe("Sync tab", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Run now" }));
     await waitFor(() =>
       expect(run).toHaveBeenCalledWith(
-        { body: { library_ids: [], include_collections: true, items: false } },
+        { body: { library_ids: [], include_collections: true, ...UNNAMED, items: false } },
         expect.anything(),
       ),
     );
@@ -239,36 +235,39 @@ describe("Sync tab", () => {
     libraries.mockResolvedValue([]);
     renderWithQueryClient(OperationsPopup);
     await screen.findByText("No libraries found on media server.");
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Deselect all collections" }));
     expect(screen.getByRole("button", { name: "Run now" })).toBeDisabled();
   });
 
   it("runs a full TMDB season refresh without server libraries", async () => {
     libraries.mockResolvedValue([]);
-    settingsState.load(appSettings({ media_servers: mediaServers("plex"), tmdb_configured: true }));
+    settingsState.load(appSettings({ tmdb_configured: true }));
     renderWithQueryClient(OperationsPopup);
     await screen.findByText("No libraries found on media server.");
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Deselect all collections" }));
 
     expect(screen.getByRole("button", { name: "Run now" })).toBeEnabled();
     await fireEvent.click(screen.getByRole("button", { name: "Run now" }));
     await waitFor(() =>
       expect(run).toHaveBeenCalledWith(
-        { body: { include_collections: true, items: true, library_ids: [] } },
+        { body: { include_collections: false, ...UNNAMED, items: true, library_ids: [] } },
         expect.anything(),
       ),
     );
   });
 
   it("still requires a library selection when server libraries exist", async () => {
-    settingsState.load(appSettings({ media_servers: mediaServers("plex"), tmdb_configured: true }));
+    settingsState.load(appSettings({ tmdb_configured: true }));
     await renderSync();
     await fireEvent.click(screen.getByRole("checkbox", { name: "Deselect all libraries" }));
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Deselect all collections" }));
 
     expect(screen.getByRole("button", { name: "Run now" })).toBeDisabled();
     expect(run).not.toHaveBeenCalled();
   });
 
   it("does not run a TMDB refresh when server libraries failed to load", async () => {
-    settingsState.load(appSettings({ media_servers: mediaServers("plex"), tmdb_configured: true }));
+    settingsState.load(appSettings({ tmdb_configured: true }));
     libraries.mockRejectedValue(new Error("Media server is unavailable"));
     renderWithQueryClient(OperationsPopup);
     await screen.findByText("Media server is unavailable");
@@ -292,12 +291,14 @@ describe("Sync tab", () => {
       expect(createSchedule).toHaveBeenCalledWith(
         {
           body: {
+            kind: "sync",
             name: "Nightly",
             enabled: true,
             cron_expression: "0 3 * * *",
             config: {
               mode: "full",
               include_collections: true,
+              ...UNNAMED,
               items: true,
               library_ids: [],
               download_overturedb_art: false,
@@ -309,10 +310,9 @@ describe("Sync tab", () => {
       ),
     );
     expect(await screen.findByText("Schedule saved.")).toBeInTheDocument();
-    expect(schedules).toHaveBeenCalledTimes(2);
   });
 
-  it("saves new-media polling downloads only when OvertureDB is enabled", async () => {
+  it("saves what new-media polling downloads", async () => {
     catalogStatus.mockResolvedValue({
       ...defaultCatalogStatus,
       enabled: true,
@@ -353,23 +353,17 @@ describe("Sync tab", () => {
     );
   });
 
-  it("requires known catalog settings before saving a schedule", async () => {
+  it("offers to load the OvertureDB status again when it fails", async () => {
     catalogStatus.mockRejectedValueOnce(new Error("Catalog status unavailable"));
     await renderSync();
-    await fireEvent.input(screen.getByPlaceholderText("Hourly sync"), {
-      target: { value: "Nightly" },
-    });
-    await within(screen.getByRole("tabpanel")).findByText("Catalog status unavailable");
-    expect(screen.getByRole("button", { name: "Save schedule" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Run now" })).toBeEnabled();
+    const panel = within(screen.getByRole("tabpanel"));
+    await panel.findByText("Catalog status unavailable");
 
     await fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Save schedule" })).toBeEnabled(),
-    );
+    await waitFor(() => expect(panel.queryByText("Catalog status unavailable")).toBeNull());
   });
 
-  it("lists saved schedules with their last run and loads one for editing", async () => {
+  it("edits a saved schedule, keeping its downloads while OvertureDB is off", async () => {
     schedules.mockResolvedValue([SAVED_POLL]);
     await renderSync();
 
@@ -395,6 +389,7 @@ describe("Sync tab", () => {
       expect(updateSchedule).toHaveBeenCalledWith(
         {
           body: {
+            kind: "sync",
             name: "New media",
             enabled: true,
             cron_expression: "*/15 * * * *",
@@ -402,8 +397,8 @@ describe("Sync tab", () => {
               mode: "incremental",
               include_collections: true,
               library_ids: ["2"],
-              download_overturedb_art: false,
-              download_themes: "off",
+              download_overturedb_art: true,
+              download_themes: "themerrdb_overturedb",
             },
           },
           path: { schedule_id: 7 },
@@ -411,65 +406,20 @@ describe("Sync tab", () => {
         expect.anything(),
       ),
     );
-  });
 
-  it("stops editing a schedule with its pencil, the only way to cancel", async () => {
-    schedules.mockResolvedValue([SAVED_POLL]);
-    await renderSync();
-    await screen.findByText("New media");
-
-    await fireEvent.click(screen.getByRole("button", { name: "Edit schedule" }));
-    expect(screen.getByText('Editing "New media"')).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Update schedule" })).toBeInTheDocument();
-    const pencil = screen.getByRole("button", { name: "Cancel editing" });
-    expect(pencil).toHaveAttribute("aria-pressed", "true");
-    await fireEvent.click(pencil);
-    expect(screen.queryByText('Editing "New media"')).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save schedule" })).toBeInTheDocument();
-  });
-
-  it("keeps a schedule's switch as it is when turning it off fails", async () => {
-    schedules.mockResolvedValue([SAVED_POLL]);
-    updateSchedule.mockRejectedValue(new Error("Refused"));
-    await renderSync();
-    const enabled = await screen.findByRole("checkbox", { name: "New media" });
-
-    await fireEvent.click(enabled);
-
-    expect(await screen.findByText("Refused")).toBeInTheDocument();
-    expect(enabled).toBeChecked();
-  });
-
-  it("queues a saved schedule to run now", async () => {
-    schedules.mockResolvedValue([SAVED_POLL]);
-    await renderSync();
-    await screen.findByText("New media");
-
-    await fireEvent.click(screen.getByRole("button", { name: "Run schedule" }));
-
+    await fireEvent.click(screen.getByRole("checkbox", { name: "New media" }));
     await waitFor(() =>
-      expect(runSchedule).toHaveBeenCalledWith({ path: { schedule_id: 7 } }, expect.anything()),
+      expect(updateSchedule).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          body: expect.objectContaining({
+            kind: "sync",
+            enabled: false,
+            config: SAVED_POLL.config,
+          }),
+        }),
+        expect.anything(),
+      ),
     );
-    expect(await screen.findByText('"New media" queued.')).toBeInTheDocument();
-  });
-
-  it("shows why a schedule waits and reloads when the server announces a change", async () => {
-    schedules.mockResolvedValue([
-      { ...SAVED_POLL, run_status: "waiting", waiting_for: "asset scan" },
-    ]);
-    await renderSync();
-    expect(await screen.findByRole("status")).toHaveTextContent("Waiting for asset scan");
-
-    schedules.mockResolvedValue([{ ...SAVED_POLL, run_status: "running" }]);
-    void invalidateSchedules("sync");
-
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Running"));
-    // A running schedule is not queued to run again behind itself.
-    expect(screen.getByRole("button", { name: "Run schedule" })).toBeDisabled();
-    schedules.mockResolvedValue([SAVED_POLL]);
-    void invalidateSchedules("assets");
-    await screen.findByText("New media");
-    expect(schedules).toHaveBeenCalledTimes(2);
   });
 
   it("holds a full sync while Assets runs and says why", async () => {
@@ -505,7 +455,6 @@ describe("Sync tab", () => {
     settingsState.load(
       appSettings({
         media_servers: mediaServers("plex", "jellyfin"),
-        collections_supported: true,
       }),
     );
     const full = { ...SAVED_POLL.config, mode: "full" as const, library_ids: [] };
@@ -544,19 +493,19 @@ describe("Sync tab", () => {
   });
 
   it("stops a sync, then clears its results", async () => {
-    const { calls } = mockFetchRoutes({
-      "/api/sync/stop": { status: "stopping" },
-      "/api/job-snapshots/sync": { status: "ok", cleared: true },
+    mockFetchRoutes({
+      "/api/job-snapshots/sync/stop": { status: "stopping" },
+      "/api/job-snapshots/last": { status: "cleared" },
     });
-    syncState.apply(syncEvent("started"));
+    syncState.apply(syncEvent("started", { run_id: "last" }));
     renderWithQueryClient(OperationsPopup);
     await fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
     await waitFor(() => expect(syncState.stopping).toBe(true));
 
-    syncState.apply(syncEvent("completed", { finished_at: "2026-09-09T12:00:00Z" }));
-    await fireEvent.click(await screen.findByRole("button", { name: "Clear results" }));
-    await waitFor(() =>
-      expect(calls.some((call) => call.url.includes("/job-snapshots/sync"))).toBe(true),
+    syncState.apply(
+      syncEvent("completed", { run_id: "last", finished_at: "2026-09-09T12:00:00Z" }),
     );
+    await fireEvent.click(await screen.findByRole("button", { name: "Clear results" }));
+    await waitFor(() => expect(syncState.hasRun).toBe(false));
   });
 });

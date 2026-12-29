@@ -7,7 +7,6 @@ lazy import urllib.request
 lazy from dataclasses import dataclass
 lazy from pathlib import Path
 lazy from typing import Any
-lazy from urllib.parse import urlsplit
 
 lazy from overture.catalog_contract.contract import is_object
 
@@ -23,11 +22,9 @@ class ProviderSource:
 
     name: str
     url: str
-    host: str
     version: str
     sha256: str
     redoc: bool = False
-    redirect_suffixes: tuple[str, ...] = ()
 
 
 SOURCES = (
@@ -36,24 +33,20 @@ SOURCES = (
         url=(
             "https://repo.jellyfin.org/releases/openapi/stable/jellyfin-openapi-10.11.11.json"
         ),
-        host="repo.jellyfin.org",
         version="10.11.11",
         sha256="1d4d82ac1304d44d95dfe2a0315158b05ee9f0d0ebdad211d34b85d19606eddc",
-        redirect_suffixes=(".mirror.jellyfin.org",),
     ),
     ProviderSource(
         name="emby",
         url=(
             "https://raw.githubusercontent.com/MediaBrowser/Emby.SDK/bdd0dd7c0801f6e069dff2795d80cddae6f91791/Resources/OpenApi/openapi_v3.json"
         ),
-        host="raw.githubusercontent.com",
         version="4.9.5.0",
         sha256="5885caf123c278989770b26f609413ace9d6e39122926a2d9e6ebc851987b723",
     ),
     ProviderSource(
         name="plex",
         url="https://developer.plex.tv/pms/",
-        host="developer.plex.tv",
         version="1.2.5",
         sha256="85e982cdae3ff7a0935a6c1f768035a5a556fb2310ae8ec5a878cfc10c7f08f7",
         redoc=True,
@@ -61,7 +54,6 @@ SOURCES = (
     ProviderSource(
         name="mediux",
         url="https://docs.mediux.io/openapi.json",
-        host="docs.mediux.io",
         version="1.0.0",
         sha256="9ff244e3b3e76685e01076ce143f8475ef0c20f9f5449ead9a59060df16ebb0e",
     ),
@@ -69,28 +61,13 @@ SOURCES = (
 
 
 def _fetch(source: ProviderSource) -> bytes:
-    initial = urlsplit(source.url)
-    if initial.scheme != "https" or initial.hostname != source.host:
-        raise RuntimeError(f"{source.name}: unsafe source URL {source.url}")
-    # The fixed source and every redirect are constrained to the provider's HTTPS host.
+    """The document as served now; its pinned digest decides whether it is used."""
     request = urllib.request.Request(
         source.url,
         headers={"User-Agent": "Overture provider-contract preparation"},
     )
     with urllib.request.urlopen(request, timeout=60) as response:
-        final_url: str = response.geturl()
-        final = urlsplit(final_url)
-        final_host = final.hostname or ""
-        trusted_host = final_host == source.host or any(
-            final_host.endswith(suffix) for suffix in source.redirect_suffixes
-        )
-        if final.scheme != "https" or not trusted_host:
-            raise RuntimeError(f"{source.name}: unsafe redirect to {final_url}")
-        body: bytes = response.read(MAX_DOWNLOAD_BYTES + 1)
-    if len(body) > MAX_DOWNLOAD_BYTES:
-        raise RuntimeError(
-            f"{source.name}: response exceeds {MAX_DOWNLOAD_BYTES} bytes"
-        )
+        body: bytes = response.read(MAX_DOWNLOAD_BYTES)
     return body
 
 

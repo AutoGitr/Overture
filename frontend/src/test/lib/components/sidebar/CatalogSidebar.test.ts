@@ -12,11 +12,16 @@ import { navigate, route } from "../../../../lib/router/routes";
 import { settingsState } from "../../../../lib/stores/settingsState.svelte";
 import { sidebarState } from "../../../../lib/stores/sidebarState.svelte";
 import { uiState } from "../../../../lib/stores/uiState.svelte";
-import { defaultCatalogFilters } from "../../../../lib/utils/sidebar/sidebarFilters";
-import { appSettings, catalogRow, mediaSummary, catalogStatus } from "../../../helpers/fixtures";
+import {
+  appSettings,
+  catalogRow,
+  mediaSummary,
+  catalogStatus,
+  tmdbResult,
+} from "../../../helpers/fixtures";
 import { mockFetchRoutes, mockOutage } from "../../../helpers/fetch";
 import { renderWithQueryClient, retryEach } from "../../../helpers/render";
-import { filterState } from "../../../../lib/stores/filterState.svelte";
+import { defaultFilters, filterState } from "../../../../lib/stores/filterState.svelte";
 
 const alien = catalogRow({
   poster_url: "https://image.tmdb.org/t/p/original/poster.jpg",
@@ -36,7 +41,7 @@ describe("catalog sidebar", () => {
   beforeEach(async () => {
     queryClient.clear();
     settingsState.load(appSettings());
-    filterState.catalog = defaultCatalogFilters();
+    filterState.catalog = defaultFilters();
     uiState.searchQuery = "";
     uiState.searchField = "title";
     await navigate("/overturedb/movies");
@@ -70,9 +75,9 @@ describe("catalog sidebar", () => {
   });
   it("offers catalog fields, filters drafts and library membership, and leaves library filters separate", async () => {
     renderWithQueryClient(Sidebar);
-    await fireEvent.click(screen.getByRole("button", { name: "Choose search field" }));
-    expect(screen.queryByRole("menuitemradio", { name: "Director" })).toBeNull();
-    await fireEvent.click(screen.getByRole("menuitemradio", { name: "TMDB, TVDB or IMDb ID" }));
+    await fireEvent.click(screen.getByRole("combobox", { name: "Choose search field" }));
+    expect(screen.queryByRole("option", { name: "Director" })).toBeNull();
+    await fireEvent.click(screen.getByRole("option", { name: "TMDB, TVDB or IMDb ID" }));
     await fireEvent.input(screen.getByLabelText("Search sidebar"), {
       target: { value: "tt2543164" },
     });
@@ -80,7 +85,7 @@ describe("catalog sidebar", () => {
     expect(screen.queryByRole("button", { name: "Select Alien" })).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
     // eslint-disable-next-line unicorn/prefer-structured-clone -- structuredClone cannot copy a Svelte state proxy.
-    const libraryFilters = JSON.parse(JSON.stringify(filterState.current));
+    const libraryFilters = JSON.parse(JSON.stringify(filterState.movie));
     renderWithQueryClient(FiltersPopup);
     expect(screen.queryByText("Monitor status")).toBeNull();
     expect(screen.queryByRole("button", { name: "Run" })).toBeNull();
@@ -92,7 +97,7 @@ describe("catalog sidebar", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Apply filters" }));
     expect(screen.getByRole("button", { name: "Select Alien" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Select Arrival" })).toBeNull();
-    expect(filterState.current).toEqual(libraryFilters);
+    expect(filterState.movie).toEqual(libraryFilters);
   });
   it("lists catalog collections without a media server and stops listing a disabled catalog", async () => {
     queryClient.setQueryData(
@@ -122,24 +127,16 @@ describe("catalog sidebar", () => {
   });
   it("searches TMDB, opening titles the catalog holds as their entries", async () => {
     settingsState.current.tmdb_configured = true;
-    const result = (tmdbId: number, title: string) => ({
-      kind: "item" as const,
-      media_type: "movie" as const,
-      tmdb_id: tmdbId,
-      title,
-      year: 1979,
-      poster_url: null,
-      poster_preview_url: null,
-      existing_item_id: null,
-      catalog_entry_key: null,
-    });
     queryClient.setQueryData(
       searchTmdbOptions({ query: { media_type: "movie", query: "alien", by: "title" } }).queryKey,
-      { results: [result(348, "Alien"), result(8077, "Alien 3")], matched: null },
+      {
+        results: [tmdbResult(348, { title: "Alien" }), tmdbResult(8077, { title: "Alien 3" })],
+        matched: null,
+      },
     );
     renderWithQueryClient(Sidebar);
-    await fireEvent.click(screen.getByRole("button", { name: "Choose search field" }));
-    await fireEvent.click(screen.getByRole("menuitemradio", { name: "Title or ID" }));
+    await fireEvent.click(screen.getByRole("combobox", { name: "Choose search field" }));
+    await fireEvent.click(screen.getByRole("option", { name: "Title or ID" }));
     await fireEvent.input(screen.getByLabelText("Search sidebar"), { target: { value: "alien" } });
 
     await fireEvent.click(await screen.findByRole("button", { name: "Select Alien" }));

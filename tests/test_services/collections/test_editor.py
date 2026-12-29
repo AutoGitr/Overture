@@ -1,5 +1,6 @@
 """Creating, editing and removing one collection."""
 
+lazy from typing import Any
 lazy from unittest.mock import AsyncMock
 
 lazy import pytest
@@ -38,6 +39,7 @@ lazy from overture.schemas.collections import (
     CollectionMembersUpdate,
     CollectionRead,
     CollectionRuleWrite,
+    CollectionWrite,
 )
 lazy from overture.schemas.criteria import (
     RadarrTagSource,
@@ -72,7 +74,6 @@ lazy from tests.helpers.collection_helpers import (
 lazy from tests.helpers.collection_workflows import (
     MOVIE_AND_SHOW,
     choose,
-    chosen,
     create,
     created,
     delete_group,
@@ -84,9 +85,6 @@ lazy from tests.helpers.collection_workflows import (
     synced,
 )
 lazy from tests.helpers.factories import seed_asset
-lazy from tests.helpers.media_servers import (
-    TEST_SERVER_ID,
-)
 lazy from tests.helpers.runtime_helpers import (
     NoopProviderRegistry,
 )
@@ -254,6 +252,14 @@ async def test_create_validates_library_and_duplicate_titles(manager: Manager) -
     assert manager.provider.created == ["Saga"]
 
 
+async def test_a_new_collection_needs_a_rule(manager: Manager) -> None:
+    with pytest.raises(InvalidRequestError, match="Choose what the collection holds"):
+        await manager.service.editor.create(
+            CollectionWrite(title="Saga", collection_group="Films")
+        )
+    assert await manager.service.reader.listed() == []
+
+
 async def test_renaming_a_collection_to_a_title_its_library_has_is_refused(
     manager: Manager,
 ) -> None:
@@ -323,6 +329,8 @@ async def test_a_collection_reads_the_same_in_the_list_and_on_its_own(
         )
     (listed,) = await manager.service.reader.listed()
     alone = await manager.service.reader.get(detail.id)
+    poster = listed.assets.poster
+    assert (poster.width, poster.height, poster.source) == (1000, 1000, "tmdb")
     assert (listed.home_order, listed.has_incorrect_aspect_ratio) == (7, True)
     assert (
         CollectionRead.model_validate(
@@ -352,45 +360,16 @@ async def test_non_plex_option_validation(
             order_type=CollectionOrder.PLAYS_DESC,
         )
 
-    with pytest.raises(InvalidRequestError, match="Visibility and home promotion"):
-        await choose(
-            jellyfin_service,
-            identity,
-            title="Home",
-            visible_home=True,
-        )
-
-    with pytest.raises(InvalidRequestError, match="Visibility and home promotion"):
-        await choose(
-            jellyfin_service,
-            identity,
-            title="Shared",
-            visible_shared=True,
-        )
-
-    with pytest.raises(InvalidRequestError, match="Visibility and home promotion"):
-        await choose(
-            jellyfin_service,
-            identity,
-            title="Lib",
-            visible_library=True,
-        )
-
-    with pytest.raises(InvalidRequestError, match="Visibility and home promotion"):
-        await choose(
-            jellyfin_service,
-            identity,
-            title="Mode",
-            collection_mode=CollectionMode.HIDE,
-        )
-
-    with pytest.raises(InvalidRequestError, match="Visibility and home promotion"):
-        await choose(
-            jellyfin_service,
-            identity,
-            title="Filter",
-            collection_filtering=CollectionFiltering.ADMIN,
-        )
+    choices: tuple[dict[str, Any], ...] = (
+        {"visible_home": True},
+        {"visible_shared": True},
+        {"visible_library": True},
+        {"collection_mode": CollectionMode.HIDE},
+        {"collection_filtering": CollectionFiltering.ADMIN},
+    )
+    for choice in choices:
+        with pytest.raises(InvalidRequestError, match="Visibility and home promotion"):
+            await choose(jellyfin_service, identity, **choice)
 
 
 async def test_rules_accept_only_what_the_server_and_library_offer(
@@ -487,18 +466,6 @@ async def test_formatted_options(manager: Manager) -> None:
         )
 
 
-async def test_create_collection_custom_order(manager: Manager) -> None:
-    col = await created(
-        manager,
-        chosen(
-            manager,
-            order_type=CollectionOrder.CUSTOM,
-        ),
-        title="Custom Order",
-    )
-    assert col.order_type is CollectionOrder.CUSTOM
-
-
 async def test_summary_source_is_not_replaced_by_its_rendered_template(
     manager: Manager,
 ) -> None:
@@ -546,30 +513,6 @@ async def test_saved_edits_wait_for_sync(manager: Manager) -> None:
     assert detail.unsynced is False
 
 
-async def test_collection_rows_report_art_size_source_and_shape(
-    manager: Manager,
-) -> None:
-    identity = await create(manager)
-    async with rewriting(manager, identity) as row:
-        seed_asset(
-            row,
-            ServerAsset.POSTER,
-            url="https://image.tmdb.org/t/p/original/a.jpg",
-            poster_style=CollectionPosterStyle.INDIVIDUAL,
-            file_hash="hash",
-            fingerprint="a" * 64,
-            width=1000,
-            height=1000,
-        )
-
-    [listed] = await manager.service.reader.listed()
-
-    poster = listed.assets.poster
-    assert (poster.width, poster.height, poster.source) == (1000, 1000, "tmdb")
-    assert listed.assets.background.width is None
-    assert listed.has_incorrect_aspect_ratio
-
-
 async def test_each_library_is_validated_against_what_it_holds(
     manager: Manager,
 ) -> None:
@@ -599,14 +542,16 @@ async def test_each_library_is_validated_against_what_it_holds(
         )
 
 
-async def test_monitoring_tells_clients_only_the_new_flag(manager: Manager) -> None:
+async def test_monitoring_tells_clients_the_collection_changed(
+    manager: Manager,
+) -> None:
     identity = await create(manager)
     manager.publisher.events.clear()
 
     await manager.service.editor.set_monitored(identity, monitored=False)
 
     assert manager.publisher.events == [
-        ("collection.monitored", {"collection_id": identity, "monitored": False})
+        ("collection.updated", {"collection_id": identity, "titles": False})
     ]
 
 
@@ -659,15 +604,6 @@ async def test_collection_mutations_keep_ledger_needs_and_deliveries_current(
         ] == ["2"]
 
 
-async def test_a_collection_stays_on_a_server_that_lost_its_collections(
-    manager: Manager, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    identity = await create(manager)
-    monkeypatch.setattr(manager.provider, "collections", None)
-    with pytest.raises(ConflictError, match="does not support collections"):
-        await manager.service.editor.delete(identity, target="server")
-
-
 async def test_choices_no_server_can_keep_are_refused(
     manager: Manager, keyed_config: Settings
 ) -> None:
@@ -683,6 +619,7 @@ async def test_choices_no_server_can_keep_are_refused(
     validator = CollectionValidator(
         access=access,
         sources=SourceResolver(
+            database=manager.database,
             tmdb=manager.tmdb,
             mdblist=manager.lists,
             radarr=manager.radarr,
@@ -709,9 +646,6 @@ async def test_choices_no_server_can_keep_are_refused(
         )
     with pytest.raises(InvalidRequestError, match="of the collection's media type"):
         await access.libraries.library_items("1:shows", MediaType.MOVIE)
-    manager.provider.collections = None
-    with pytest.raises(ConflictError, match="does not support collections"):
-        access.servers.provider(TEST_SERVER_ID)
 
 
 async def test_a_franchise_names_a_collection_of_movies_only(manager: Manager) -> None:

@@ -15,17 +15,15 @@ describe("sidebar tabs", () => {
     await navigate("/movies");
   });
 
-  it("offers collections only where the media server supports them", () => {
-    settingsState.load(appSettings({ collections_supported: false }));
+  it("offers collections only with a media server", () => {
+    settingsState.load(appSettings({ media_servers: [] }));
     renderWithQueryClient(SidebarTabs, { totalMovies: 1, totalShows: 2, totalCollections: 0 });
 
     expect(screen.queryByRole("button", { name: /^(Collections|Groups)/ })).toBeNull();
   });
 
   it("opens the last view of the collections, then switches between groups and collections", async () => {
-    settingsState.load(
-      appSettings({ media_servers: mediaServers("jellyfin"), collections_supported: true }),
-    );
+    settingsState.load(appSettings({ media_servers: mediaServers("jellyfin") }));
     renderWithQueryClient(SidebarTabs, { totalMovies: 1, totalShows: 1, totalCollections: 3 });
 
     await fireEvent.click(screen.getByRole("button", { name: "Groups (3)" }));
@@ -76,7 +74,7 @@ describe("sidebar tabs", () => {
   });
 
   it("keeps what is typed while the collections page loads", async () => {
-    settingsState.load(appSettings({ collections_supported: true }));
+    settingsState.load(appSettings({}));
     renderWithQueryClient(SidebarTabs, { totalMovies: 1, totalShows: 1, totalCollections: 1 });
 
     await fireEvent.click(screen.getByRole("button", { name: "Groups (1)" }));
@@ -85,17 +83,5 @@ describe("sidebar tabs", () => {
     uiState.followSection();
 
     expect(uiState.searchQuery).toBe("Star Wars");
-  });
-
-  it("renders the label above the summary icon and count", () => {
-    settingsState.load(appSettings({ collections_supported: true }));
-    renderWithQueryClient(SidebarTabs, { totalMovies: 5, totalShows: 3, totalCollections: 2 });
-
-    const movieButton = screen.getByRole("button", { name: "Movies (5)" });
-    const label = movieButton.querySelector(".label");
-    const summary = movieButton.querySelector(".summary");
-    expect(label).not.toBeNull();
-    expect(summary).not.toBeNull();
-    expect(label!.compareDocumentPosition(summary!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 });

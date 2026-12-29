@@ -17,7 +17,7 @@ lazy from overture.collection_rules.fields import (
     field_available,
     field_label,
     field_operators,
-    labelled_field,
+    plex_tests,
 )
 lazy from overture.domain import (
     CollectionOrder,
@@ -28,15 +28,12 @@ lazy from overture.domain import (
     MediaType,
     ServerType,
     SetDimension,
-    SourceType,
     TmdbChart,
 )
 lazy from overture.integrations.tmdb import chart_available
 lazy from overture.schemas.criteria import ListingSource
 lazy from overture.services.collections.sources import (
-    SOURCE_LABELS,
-    selects_media,
-    source_integration,
+    SOURCES,
 )
 
 #: How each value kind is named in the tables.
@@ -121,7 +118,11 @@ def _smart(field: FilterField) -> str:
     if media == _NONE:
         return _NONE
     notes: list[str] = []
-    if any(labelled_field(field, ServerType.PLEX, media) for media in MediaType):
+    if any(
+        field_available(field, ServerType.PLEX, media, smart=True)
+        and not plex_tests(field, media)
+        for media in MediaType
+    ):
         notes.append("by label")
     lacking = _media(
         lambda media: (
@@ -177,14 +178,12 @@ def _sources() -> str:
         ["List or tag", "Selects", "Needs", "Finds missing titles"],
         (
             [
-                SOURCE_LABELS[source],
-                _media(lambda media, source=source: selects_media(source, media)),
-                _INTEGRATION_NEEDS[needed]
-                if (needed := source_integration(source))
-                else _NONE,
+                spec.label,
+                _media(spec.holds),
+                _INTEGRATION_NEEDS[needed] if (needed := spec.integration) else _NONE,
                 "Yes" if source in listing else "No",
             ]
-            for source in SourceType
+            for source, spec in SOURCES.items()
         ),
     )
 

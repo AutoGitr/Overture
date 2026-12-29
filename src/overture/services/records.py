@@ -4,11 +4,13 @@ lazy from collections.abc import Mapping, Sequence
 
 lazy from pydantic import BaseModel
 
+lazy from overture.catalog_contract.contract import Entry
 lazy from overture.db.models.asset import Asset, AssetDelivery
 lazy from overture.db.models.media_collection import CollectionLibrary
 lazy from overture.db.models.media_item_copy import MediaItemCopy
 lazy from overture.db.models.season import Season
 lazy from overture.domain import TermKind
+lazy from overture.schemas.catalog import CatalogEntry
 lazy from overture.schemas.records import DatabaseRecord, StoredRow
 lazy from overture.utils.types import JsonValue
 
@@ -20,6 +22,7 @@ def database_record(
     *,
     libraries: Mapping[str, str],
     servers: Mapping[int, str],
+    catalog: Entry | None = None,
 ) -> DatabaseRecord:
     """The stored rows, and what *read* shows beyond the record's own columns.
 
@@ -56,6 +59,7 @@ def database_record(
             for key, value in read.model_dump(mode="json").items()
             if key not in shown
         },
+        catalog=None if catalog is None else CatalogEntry.model_validate(catalog),
     )
 
 

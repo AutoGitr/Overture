@@ -1,8 +1,7 @@
-"""Every application module's imports resolve and its Pydantic models build."""
+"""Every Pydantic model of the application builds."""
 
 lazy import importlib
 lazy import pkgutil
-lazy import types
 lazy from collections.abc import Iterator
 
 lazy import pytest
@@ -39,14 +38,6 @@ def _application_models() -> list[type[BaseModel]]:
         },
         key=lambda model: f"{model.__module__}.{model.__qualname__}",
     )
-
-
-@pytest.mark.parametrize("name", list(_application_modules()))
-def test_module_lazy_imports_resolve(name: str) -> None:
-    """A broken lazy import fails here, not on the first request that uses it."""
-    for value in vars(importlib.import_module(name)).values():
-        if isinstance(value, types.LazyImportType):
-            value.resolve()
 
 
 @pytest.mark.parametrize(

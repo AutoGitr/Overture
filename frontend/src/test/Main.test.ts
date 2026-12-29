@@ -38,7 +38,7 @@ const alien = mediaItem({ id: 1, title: "Alien", media_type: "movie" });
 
 function libraryItems(call: FetchCall) {
   const movies = new URL(call.url, location.origin).searchParams.get("media_type") === "movie";
-  return Response.json({ items: movies ? [alien] : [], total: movies ? 1 : 0 });
+  return Response.json({ items: movies ? [alien] : [] });
 }
 
 function backend(overrides: Record<string, unknown> = {}) {
@@ -184,7 +184,7 @@ describe("Main", () => {
     expect(await screen.findByText("Connecting to live updates")).toBeInTheDocument();
 
     realtimeConnectionState.synced();
-    realtimeConnectionState.setPhase("disconnected");
+    realtimeConnectionState.connected = false;
     expect(await screen.findByText("Live connection interrupted")).toBeInTheDocument();
 
     realtimeConnectionState.error = "Socket refused.";
@@ -197,7 +197,7 @@ describe("Main", () => {
     expect(realtimeTransport.retry).toHaveBeenCalledOnce();
 
     realtimeConnectionState.error = "";
-    realtimeConnectionState.setPhase("connected");
+    realtimeConnectionState.connected = true;
     await waitFor(() => expect(screen.queryByText(/live/i)).toBeNull());
   });
 

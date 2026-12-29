@@ -2,13 +2,14 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/sv
 import { beforeEach, describe, expect, it } from "vitest";
 import CollectionPage from "../../../../lib/router/pages/CollectionPage.svelte";
 import { queryClient } from "../../../../lib/rest/queryClient";
-import { goToCollectionView, navigate, route, sidebarGroup } from "../../../../lib/router/routes";
+import { goToCollection, navigate, route, sidebarGroup } from "../../../../lib/router/routes";
 import { settingsState } from "../../../../lib/stores/settingsState.svelte";
-import { mockFetchRoutes } from "../../../helpers/fetch";
+import { mockFetchRoutes, sent } from "../../../helpers/fetch";
 import {
   appSettings,
   collectionCapabilities,
   collectionDetail,
+  collectionGenerator,
   mediaSummary as mediaItem,
   mediaServers,
 } from "../../../helpers/fixtures";
@@ -32,7 +33,7 @@ const libraries = [
 function mockPage(overrides: Record<string, unknown> = {}) {
   return mockFetchRoutes({
     "/api/library/libraries": libraries,
-    "/api/library/items": { items: [member], total: 1 },
+    "/api/library/items": { items: [member] },
     "/api/collection-groups": [{ name: "Franchises", set: null }],
     "/api/collections/defaults": {
       minimum_items: 1,
@@ -54,11 +55,24 @@ async function createPage() {
   await fireEvent.click(await screen.findByRole("checkbox", { name: "Movies" }));
 }
 
-function postedBody(calls: { url: string; init: RequestInit }[], path: string) {
-  const call = calls.find(
-    (entry) => entry.url.split("?", 1)[0] === path.split("?", 1)[0] && entry.init.method !== "GET",
-  );
-  return JSON.parse(String(call?.init.body));
+/** Open the form of a new collection; returns its Setup. */
+async function openNew() {
+  await navigate("/collections/new");
+  renderWithQueryClient(CollectionPage);
+  return within(screen.getByRole("region", { name: "Collection setup" }));
+}
+
+/** A group's route, answering what is saved to it, and *held* before. */
+function groupRoute(held: Record<string, unknown> = {}) {
+  return ({ init }: { init: RequestInit }) =>
+    Response.json(init.method === "PUT" ? JSON.parse(String(init.body)) : held);
+}
+
+async function fillIn(title: string) {
+  await fireEvent.input(screen.getByLabelText("Title"), { target: { value: title } });
+  await fireEvent.input(screen.getByRole("combobox", { name: "Group" }), {
+    target: { value: "Films" },
+  });
 }
 
 const ACTION = {
@@ -66,6 +80,8 @@ const ACTION = {
   conditions: [{ kind: "field", field: "genre", operator: "is", value: "Holiday" }],
   groups: [],
 };
+
+const { library_ids: _libraries, ...decades } = collectionGenerator();
 
 /** A preset as the gallery lists it, with only the fields the form reads. */
 const SEASONAL = {
@@ -86,12 +102,7 @@ const SEASONAL = {
       {
         name: "Decades",
         minimum_items: 3,
-        generator: {
-          dimension: "decade",
-          media_types: ["movie"],
-          title_format: "{value}s",
-          criteria: { mode: "all", conditions: [], groups: [] },
-        },
+        generator: { ...decades, media_types: ["movie"] },
       },
     ],
     collections: [
@@ -100,8 +111,8 @@ const SEASONAL = {
         collection_group: "Holidays",
         active_start_mmdd: "12-01",
         active_end_mmdd: "12-26",
-        sort_title: "{Christmas}",
-        summary: "",
+        sort_title_format: "{{Christmas}}",
+        summary_format: null,
         criteria: { movie: ACTION },
         minimum_items: null,
         smart: false,
@@ -111,9 +122,10 @@ const SEASONAL = {
     ],
   },
   setup: ["Set TMDB_READ_ACCESS_TOKEN to use TMDB"],
-  problem: null,
   preview_url: null,
 } as unknown as PresetListing;
+
+const GALLERY = { generated_at: null, presets: [SEASONAL], error: null };
 
 /** Choose exactly one library in Setup's Libraries. */
 async function onlyLibrary(scope: Pick<typeof screen, "getByRole">, name: string) {
@@ -127,9 +139,7 @@ async function onlyLibrary(scope: Pick<typeof screen, "getByRole">, name: string
 describe("collection setup flow", () => {
   beforeEach(() => {
     queryClient.clear();
-    settingsState.load(
-      appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
-    );
+    settingsState.load(appSettings());
   });
 
   it("adapts Setup to a collection or a set, with no tab rows while new", async () => {
@@ -166,12 +176,9 @@ describe("collection setup flow", () => {
 
   it("keeps the chosen preset shown when the presets are fetched again", async () => {
     mockPage({
-      "/api/collections/presets": () =>
-        Response.json({ generated_at: null, presets: [SEASONAL], error: null }),
+      "/api/collections/presets": () => Response.json(GALLERY),
     });
-    await navigate("/collections/new");
-    renderWithQueryClient(CollectionPage);
-    const setup = within(screen.getByRole("region", { name: "Collection setup" }));
+    const setup = await openNew();
     await chooseOption(await setup.findByLabelText("Presets"), /^Decades/);
     expect(setup.getByLabelText("Presets")).toHaveTextContent("Decades");
 
@@ -181,22 +188,18 @@ describe("collection setup flow", () => {
   });
 
   it("fills a set from a preset in every library of its kind, on every server", async () => {
-    settingsState.load(
-      appSettings({ media_servers: mediaServers("plex", "jellyfin"), collections_supported: true }),
-    );
+    settingsState.load(appSettings({ media_servers: mediaServers("plex", "jellyfin") }));
     const { calls } = mockPage({
       "/api/library/libraries": [
         ...libraries,
         { id: "jf-movies", title: "Movies", media_type: "movie", server_id: 2, count: 1 },
         { id: "jf-shows", title: "Shows", media_type: "show", server_id: 2, count: 1 },
       ],
-      "/api/collections/presets": { generated_at: null, presets: [SEASONAL], error: null },
-      "/api/collection-groups/Decades": ({ init }: { init: RequestInit }) =>
-        Response.json(init.method === "PUT" ? JSON.parse(String(init.body)) : {}),
+      "/api/collections/presets": GALLERY,
+      "/api/collection-groups/Decades": groupRoute(),
+      "/api/collections/presets/uses": [],
     });
-    await navigate("/collections/new");
-    renderWithQueryClient(CollectionPage);
-    const setup = within(screen.getByRole("region", { name: "Collection setup" }));
+    const setup = await openNew();
     // Presets come first, grouped by category, then what to create.
     const labels = setup.getAllByText(/^(Presets|Create)$/).map((label) => label.textContent);
     expect(labels).toEqual(["Presets", "Create"]);
@@ -214,13 +217,13 @@ describe("collection setup flow", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(sidebarGroup()).toBe("Decades"));
-    expect(postedBody(calls, "/api/collection-groups/Decades")).toMatchObject({
+    expect(sent(calls, "/api/collection-groups/Decades")).toMatchObject({
       minimum_items: 3,
       generator: { dimension: "decade", library_ids: ["movies", "other", "jf-movies"] },
     });
     // OvertureDB's later changes to the set are tracked.
     await waitFor(() =>
-      expect(postedBody(calls, "/api/collections/presets/uses")).toEqual({
+      expect(sent(calls, "/api/collections/presets/uses")).toEqual({
         group: "Decades",
         preset_id: "holidays",
         item: "Decades",
@@ -232,31 +235,26 @@ describe("collection setup flow", () => {
     ["plex", true],
     ["jellyfin", false],
   ] as const)("fills a smart preset's set on %s as smart: %s", async (server, smart) => {
-    settingsState.load(
-      appSettings({ media_servers: mediaServers(server), collections_supported: true }),
-    );
+    settingsState.load(appSettings({ media_servers: mediaServers(server) }));
     const smartDecades = {
       ...SEASONAL,
       file: {
         ...SEASONAL.file,
-        groups: SEASONAL.file!.groups.map((group) =>
+        groups: SEASONAL.file.groups.map((group) =>
           group.generator ? { ...group, generator: { ...group.generator, smart: true } } : group,
         ),
       },
-    } as PresetListing;
+    };
     const { calls } = mockPage({
       "/api/collections/presets": { generated_at: null, presets: [smartDecades], error: null },
-      "/api/collection-groups/Decades": ({ init }: { init: RequestInit }) =>
-        Response.json(init.method === "PUT" ? JSON.parse(String(init.body)) : {}),
+      "/api/collection-groups/Decades": groupRoute(),
     });
-    await navigate("/collections/new");
-    renderWithQueryClient(CollectionPage);
-    const setup = within(screen.getByRole("region", { name: "Collection setup" }));
+    const setup = await openNew();
     await chooseOption(await setup.findByLabelText("Presets"), /^Decades/);
     await fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() =>
-      expect(postedBody(calls, "/api/collection-groups/Decades")).toMatchObject({
+      expect(sent(calls, "/api/collection-groups/Decades")).toMatchObject({
         generator: { dimension: "decade", smart },
       }),
     );
@@ -264,18 +262,14 @@ describe("collection setup flow", () => {
 
   it("fills a collection from a preset, its group's missing defaults and its art", async () => {
     const { calls } = mockPage({
-      "/api/collections/presets": { generated_at: null, presets: [SEASONAL], error: null },
-      "/api/collection-groups/Holidays": ({ init }: { init: RequestInit }) =>
-        Response.json(
-          init.method === "PUT"
-            ? JSON.parse(String(init.body))
-            : { minimum_items: null, delete_when_inactive: true },
-        ),
+      "/api/collections/presets": GALLERY,
+      "/api/collection-groups/Holidays": groupRoute({
+        minimum_items: null,
+        delete_when_inactive: true,
+      }),
       "/api/collections/12/art/poster": { status: "ok" },
     });
-    await navigate("/collections/new");
-    renderWithQueryClient(CollectionPage);
-    const setup = within(screen.getByRole("region", { name: "Collection setup" }));
+    const setup = await openNew();
     await chooseOption(await setup.findByLabelText("Presets"), /^Christmas/);
 
     expect(setup.getByLabelText("Title")).toHaveValue("Christmas");
@@ -286,11 +280,11 @@ describe("collection setup flow", () => {
       expect(calls.some((call) => call.url === "/api/collections/12/art/poster")).toBe(true),
     );
     // The group keeps what it set; only what it leaves at Default is filled.
-    expect(postedBody(calls, "/api/collection-groups/Holidays")).toEqual({
+    expect(sent(calls, "/api/collection-groups/Holidays")).toEqual({
       minimum_items: 2,
       delete_when_inactive: true,
     });
-    const created = postedBody(calls, "/api/collections");
+    const created = sent(calls, "/api/collections");
     expect(created).toMatchObject({
       title: "Christmas",
       collection_group: "Holidays",
@@ -307,11 +301,11 @@ describe("collection setup flow", () => {
         ],
       },
     });
-    expect(postedBody(calls, "/api/collections/12/art/poster")).toEqual({
+    expect(sent(calls, "/api/collections/12/art/poster")).toEqual({
       url: "https://example.org/christmas.jpg",
       poster_style: "individual",
     });
-    expect(postedBody(calls, "/api/collections/presets/uses")).toEqual({
+    expect(sent(calls, "/api/collections/presets/uses")).toEqual({
       collection_id: 12,
       preset_id: "holidays",
       item: "Christmas",
@@ -320,18 +314,12 @@ describe("collection setup flow", () => {
 
   it("adds several presets at once, each as choosing it alone and saving would", async () => {
     const { calls } = mockPage({
-      "/api/collections/presets": { generated_at: null, presets: [SEASONAL], error: null },
-      "/api/collection-groups/Decades": ({ init }: { init: RequestInit }) =>
-        Response.json(init.method === "PUT" ? JSON.parse(String(init.body)) : {}),
-      "/api/collection-groups/Holidays": ({ init }: { init: RequestInit }) =>
-        Response.json(
-          init.method === "PUT" ? JSON.parse(String(init.body)) : { minimum_items: null },
-        ),
+      "/api/collections/presets": GALLERY,
+      "/api/collection-groups/Decades": groupRoute(),
+      "/api/collection-groups/Holidays": groupRoute({ minimum_items: null }),
       "/api/collections/12/art/poster": { status: "ok" },
     });
-    await navigate("/collections/new");
-    renderWithQueryClient(CollectionPage);
-    const setup = within(screen.getByRole("region", { name: "Collection setup" }));
+    const setup = await openNew();
     await fireEvent.click(await setup.findByLabelText("Presets"));
     const listbox = within(await screen.findByRole("listbox"));
     // One fills the form; a second turns the choice into adding each as it is.
@@ -356,10 +344,10 @@ describe("collection setup flow", () => {
     expect(
       calls.some((call) => call.url === "/api/collections/presets/uses" && !call.init.method),
     ).toBe(false);
-    expect(postedBody(calls, "/api/collection-groups/Decades")).toMatchObject({
+    expect(sent(calls, "/api/collection-groups/Decades")).toMatchObject({
       generator: { dimension: "decade", library_ids: ["movies", "other"] },
     });
-    expect(postedBody(calls, "/api/collections")).toMatchObject({
+    expect(sent(calls, "/api/collections")).toMatchObject({
       title: "Christmas",
       collection_group: "Holidays",
     });
@@ -367,7 +355,7 @@ describe("collection setup flow", () => {
 
   it("names every preset that failed beside what it added", async () => {
     mockPage({
-      "/api/collections/presets": { generated_at: null, presets: [SEASONAL], error: null },
+      "/api/collections/presets": GALLERY,
       "/api/collection-groups/Decades": ({ init }: { init: RequestInit }) =>
         init.method === "PUT"
           ? Response.json({ detail: "That group is a set" }, { status: 409 })
@@ -376,9 +364,7 @@ describe("collection setup flow", () => {
       "/api/collections/12/art/poster": () =>
         Response.json({ detail: "The image is gone" }, { status: 502 }),
     });
-    await navigate("/collections/new");
-    renderWithQueryClient(CollectionPage);
-    const setup = within(screen.getByRole("region", { name: "Collection setup" }));
+    const setup = await openNew();
     await fireEvent.click(await setup.findByLabelText("Presets"));
     const listbox = within(await screen.findByRole("listbox"));
     await fireEvent.click(await listbox.findByRole("option", { name: /^Decades/ }));
@@ -397,9 +383,7 @@ describe("collection setup flow", () => {
     const { calls } = mockPage({
       "/api/collections/presets/file": { ...SEASONAL, id: "file", preset: null, setup: [] },
     });
-    await navigate("/collections/new");
-    renderWithQueryClient(CollectionPage);
-    const setup = within(screen.getByRole("region", { name: "Collection setup" }));
+    const setup = await openNew();
     const file = new File([JSON.stringify(SEASONAL.file)], "export.json", {
       type: "application/json",
     });
@@ -414,14 +398,11 @@ describe("collection setup flow", () => {
     expect(setup.getByLabelText("Title")).toHaveValue("Christmas");
   });
 
-  it("starts with only Setup and Content expanded and opens sections from any view", async () => {
+  it("opens a section from any view", async () => {
     mockPage();
-    goToCollectionView(detail, "art");
+    goToCollection(detail, "poster");
     renderWithQueryClient(CollectionPage);
     await fireEvent.click(await screen.findByRole("link", { name: "Settings" }));
-    for (const name of ["Setup", "Content"]) {
-      expect(await screen.findByRole("button", { name })).toHaveAttribute("aria-expanded", "true");
-    }
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Settings" })).toHaveAttribute(
         "aria-expanded",
@@ -449,24 +430,15 @@ describe("collection setup flow", () => {
     const { calls } = mockPage();
     await createPage();
     await onlyLibrary(screen, "Movies");
-    await fireEvent.input(screen.getByLabelText("Title"), { target: { value: "Draft" } });
-    await fireEvent.input(screen.getByRole("combobox", { name: "Group" }), {
-      target: { value: "Films" },
-    });
+    await fillIn("Draft");
     await fireEvent.click(screen.getByRole("button", { name: "Condition" }));
     await fireEvent.submit(screen.getByRole("form", { name: "Configure collection" }));
-    await waitFor(() =>
-      expect(
-        calls.some(
-          (call) => call.init.method === "POST" && call.url.split("?", 1)[0] === "/api/collections",
-        ),
-      ).toBe(true),
-    );
+    await waitFor(() => expect(sent(calls, "/api/collections")).toBeDefined());
     expect(uiState.openPopup).toBeNull();
   });
 
   it("creates a smart collection combining a Radarr tag with an unplayed condition", async () => {
-    const { calls } = mockPage({ "/api/collections/tags/radarr": [] });
+    const { calls } = mockPage({ "/api/collections/arr-tags": [] });
     await createPage();
     await onlyLibrary(screen, "Movies");
     await fireEvent.input(screen.getByLabelText("Title"), { target: { value: "Requests" } });
@@ -483,14 +455,8 @@ describe("collection setup flow", () => {
       target: { value: "Films" },
     });
     await fireEvent.click(screen.getByRole("button", { name: "Save and Sync" }));
-    await waitFor(() =>
-      expect(
-        calls.some(
-          (call) => call.init.method === "POST" && call.url.split("?", 1)[0] === "/api/collections",
-        ),
-      ).toBe(true),
-    );
-    expect(postedBody(calls, "/api/collections").rule).toMatchObject({
+    await waitFor(() => expect(sent(calls, "/api/collections")).toBeDefined());
+    expect(sent(calls, "/api/collections").rule).toMatchObject({
       smart: true,
       libraries: [
         {
@@ -506,12 +472,9 @@ describe("collection setup flow", () => {
     });
   });
 
-  it("creates a set split by a dimension into a group that keeps its other defaults", async () => {
+  it("creates a set split by a dimension into the group it names", async () => {
     const { calls } = mockPage({
-      "/api/collection-groups/Decades": ({ init }: { init: RequestInit }) =>
-        Response.json(
-          init.method === "PUT" ? JSON.parse(String(init.body)) : { visible_home: true },
-        ),
+      "/api/collection-groups/Decades": groupRoute(),
       "/api/collections/sets/preview": [
         {
           value: "1990",
@@ -545,8 +508,7 @@ describe("collection setup flow", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Save and Sync" }));
 
     await waitFor(() => expect(sidebarGroup()).toBe("Decades"));
-    expect(postedBody(calls, "/api/collection-groups/Decades")).toMatchObject({
-      visible_home: true,
+    expect(sent(calls, "/api/collection-groups/Decades")).toMatchObject({
       generator: {
         dimension: "decade",
         library_ids: ["other"],
@@ -595,10 +557,9 @@ describe("collection setup flow", () => {
     settingsState.load(
       appSettings({
         media_servers: mediaServers("plex"),
-        collections_supported: true,
       }),
     );
-    goToCollectionView(imported, "configure");
+    goToCollection(imported);
     renderWithQueryClient(CollectionPage);
     const adopt = await screen.findByRole("button", { name: "Adopt" });
     // Every collection Overture manages joins a group.
@@ -615,7 +576,7 @@ describe("collection setup flow", () => {
     expect(adopt).toBeEnabled();
     await fireEvent.click(adopt);
     await waitFor(() =>
-      expect(postedBody(calls, "/api/collections/12/adopt")).toEqual({
+      expect(sent(calls, "/api/collections/12/adopt")).toEqual({
         group: "Franchises",
       }),
     );
@@ -624,14 +585,10 @@ describe("collection setup flow", () => {
   it.each(["jellyfin", "emby"] as const)(
     "offers %s only the evaluation, fields and orders it supports",
     async (server) => {
-      settingsState.load(
-        appSettings({ media_servers: mediaServers(server), collections_supported: true }),
-      );
+      settingsState.load(appSettings({ media_servers: mediaServers(server) }));
       mockPage({
         "/api/collections/capabilities": collectionCapabilities({
           server_types: [server],
-          smart: false,
-          visibility: false,
           orders: ["release.asc", "title.asc"],
           smart_orders: [],
           fields: collectionCapabilities().fields.filter((field) => field.field !== "unplayed"),
@@ -665,10 +622,7 @@ describe("collection setup flow", () => {
     await createPage();
     await fireEvent.click(screen.getByRole("checkbox", { name: "Other movies" }));
     expect(screen.getByText(/each gets its own, kept alike/)).toBeInTheDocument();
-    await fireEvent.input(screen.getByLabelText("Title"), { target: { value: "Attenborough" } });
-    await fireEvent.input(screen.getByRole("combobox", { name: "Group" }), {
-      target: { value: "Films" },
-    });
+    await fillIn("Attenborough");
     const boxes = screen.getAllByRole("button", { name: "Condition" });
     await fireEvent.click(boxes[1]!);
     await chooseOption(screen.getByLabelText("Other movies criteria condition 1 field"), "Year");
@@ -682,7 +636,7 @@ describe("collection setup flow", () => {
     });
     await fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(route.pathname).toBe("/collections/12-saga"));
-    const { rule } = postedBody(calls, "/api/collections?to_server=false");
+    const { rule } = sent(calls, "/api/collections");
     expect(rule.libraries).toMatchObject([
       { library_id: "movies", criteria: { conditions: [{ value: 2000 }] } },
       { library_id: "other", criteria: { conditions: [{ value: 1990 }] } },
@@ -734,7 +688,7 @@ describe("collection setup flow", () => {
     await chooseOption(screen.getByLabelText("Criteria condition 1 field"), "Year");
     await fireEvent.click(screen.getByRole("button", { name: "Preview members" }));
     expect(await screen.findByText("2 members: First, Second")).toBeInTheDocument();
-    expect(postedBody(calls, "/api/collections/preview")).toMatchObject({
+    expect(sent(calls, "/api/collections/preview")).toMatchObject({
       rule: { libraries: [{ library_id: "movies" }] },
     });
   });
@@ -766,7 +720,7 @@ describe("collection setup flow", () => {
       "/api/collections/12": imported,
       "/api/collections/12/adopt": () => Response.json({ detail: "Plex is away" }, { status: 400 }),
     });
-    goToCollectionView(imported, "configure");
+    goToCollection(imported);
     renderWithQueryClient(CollectionPage);
     await screen.findByRole("button", { name: "Adopt" });
     await chooseOption(screen.getByLabelText("Group"), "Franchises");
@@ -809,23 +763,21 @@ describe("collection setup flow", () => {
     expect(setup.queryByRole("button", { name: "Open group" })).toBeNull();
   });
 
-  it("lists presets without a category as other, leaving out one that cannot be read", async () => {
+  it("lists presets without a category as other", async () => {
     const single = {
       ...SEASONAL,
       id: "single",
       preset: null,
-      file: { ...SEASONAL.file!, groups: [] },
+      file: { ...SEASONAL.file, groups: [] },
     };
     mockPage({
       "/api/collections/presets": {
         generated_at: null,
-        presets: [{ ...SEASONAL, id: "broken", file: null }, single],
+        presets: [single],
         error: "OvertureDB could not be reached",
       },
     });
-    await navigate("/collections/new");
-    renderWithQueryClient(CollectionPage);
-    const setup = within(screen.getByRole("region", { name: "Collection setup" }));
+    const setup = await openNew();
     expect(await setup.findByText("OvertureDB could not be reached")).toBeInTheDocument();
     // Cancelling the file choice leaves the presets as they are.
     await fireEvent.change(setup.getByLabelText("Load file"), { target: { files: [] } });
@@ -851,7 +803,7 @@ describe("collection setup flow", () => {
       },
       "/api/tmdb/collections/10": { id: 10, title: "Saga Collection" },
     });
-    goToCollectionView(detail, "configure");
+    goToCollection(detail);
     await expect.poll(() => route.pathname).toContain("12-saga");
     renderWithQueryClient(CollectionPage);
     await screen.findByRole("heading", { name: "Saga" });
@@ -880,27 +832,25 @@ describe("collection setup flow", () => {
 
   it("adds the presets still offered when the gallery has dropped one picked", async () => {
     const { calls } = mockPage({
-      "/api/collections/presets": { generated_at: null, presets: [SEASONAL], error: null },
+      "/api/collections/presets": GALLERY,
       "/api/collection-groups/Holidays": { minimum_items: 2 },
       "/api/collections/12/art/poster": { status: "ok" },
     });
-    await navigate("/collections/new");
-    renderWithQueryClient(CollectionPage);
-    const setup = within(screen.getByRole("region", { name: "Collection setup" }));
+    const setup = await openNew();
     await fireEvent.click(await setup.findByLabelText("Presets"));
     const listbox = within(await screen.findByRole("listbox"));
     await fireEvent.click(await listbox.findByRole("option", { name: /^Christmas/ }));
     await fireEvent.click(listbox.getByRole("option", { name: /^Decades/ }));
     queryClient.setQueryData(listCollectionPresetsOptions().queryKey, {
       generated_at: null,
-      presets: [{ ...SEASONAL, file: { ...SEASONAL.file!, groups: [SEASONAL.file!.groups[0]!] } }],
+      presets: [{ ...SEASONAL, file: { ...SEASONAL.file, groups: [SEASONAL.file.groups[0]!] } }],
       error: null,
     });
 
     await fireEvent.click(await setup.findByRole("button", { name: /^Add/ }));
 
     await waitFor(() =>
-      expect(postedBody(calls, "/api/collections")).toMatchObject({ title: "Christmas" }),
+      expect(sent(calls, "/api/collections")).toMatchObject({ title: "Christmas" }),
     );
     expect(calls.some((call) => call.url.includes("/collection-groups/Decades"))).toBe(false);
   });
@@ -919,7 +869,7 @@ describe("collection setup flow", () => {
       "/api/collections/presets/uses": { uses: [use], error: null },
       "/api/collections/presets/uses/review": { ...use, changes: [] },
     });
-    goToCollectionView(detail, "configure");
+    goToCollection(detail);
     await expect.poll(() => route.pathname).toContain("12-saga");
     renderWithQueryClient(CollectionPage);
     const reads = () => calls.filter((call) => call.url.startsWith("/api/collections/12")).length;

@@ -29,17 +29,17 @@ lazy from overture.config import (
     read_configuration,
     write_configuration,
 )
-lazy from overture.db.session import alembic_config
+lazy from overture.db.session import alembic_config, stored_revision
 lazy from overture.domain import ServerType
 lazy from overture.main import create_app
-lazy from overture.runtime import build_runtime
-lazy from overture.runtime_paths import FRONTEND_DIR
+lazy from overture.runtime import RuntimeServices
+lazy from overture.runtime_paths import FRONTEND_DIR, database_path
 lazy from overture.services.downloads.youtube import THEME_PACKAGES, THEME_TOOLS
 lazy from overture.utils.file import process_owner, staged_file
 lazy from overture.utils.logging import configure_logging
 lazy from overture.utils.passwords import hash_password
 lazy from overture.utils.process import child_environment
-lazy from overture.utils.security import sanitise_error
+lazy from overture.utils.security import Redactor, sanitise_error
 lazy from overture.version import APP_VERSION
 
 
@@ -212,16 +212,12 @@ def verify_theme_tools() -> None:
             raise ValueError(f"The {package} package is missing. Reinstall Overture.")
 
 
-def check(settings: Settings) -> None:
-    """Check installation prerequisites without constructing the runtime."""
-    verify_config_dir(settings.OVERTURE_CONFIG_DIR)
-    verify_theme_tools()
-    if not (FRONTEND_DIR / "index.html").is_file():
-        raise ValueError(
-            "The frontend is missing; reinstall the complete Overture release."
-        )
+def verify_database(config_dir: Path) -> None:
+    """Require the installed migrations, and a database they can upgrade."""
     try:
-        head = ScriptDirectory.from_config(alembic_config()).get_current_head()
+        migrations = ScriptDirectory.from_config(alembic_config())
+        head = migrations.get_current_head()
+        known = {script.revision for script in migrations.walk_revisions()}
     except (CommandError, OSError) as exc:
         raise ValueError(
             "The installed database migrations are damaged. Reinstall Overture."
@@ -230,16 +226,36 @@ def check(settings: Settings) -> None:
         raise ValueError(
             "The installed database migrations are missing. Reinstall Overture."
         )
+    path = database_path(config_dir)
+    if not path.is_file():
+        return
+    if (revision := stored_revision(path)) and revision not in known:
+        raise ValueError(
+            f"A newer version of Overture upgraded {path}. Run that version, or "
+            "restore the backup made before the upgrade: the one in the backups "
+            f"folder whose name ends in _at_{head}.db."
+        )
+
+
+def check(settings: Settings) -> None:
+    """Check installation prerequisites without constructing the runtime."""
+    verify_config_dir(settings.OVERTURE_CONFIG_DIR)
+    verify_theme_tools()
+    if not (FRONTEND_DIR / "index.html").is_file():
+        raise ValueError(
+            "The frontend is missing; reinstall the complete Overture release."
+        )
+    verify_database(settings.OVERTURE_CONFIG_DIR)
 
 
 def serve(settings: Settings) -> None:
     """Configure logging once and hand the owned runtime to uvicorn."""
-    runtime = build_runtime(app_settings=settings)
+    runtime = RuntimeServices(settings)
     configure_logging(
         level=settings.LOG_LEVEL,
         colour=settings.LOG_COLOUR,
         timezone=settings.tzinfo,
-        redactor=runtime.redactor,
+        redactor=Redactor(settings.secret_values()),
     )
     uvicorn.run(
         create_app(runtime),

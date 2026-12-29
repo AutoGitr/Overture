@@ -69,7 +69,6 @@ async def test_reconcile_records_item_and_season_art_only_inside_the_roots(
             MediaType.MOVIE: [str(tmp_path / "movies")],
             MediaType.SHOW: [str(tmp_path / "tv")],
         },
-        source="renamer.scan",
     )
 
     async with database.read_session() as session:
@@ -135,12 +134,10 @@ async def test_reconcile_reads_season_folders_only_for_season_posters(
                 file_hash_of(read_asset(season, ServerAsset.SEASON_POSTER)) is not None,
             )
 
-    await local_assets.reconcile(
-        kinds={ServerAsset.POSTER, ServerAsset.BACKGROUND}, source="assets.art"
-    )
+    await local_assets.reconcile(kinds={ServerAsset.POSTER, ServerAsset.BACKGROUND})
     assert listed == [show]
     assert await recorded() == (True, False)
 
-    await local_assets.reconcile(kinds={ServerAsset.SEASON_POSTER}, source="assets.art")
+    await local_assets.reconcile(kinds={ServerAsset.SEASON_POSTER})
     assert season_folder in listed
     assert await recorded() == (True, True)

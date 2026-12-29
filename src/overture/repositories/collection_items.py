@@ -4,7 +4,6 @@ lazy import asyncio
 lazy from collections.abc import Collection, Iterable, Mapping, Sequence
 lazy from dataclasses import dataclass, field
 lazy from datetime import date, datetime
-lazy from itertools import batched
 lazy from typing import Any, NamedTuple
 
 lazy from sqlalchemy import ColumnElement
@@ -20,9 +19,10 @@ lazy from overture.db.models.media_collection import (
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.media_item_copy import MediaItemCopy
 lazy from overture.db.models.term import MediaItemTerm, Term
-lazy from overture.db.session import CHUNK_SIZE
+lazy from overture.db.session import id_in
 lazy from overture.db.tables import select_columns
 lazy from overture.domain import MediaType, TermKind
+lazy from overture.repositories.copies import not_removed
 
 
 class CollectionItem(NamedTuple):
@@ -155,7 +155,7 @@ def _in_libraries(
         col(MediaItemCopy.media_type) == media_type,
         col(MediaItemCopy.library_id).in_(library_ids),
         col(MediaItemCopy.removed_at).is_(None),
-        col(MediaItem.server_removed_at).is_(None),
+        not_removed(),
     ]
 
 
@@ -185,7 +185,7 @@ class CollectionItemRepository:
             )
             .where(
                 col(MediaCollectionMember.collection_id) == collection_id,
-                col(MediaItem.server_removed_at).is_(None),
+                not_removed(),
             )
             .order_by(
                 col(MediaCollectionMember.position),
@@ -219,7 +219,7 @@ class CollectionItemRepository:
             )
             .where(
                 col(MediaCollectionMember.collection_id) == collection_id,
-                col(MediaItem.server_removed_at).is_(None),
+                not_removed(),
                 col(MediaItem.tmdb_id).is_not(None),
             )
             .order_by(
@@ -234,43 +234,22 @@ class CollectionItemRepository:
             if tmdb_id is not None
         ]
 
-    async def members_of(self, collection_ids: Collection[int]) -> list[CollectionItem]:
-        """Return the visible stored items these collections hold, each once."""
-        found: dict[int, CollectionItem] = {}
-        for batch in batched(collection_ids, CHUNK_SIZE, strict=False):
-            rows = await self.session.exec(
-                _select_items()
-                .join(
-                    MediaCollectionMember,
-                    col(MediaCollectionMember.media_item_id) == col(MediaItem.id),
-                )
-                .where(
-                    col(MediaCollectionMember.collection_id).in_(batch),
-                    col(MediaItem.server_removed_at).is_(None),
-                )
-            )
-            found.update(
-                {row[0]: CollectionItem._make((*row, {})) for row in rows.all()}
-            )
-        return list(found.values())
-
     async def item_ids_by_server_id(
         self, server_id: int, server_item_ids: Collection[str]
     ) -> dict[str, int]:
         """Return Overture item IDs by one server's item IDs."""
         found: dict[str, int] = {}
-        for batch in batched(server_item_ids, CHUNK_SIZE, strict=False):
-            rows = await self.session.exec(
-                select(MediaItemCopy.server_item_id, MediaItemCopy.media_item_id)
-                .join(MediaItem, col(MediaItem.id) == col(MediaItemCopy.media_item_id))
-                .where(
-                    col(MediaItemCopy.server_id) == server_id,
-                    col(MediaItemCopy.server_item_id).in_(batch),
-                    col(MediaItemCopy.removed_at).is_(None),
-                    col(MediaItem.server_removed_at).is_(None),
-                )
+        rows = await self.session.exec(
+            select(MediaItemCopy.server_item_id, MediaItemCopy.media_item_id)
+            .join(MediaItem, col(MediaItem.id) == col(MediaItemCopy.media_item_id))
+            .where(
+                col(MediaItemCopy.server_id) == server_id,
+                id_in(MediaItemCopy.server_item_id, server_item_ids),
+                col(MediaItemCopy.removed_at).is_(None),
+                not_removed(),
             )
-            found.update(rows.all())
+        )
+        found.update(rows.all())
         return found
 
     async def library_items(
@@ -307,10 +286,10 @@ class CollectionItemRepository:
                 )
             )
             for kind, values in selection.matching.items()
-            if kind not in selection.kinds and kind is not TermKind.LABEL
+            if kind not in selection.kinds
         ]
-        if kinds := selection.kinds - {TermKind.LABEL}:
-            reads.append(col(MediaItemTerm.kind).in_(kinds))
+        if selection.kinds:
+            reads.append(col(MediaItemTerm.kind).in_(selection.kinds))
         found: dict[int, dict[TermKind, list[str]]] = {}
         for read in reads:
             rows = await self.session.exec(
@@ -392,7 +371,7 @@ class CollectionItemRepository:
     async def memberships_by_item(
         self, library_id: str, excluding: int | None
     ) -> dict[int, list[str]]:
-        """The listed collections each item of a library belongs to, by ID."""
+        """The collections each item of a library belongs to, by ID."""
         stmt = (
             select(
                 col(MediaCollectionMember.media_item_id),
@@ -409,7 +388,6 @@ class CollectionItemRepository:
             )
             .where(
                 col(MediaItemCopy.library_id) == library_id,
-                col(MediaCollection.last_synced_at).is_not(None),
             )
         )
         if excluding is not None:

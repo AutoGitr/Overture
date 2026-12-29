@@ -24,6 +24,10 @@ lazy from overture.domain import (
 )
 lazy from overture.schemas.base import PositiveId, StrictBaseModel
 lazy from overture.schemas.validators import mdblist_identifier
+lazy from overture.utils.hashing import text_digest
+
+#: Starts the labels Overture keeps on Plex items for smart collections to test.
+SOURCE_LABEL_PREFIX = "overture:"
 
 
 class FieldCondition(StrictBaseModel):
@@ -54,9 +58,16 @@ class FieldCondition(StrictBaseModel):
         return self
 
     @property
-    def key(self) -> str:
-        """Identify the condition, so identical conditions share one label."""
-        return self.model_dump_json()
+    def label(self) -> str:
+        """The label marking the items it matches, for Plex smart collections.
+
+        Plex tests it in place of a field it cannot test itself; collections
+        testing the same condition share it.
+        """
+        return (
+            f"{SOURCE_LABEL_PREFIX}field:{self.field.value}:"
+            f"{self.operator.value}:{self.value}"
+        )
 
 
 def _condition_value(
@@ -206,6 +217,31 @@ class SourceCondition(StrictBaseModel):
     def key(self) -> str:
         """Identify the source, so identical sources resolve once."""
         return _source_key.dump_json(self.source).decode()
+
+    @property
+    def label(self) -> str:
+        """The label marking the source's items, for Plex smart collections.
+
+        A source with one identifier names it, so the label stays readable and
+        stable (``overture:tmdb_person:5292:director``); others fall back to a
+        digest of the whole source. Collections with the same source share it.
+        """
+        match self.source:
+            case TmdbCollectionSource(collection_id=identity):
+                name = str(identity)
+            case TmdbPersonSource(person_id=identity, roles=roles):
+                name = f"{identity}:{'+'.join(sorted(roles))}"
+            case TmdbListSource(list_ids=[identity]):
+                name = str(identity)
+            case TmdbChartSource(chart=chart, limit=limit):
+                name = f"{chart}:{limit}"
+            case MdblistSource(identifiers=[identity]):
+                name = identity
+            case RadarrTagSource(tags=[identity]) | SonarrTagSource(tags=[identity]):
+                name = identity
+            case _:
+                name = text_digest(self.key, 8)
+        return f"{SOURCE_LABEL_PREFIX}{self.source.type}:{name}"
 
 
 _source_key: TypeAdapter[CollectionSource] = TypeAdapter(CollectionSource)

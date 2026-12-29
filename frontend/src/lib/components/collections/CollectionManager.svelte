@@ -5,11 +5,11 @@
   import Unlink from "@lucide/svelte/icons/unlink";
   import Download from "@lucide/svelte/icons/download";
   import type {
+    ArtType,
     CollectionDetail,
     CollectionRead,
     MediaItemSummary,
     LibrarySectionRead,
-    TmdbCollectionResponse,
   } from "../../../generated/rest/types.gen";
   import { createQuery } from "@tanstack/svelte-query";
   import { untrack } from "svelte";
@@ -18,16 +18,14 @@
     getPresetIssueOptions,
   } from "../../../generated/rest/@tanstack/svelte-query.gen";
   import ContributeIssueLink from "../detail/ContributeIssueLink.svelte";
-  import { CollectionDraft } from "../../features/collections/collectionDraft.svelte";
   import { CollectionEditor } from "../../features/collections/collectionEditor.svelte";
   import { CollectionActions } from "../../features/collections/collectionActions.svelte";
   import { CollectionExport } from "../../features/collections/collectionExport.svelte";
   import {
     goToCatalogEntry,
-    goToCollectionView,
+    goToCollection,
     groupHref,
     routedCollectionView,
-    routedCollectionArtType,
   } from "../../router/routes";
   import { present } from "../../utils/present";
   import { statusTone } from "../../utils/sidebar/sidebarShared";
@@ -51,6 +49,7 @@
   import { collectionArtDisplayUrl } from "../../rest/artDisplay";
   import { CatalogBrowsing } from "../../features/catalog/catalogBrowsing.svelte";
   import { createServerLinks } from "../../rest/queries";
+  import { collectionKey } from "../../features/advanceRecords";
   import { configureSections, setSectionView } from "../../stores/sectionState.svelte";
 
   const serverTitle = (serverId: number) => settingsState.serverTitle(serverId);
@@ -61,147 +60,125 @@
     libraryItems,
     groups,
     libraries,
-    seed = null,
   }: {
-    /** The collection shown, null while creating one; the sidebar's row until `detail` loads. */
-    collection: CollectionRead | null;
+    /** The sidebar's row until `detail` loads. */
+    collection: CollectionRead;
     /** Its rule, members and themes, null while they load. */
     detail: CollectionDetail | null;
-    seed?: TmdbCollectionResponse | null;
     libraryItems: MediaItemSummary[];
     groups: string[];
     libraries: LibrarySectionRead[];
   } = $props();
   setSectionView(configureSections());
-  /** What every part shown only for a saved collection reads. */
-  let saved = $derived(present(collection, "The saved collection"));
   // Copies come lead first; a withheld collection has none to open.
-  const serverLinks = createServerLinks("collection", () => saved.copies);
+  const serverLinks = createServerLinks("collection", () => collection.copies);
 
   // The page remounts this when adopting or orphaning changes whether Overture manages it.
-  const unmanaged = untrack(() => !!collection && !collection.managed);
-  const editor = unmanaged
-    ? null
-    : untrack(() => collection)
-      ? new CollectionEditor(
-          () => saved,
-          () => detail,
-          () => libraries,
-        )
-      : new CollectionDraft(
-          () => libraries,
-          () => seed,
-        );
-  const managed =
-    editor instanceof CollectionEditor
-      ? { editor, actions: new CollectionActions(() => saved) }
-      : null;
-  /** What edits and acts on a managed collection, for the parts shown only for one. */
-  const manager = () => present(managed, "The managed collection");
+  const editor = untrack(() => collection.managed)
+    ? new CollectionEditor(
+        () => collection,
+        () => detail,
+        () => libraries,
+      )
+    : null;
+  const actions = new CollectionActions(() => collection);
   const exporter = new CollectionExport();
   let view = $derived(routedCollectionView());
-  let artType = $derived(routedCollectionArtType());
-  let managing = $derived(!!editor && (editor.creating || view === "configure"));
-  /** The configure form shows: a new collection, or a saved one once its details load. */
-  let configuring = $derived(managing && (editor instanceof CollectionDraft || !!detail));
+  let artType: ArtType = $derived(view === "background" ? "background" : "poster");
+  let onArt = $derived(view !== "configure" && view !== "theme");
+  let managing = $derived(!!editor && view === "configure");
   /** Until its details say which servers keep its theme, the configured servers decide. */
   let themeUnavailable = $derived(
     detail ? detail.theme_unavailable : settingsState.current.collection_themes_unavailable,
   );
   const catalog = new CatalogBrowsing();
   const collectionIssue = createQuery(() => ({
-    ...getCatalogCollectionIssueOptions({ path: { collection_id: collection?.id ?? 0 } }),
-    enabled: !!collection?.tmdb_collection_id && catalog.enabled && view !== "configure",
+    ...getCatalogCollectionIssueOptions({ path: { collection_id: collection.id } }),
+    enabled: !!collection.tmdb_collection_id && catalog.enabled && view !== "configure",
   }));
   // Configuring, what is contributed is the collection itself, as a preset.
   const presetIssue = createQuery(() => ({
-    ...getPresetIssueOptions({ query: { collection_id: collection?.id ?? 0 } }),
-    enabled: !!collection?.managed && view === "configure",
+    ...getPresetIssueOptions({ query: { collection_id: collection.id } }),
+    enabled: collection.managed && view === "configure",
   }));
   const panelId = $props.id();
   const formId = `${panelId}-configure`;
 </script>
 
 <DetailPanelBase
-  subjectKey="collection:{collection?.id}"
-  title={collection?.title ?? "New collection"}
+  subjectKey={collectionKey(collection.id)}
+  title={collection.title}
   posterUrl={collectionArtDisplayUrl(collection, "poster")}
-  showPoster={!!collection}
   backgroundUrl={collectionArtDisplayUrl(collection, "background")}
   posterHref={serverLinks.lead?.href ?? null}
   posterLinkTitle={serverLinks.lead ? serverLinkTitle(serverLinks.lead.serverId) : null}
-  tabs={collection && managed ? tabs : undefined}
-  footer={configuring ? saveBar : undefined}
+  tabs={editor ? tabs : undefined}
+  footer={managing && detail ? saveBar : undefined}
 >
   {#snippet posterIcon()}<MEDIA_ICONS.collection size={48} />{/snippet}
   {#snippet meta()}
-    {#if collection}
-      <span>{collection.child_count} items</span>
-      {#if collection.kind === "smart"}
-        <span class="badge badge-accent">Smart</span>
-      {/if}
-      {#if collection.generated_value !== null && collection.collection_group}
-        <a
-          class="badge badge-muted set-link"
-          href={groupHref(collection.collection_group)}
-          title="Created and kept up to date by its group's set; open the group"
-          >Set: {collection.collection_group}</a
-        >
-      {/if}
-      {#if collection.withheld}
-        <span class="badge badge-warning" title="Saved in Overture only">Not on server</span>
-      {/if}
-      {#if collection.unsynced}
-        <span class="badge badge-warning" title="Saved changes the server does not have yet"
-          >Unsynced</span
-        >
-      {/if}
+    <span>{collection.child_count} items</span>
+    {#if collection.kind === "smart"}
+      <span class="badge" data-tone="accent">Smart</span>
+    {/if}
+    {#if collection.generated_value !== null && collection.collection_group}
+      <a
+        class="badge set-link"
+        data-tone="muted"
+        href={groupHref(collection.collection_group)}
+        title="Created and kept up to date by its group's set; open the group"
+        >Set: {collection.collection_group}</a
+      >
+    {/if}
+    {#if collection.withheld}
+      <span class="badge" data-tone="warning" title="Saved in Overture only">Not on server</span>
+    {/if}
+    {#if collection.unsynced}
+      <span class="badge" data-tone="warning" title="Saved changes the server does not have yet"
+        >Unsynced</span
+      >
     {/if}
   {/snippet}
   {#snippet badges()}
-    {#if collection}
-      <ServerLinkBadges links={serverLinks.others} />
-      <ExternalLinkBadges
-        subject={{
-          title: collection.title,
-          year: null,
-          media_type: "collection",
-          tmdb_id: collection.tmdb_collection_id,
-          tvdb_id: null,
-          imdb_id: null,
-        }}
-        mode={view === "themes" ? "themes" : "art"}
-        artType={view === "art" ? artType : "poster"}
-        season={null}
+    <ServerLinkBadges links={serverLinks.others} />
+    <ExternalLinkBadges
+      subject={{
+        title: collection.title,
+        year: null,
+        media_type: "collection",
+        tmdb_id: collection.tmdb_collection_id,
+        tvdb_id: null,
+        imdb_id: null,
+      }}
+      view={onArt ? artType : "poster"}
+    />
+    {#if detail?.catalog_entry_key && catalog.browsable}
+      {const entry_key = $derived(detail.catalog_entry_key)}
+      <IdBadge
+        title="Open in OvertureDB"
+        icon="/brand/overturedb-logo.svg"
+        alt="OvertureDB"
+        onselect={() => goToCatalogEntry({ media_type: "collection", entry_key })}
       />
-      {#if detail?.catalog_entry_key && catalog.browsable}
-        {const entry_key = $derived(detail.catalog_entry_key)}
-        <IdBadge
-          title="Open in OvertureDB"
-          icon="/brand/overturedb-logo.svg"
-          alt="OvertureDB"
-          onselect={() => goToCatalogEntry({ media_type: "collection", entry_key })}
-        />
-      {/if}
-      {#if view === "configure"}
-        <ContributeIssueLink
-          issue={presetIssue.data}
-          label="Contribute to OvertureDB as a preset on GitHub"
-        />
-      {:else}
-        <ContributeIssueLink issue={collectionIssue.data} />
-      {/if}
+    {/if}
+    {#if view === "configure"}
+      <ContributeIssueLink
+        issue={presetIssue.data}
+        label="Contribute to OvertureDB as a preset on GitHub"
+      />
+    {:else}
+      <ContributeIssueLink issue={collectionIssue.data} />
     {/if}
   {/snippet}
   {#snippet recordActions()}
-    {const { editor: held, actions: does } = manager()}
+    {const held = present(editor, "The managed collection's editor")}
     <DetailRecordActions
-      monitored={saved.monitored}
-      monitoring={does.monitoring}
-      deleting={held.busy || does.uploading}
+      monitored={collection.monitored}
+      monitoring={actions.monitoring}
+      deleting={held.busy || actions.uploading}
       deleteLabel="Delete collection"
       deleteBlocker={held.deleteBlocker}
-      ontoggle={() => void does.toggleMonitored()}
+      ontoggle={() => void actions.toggleMonitored()}
       ondelete={() => void held.delete()}
     >
       {#snippet beforeDelete()}
@@ -211,7 +188,7 @@
           title="Export the collection as a file"
           aria-label="Export collection"
           disabled={exporter.busy}
-          onclick={() => void exporter.run({ collection_ids: [saved.id] }, saved.title)}
+          onclick={() => void exporter.run({ collection_ids: [collection.id] }, collection.title)}
         >
           <Download size={16} />
         </button>
@@ -230,41 +207,40 @@
     </DetailRecordActions>
   {/snippet}
   {#snippet subtabs()}
-    {const { actions } = manager()}
     <ArtCategoryTabs
       tabs={ART_TABS}
-      active={view === "art" ? artType : null}
+      active={onArt ? artType : null}
       statuses={{
-        poster: statusTone(saved.assets.poster.status, actions.clearingArt),
-        background: statusTone(saved.assets.background.status, actions.clearingArt),
+        poster: statusTone(collection.assets.poster.status, actions.clearingArt),
+        background: statusTone(collection.assets.background.status, actions.clearingArt),
       }}
       notes={{
-        poster: deliveryNote(saved.assets.poster, serverTitle),
-        background: deliveryNote(saved.assets.background, serverTitle),
+        poster: deliveryNote(collection.assets.poster, serverTitle),
+        background: deliveryNote(collection.assets.background, serverTitle),
       }}
       clearable={{
-        poster: !!(saved.assets.poster.source || saved.server_poster_version),
-        background: !!(saved.assets.background.source || saved.server_background_version),
+        poster: !!(collection.assets.poster.source || collection.server_poster_version),
+        background: !!(collection.assets.background.source || collection.server_background_version),
       }}
       clearDisabled={actions.clearingArt}
       onclear={(tab) => void actions.clearArt(tab)}
-      onselect={(tab) => goToCollectionView(saved, "art", tab)}
+      onselect={(tab) => goToCollection(collection, tab)}
     />
   {/snippet}
   {#snippet sectionLinks()}
-    {#if detail && managed}<ConfigureNavigation
+    {#if detail && editor}<ConfigureNavigation
         {formId}
         configuring={managing}
-        onopen={(target) => goToCollectionView(detail, "configure", "poster", target)}
+        onopen={(target) => goToCollection(detail, "configure", target)}
       />{/if}
   {/snippet}
-  {#snippet subtabActions()}{#if managed && view === "art"}<PasteArtButton /><UploadArtButton
+  {#snippet subtabActions()}{#if editor && onArt}<PasteArtButton /><UploadArtButton
       />{/if}{/snippet}
   {#snippet content()}
-    {#if collection && !editor}
+    {#if !editor}
       <CollectionAdopt {collection} {groups} />
-    {:else if managing && editor}
-      {#if configuring}
+    {:else if managing}
+      {#if detail}
         <CollectionConfigure
           collection={detail}
           {editor}
@@ -274,9 +250,9 @@
           {libraries}
         />
       {/if}
-    {:else if detail && managed && view === "themes"}
-      <CollectionThemePanel collection={detail} actions={managed.actions} />
-    {:else if collection && view === "art"}
+    {:else if detail && view === "theme"}
+      <CollectionThemePanel collection={detail} {actions} />
+    {:else if onArt}
       {#key `${collection.id}-${artType}`}
         <ArtSlotPanel
           slot={{
@@ -286,7 +262,6 @@
             tmdbId: collection.tmdb_collection_id,
             contributedStyle: collection.contributed_style,
           }}
-          item={null}
         />
       {/key}
     {/if}
@@ -294,30 +269,30 @@
 </DetailPanelBase>
 
 {#snippet saveBar()}
-  <CollectionSaveBar editor={present(editor, "The collection's editor")} {formId} />
+  <CollectionSaveBar editor={present(editor, "The managed collection's editor")} {formId} />
 {/snippet}
 
 {#snippet tabs()}
-  {const { actions } = manager()}
   <StatusTab
     icon={Settings}
     label="Configure"
     active={managing}
-    onselect={() => goToCollectionView(saved, "configure")}
+    onselect={() => goToCollection(collection)}
   />
   <AssetModeTabs
-    mode={view}
-    artStatus={statusTone(saved.art_status, actions.clearingArt)}
-    themeStatus={themeUnavailable ? null : statusTone(saved.assets.theme.status, actions.themeBusy)}
-    onart={() => goToCollectionView(saved, "art", artType)}
-    onthemes={() => goToCollectionView(saved, "themes")}
-    onclearart={saved.assets.poster.source ||
-    saved.assets.background.source ||
-    saved.server_poster_version ||
-    saved.server_background_version
-      ? () => void actions.clearArt("all")
+    {view}
+    artStatus={statusTone(collection.art_status, actions.clearingArt)}
+    themeStatus={themeUnavailable
+      ? null
+      : statusTone(collection.assets.theme.status, actions.themeBusy)}
+    onselect={(next) => goToCollection(collection, next)}
+    onclearart={collection.assets.poster.source ||
+    collection.assets.background.source ||
+    collection.server_poster_version ||
+    collection.server_background_version
+      ? () => void actions.clearArt("art")
       : null}
-    oncleartheme={!themeUnavailable && holdsSomething(saved.assets.theme)
+    oncleartheme={!themeUnavailable && holdsSomething(collection.assets.theme)
       ? () => void actions.clearTheme()
       : null}
     artBusy={actions.clearingArt}

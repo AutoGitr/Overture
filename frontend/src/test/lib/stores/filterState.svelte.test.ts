@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-import { activeFilterCount } from "../../../lib/utils/sidebar/sidebarFilters";
 
 describe("persisted filters", () => {
   it("normalizes malformed stored filters before exposing them to the UI", async () => {
@@ -43,6 +42,14 @@ describe("persisted filters", () => {
       catalogBackground: "all",
       catalogSeasonPosters: "all",
       catalogTheme: "all",
+      hasPoster: "all",
+      hasBackground: "all",
+      hasSeasonPosters: "all",
+      hasOverturedbTheme: "all",
+      hasThemerrdbTheme: "all",
+      hasDraft: "all",
+      inLibrary: "all",
+      inOverturedb: "all",
       aspectRatio: "all",
       mediaServer: "all",
       libraryIds: [],
@@ -54,7 +61,6 @@ describe("persisted filters", () => {
       resolution: { artType: "any", min: null, max: null },
       themeLength: { min: 30, max: null },
     });
-    expect(activeFilterCount(filterState.current, true, "items")).toBeGreaterThan(0);
   });
 
   it("persists filters for the next session", async () => {
@@ -105,5 +111,9 @@ describe("persisted filters", () => {
     filterState.clear();
     expect(filterState.collection.monitored).toBe("all");
     expect(filterState.movie.monitored).toBe("monitored");
+
+    await navigate("/overturedb/movies");
+    filterState.set({ ...defaultFilters(), hasDraft: "present" });
+    expect(filterState.catalog.hasDraft).toBe("present");
   });
 });

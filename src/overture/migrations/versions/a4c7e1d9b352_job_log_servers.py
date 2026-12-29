@@ -23,9 +23,3 @@ def upgrade() -> None:
         batch.create_index(
             "ix_job_log_lines_run_server", ["run_id", "server", "ordinal"]
         )
-
-
-def downgrade() -> None:
-    with op.batch_alter_table("job_log_lines") as batch:
-        batch.drop_index("ix_job_log_lines_run_server")
-        batch.drop_column("server")

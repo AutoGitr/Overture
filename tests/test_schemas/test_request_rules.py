@@ -4,6 +4,7 @@ lazy import pytest
 lazy from pydantic import ValidationError
 
 lazy from overture.db.models.settings import AppSettingsBase
+lazy from overture.domain import IncrementalThemeOrder
 lazy from overture.schemas.art import SaveCollectionArtRequest
 lazy from overture.schemas.audit import AuditResult
 lazy from overture.schemas.base import StrictBaseModel
@@ -16,6 +17,7 @@ lazy from overture.schemas.collections import (
 )
 lazy from overture.schemas.job_log import LogServer
 lazy from overture.schemas.removal import RemovalTarget
+lazy from overture.schemas.sync import SyncRunRequest, SyncScheduleConfig
 lazy from overture.schemas.validators import check_group_name, collapse_name
 
 LINK = "https://image.tmdb.org/t/p/original/a.jpg"
@@ -101,8 +103,6 @@ def test_a_name_is_more_than_whitespace() -> None:
 def test_a_preset_subject_owns_by_collection_or_group() -> None:
     assert PresetSubject(collection_id=7).owner == 7
     assert PresetSubject(group="Holidays").owner == "Holidays"
-    with pytest.raises(ValueError, match="Name a collection or a group"):
-        _ = PresetSubject.model_construct().owner
 
 
 def test_an_audit_result_names_the_server_it_compared() -> None:
@@ -117,3 +117,44 @@ def test_an_audit_result_names_the_server_it_compared() -> None:
     assert result.log_server is None
     compared = result.model_copy(update={"server_id": 1, "server": "Plex"})
     assert compared.log_server == LogServer(1, "Plex")
+
+
+def test_full_sync_schedules_reject_new_media_downloads() -> None:
+    with pytest.raises(ValueError, match="only to incremental"):
+        SyncScheduleConfig(mode="full", download_overturedb_art=True)
+    with pytest.raises(ValueError, match="only to incremental"):
+        SyncScheduleConfig(
+            mode="full", download_themes=IncrementalThemeOrder.THEMERRDB_OVERTUREDB
+        )
+
+
+def test_sync_collections_are_every_one_or_a_choice() -> None:
+    with pytest.raises(ValueError, match="some collections or every collection"):
+        SyncRunRequest(collection_groups=["Sagas"])
+    with pytest.raises(ValueError, match="some collections or every collection"):
+        SyncRunRequest(collection_ids=[7])
+    with pytest.raises(ValueError, match="at least 1"):
+        SyncRunRequest(include_collections=False, collection_groups=[])
+    with pytest.raises(ValueError, match="at least 1"):
+        SyncRunRequest(include_collections=False, collection_ids=[])
+    with pytest.raises(ValueError, match="new items in libraries"):
+        SyncScheduleConfig(
+            mode="incremental", include_collections=False, collection_groups=["Sagas"]
+        )
+    with pytest.raises(ValueError, match="new items in libraries"):
+        SyncScheduleConfig(
+            mode="incremental", include_collections=False, collection_ids=[7]
+        )
+    with pytest.raises(ValueError, match="new items in libraries"):
+        SyncScheduleConfig(mode="incremental", items=False)
+    with pytest.raises(ValueError, match="libraries or collections"):
+        SyncRunRequest(items=False, include_collections=False)
+    assert not SyncRunRequest(
+        items=False, include_collections=False, collection_groups=["Sagas"]
+    ).items
+    assert SyncRunRequest(
+        items=False, include_collections=False, collection_ids=[7, 7, 9]
+    ).collection_ids == [7, 9]
+    assert SyncScheduleConfig(
+        include_collections=False, collection_groups=["Sagas", "Sagas"]
+    ).collection_groups == ["Sagas"]

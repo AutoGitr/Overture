@@ -3,22 +3,15 @@
 lazy import pytest
 lazy from pydantic import ValidationError
 
-lazy from overture.db.ledger import (
-    select_art,
-)
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.session import Database
 lazy from overture.domain import (
     CollectionMode,
     CollectionOrder,
-    CollectionPosterStyle,
-    ServerAsset,
 )
 lazy from overture.schemas.collections import (
     BulkCollectionOperation,
 )
-lazy from overture.schemas.removal import AssetRemoval
-lazy from overture.utils.art_urls import PublicArtUrl
 lazy from tests.helpers.collection_fakes import (
     Manager,
 )
@@ -30,12 +23,11 @@ lazy from tests.helpers.collection_workflows import (
     chosen,
     create,
     created,
-    rewriting,
     run_bulk,
     save_group,
+    stored,
     synced,
 )
-lazy from tests.helpers.factories import seed_theme
 
 
 async def test_bulk_operations_commit_successes_and_report_invalid_targets(
@@ -90,10 +82,13 @@ async def test_bulk_operations_order_and_visibility(manager: Manager) -> None:
     assert res_vis.collection_ids == [col.id]
     refreshed = await manager.service.reader.get(col.id)
     assert refreshed.order_type is CollectionOrder.RELEASE_ASC
-    assert refreshed.collection_mode is CollectionMode.HIDE
-    assert refreshed.visible_home is True
-    assert refreshed.visible_shared is True
-    assert refreshed.visible_library is True
+    shown = await stored(manager, col.id)
+    assert shown.collection_mode is CollectionMode.HIDE
+    assert (shown.visible_home, shown.visible_shared, shown.visible_library) == (
+        True,
+        True,
+        True,
+    )
 
 
 async def test_bulk_set_order_without_an_order_inherits_the_groups(
@@ -156,11 +151,11 @@ async def test_bulk_display_edits_keep_inheritance_and_store_reusable_templates(
         assert not result.errors
     refreshed = await manager.service.reader.get(detail.id)
     assert refreshed.summary == "First of Films"
-    assert refreshed.summary_format == "{title} of {group}"
     assert refreshed.sort_title == "01_First"
-    assert refreshed.sort_title_format == "01_{title}"
-    assert refreshed.active_start_mmdd == "01-01"
     assert refreshed.rule is not None
+    assert refreshed.rule.summary_format == "{title} of {group}"
+    assert refreshed.rule.sort_title_format == "01_{title}"
+    assert refreshed.rule.active_start_mmdd == "01-01"
     assert refreshed.rule.visible_home is None
     assert refreshed.rule.visible_shared is True
     assert refreshed.rule.order_type is None
@@ -177,25 +172,3 @@ async def test_bulk_delete_removes_only_the_server_copy_when_asked(
     detail = await manager.service.reader.get(identity)
     assert detail.withheld
     assert detail.managed
-
-
-async def test_bulk_clears_forget_collection_art_and_theme_choices(
-    manager: Manager,
-) -> None:
-    identity = await create(manager)
-    async with rewriting(manager, identity) as row:
-        select_art(
-            row,
-            ServerAsset.POSTER,
-            PublicArtUrl("https://image.tmdb.org/t/p/original/a.jpg"),
-            poster_style=CollectionPosterStyle.INDIVIDUAL,
-        )
-        seed_theme(row, "abcdefghijk")
-
-    for operation in ("remove_artwork", "remove_themes"):
-        result = await run_bulk(manager, operation, [identity])
-        assert result.collection_ids == [identity]
-
-    assert manager.art.removed == [(identity, None, AssetRemoval())]
-    detail = await manager.service.reader.get(identity)
-    assert detail.assets.theme.youtube_id is None

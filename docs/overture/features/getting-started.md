@@ -85,5 +85,5 @@ gets its own link beside the TMDB, TVDB and IMDb links.
 ## Database record
 
 Every item and collection has a record view listing its stored columns and
-those of its rows, such as seasons, assets and server copies. The same data is
-available through the [REST API](api.md).
+those of its rows, such as seasons, assets and server copies, and its
+OvertureDB entry. The same data is available through the [REST API](api.md).

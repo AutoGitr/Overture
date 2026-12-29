@@ -98,13 +98,11 @@ async def test_a_library_filter_matches_each_condition_on_its_own(
 async def test_library_status_fields_are_library_filters_only(manager: Manager) -> None:
     capabilities = manager.service.library_filters.capabilities(MediaType.MOVIE)
     offered = {entry.field: entry for entry in capabilities.fields}
-    assert offered[FilterField.ART_STATUS].library_status
     assert [choice.value for choice in offered[FilterField.ART_STATUS].choices] == [
         "complete",
         "partial",
         "missing",
     ]
-    assert not offered[FilterField.GENRE].library_status
     assert FilterField.OVERTUREDB_POSTER in offered
     # Movies have no seasons.
     assert FilterField.SEASON_POSTERS_STATUS not in offered

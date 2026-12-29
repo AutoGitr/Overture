@@ -23,7 +23,6 @@ describe("session", () => {
     mockFetch({
       authenticated: true,
       auth_mode: "password",
-      oidc_enabled: false,
       display_name: "Sign in with SSO",
       auto_login: false,
     });
@@ -36,7 +35,6 @@ describe("session", () => {
     mockFetch({
       authenticated: false,
       auth_mode: "password",
-      oidc_enabled: false,
       display_name: "Sign in with SSO",
       auto_login: false,
     });
@@ -48,7 +46,6 @@ describe("session", () => {
     mockFetch({
       authenticated: false,
       auth_mode: "none",
-      oidc_enabled: false,
       display_name: "Sign in with SSO",
       auto_login: false,
     });
@@ -65,7 +62,6 @@ describe("session", () => {
     mockFetch({
       authenticated: true,
       auth_mode: "password",
-      oidc_enabled: false,
       display_name: "Sign in with SSO",
       auto_login: false,
     });
@@ -98,7 +94,6 @@ describe("session", () => {
       Response.json({
         authenticated: false,
         auth_mode: "password",
-        oidc_enabled: false,
         display_name: "Sign in with SSO",
         auto_login: false,
       }),
@@ -160,7 +155,6 @@ describe("session", () => {
       mockFetch({
         authenticated,
         auth_mode: "oidc",
-        oidc_enabled: true,
         auto_login: true,
         display_name: "SSO",
       });

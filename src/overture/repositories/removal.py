@@ -2,18 +2,17 @@
 
 lazy from collections.abc import Sequence
 lazy from dataclasses import dataclass
-lazy from itertools import batched
 
 lazy from sqlalchemy import ColumnElement
 lazy from sqlmodel import col, exists, func, or_, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 lazy from sqlmodel.sql.expression import SelectOfScalar
 
-lazy from overture.db.models.asset import Asset, AssetDelivery
+lazy from overture.db.models.asset import SELECTED, Asset, AssetDelivery
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.media_item_copy import MediaItemCopy
 lazy from overture.db.models.season import Season
-lazy from overture.db.session import CHUNK_SIZE
+lazy from overture.db.session import id_in
 lazy from overture.domain import DeliveryChannel, ServerAsset
 
 
@@ -24,21 +23,6 @@ class RemovalCounts:
     selected: int = 0
     files: int = 0
     on_server: int = 0
-
-    def __add__(self, other: RemovalCounts) -> RemovalCounts:
-        return RemovalCounts(
-            self.selected + other.selected,
-            self.files + other.files,
-            self.on_server + other.on_server,
-        )
-
-
-#: The asset selects something.
-_SELECTED = or_(
-    col(Asset.url).is_not(None),
-    col(Asset.upload_hash).is_not(None),
-    col(Asset.youtube_id).is_not(None),
-)
 
 
 def _delivered(*where: ColumnElement[bool]) -> ColumnElement[bool]:
@@ -80,37 +64,34 @@ class RemovalRepository:
         Season posters count the title's seasons, or only *season_id*; every
         title a server holds counts as on the server, which shows its files.
         """
-        total = RemovalCounts()
-        for batch in batched(item_ids, CHUNK_SIZE, strict=False):
-            owner = func.coalesce(col(Asset.media_item_id), col(Season.media_item_id))
-            seasons = col(Season.media_item_id).in_(batch)
-            if season_id is not None:
-                seasons &= col(Season.id) == season_id
-            assets = (
-                select(owner)
-                .select_from(Asset)
-                .outerjoin(Season, col(Season.id) == col(Asset.season_id))
-                .where(
-                    col(Asset.kind).in_(kinds),
-                    or_(col(Asset.media_item_id).in_(batch), seasons),
+        owner = func.coalesce(col(Asset.media_item_id), col(Season.media_item_id))
+        seasons = id_in(Season.media_item_id, item_ids)
+        if season_id is not None:
+            seasons &= col(Season.id) == season_id
+        assets = (
+            select(owner)
+            .select_from(Asset)
+            .outerjoin(Season, col(Season.id) == col(Asset.season_id))
+            .where(
+                col(Asset.kind).in_(kinds),
+                or_(id_in(Asset.media_item_id, item_ids), seasons),
+            )
+        )
+        on_server = (
+            await self.session.exec(
+                select(func.count()).where(
+                    id_in(MediaItem.id, item_ids),
+                    exists().where(
+                        col(MediaItemCopy.media_item_id) == col(MediaItem.id)
+                    ),
                 )
             )
-            on_server = (
-                await self.session.exec(
-                    select(func.count()).where(
-                        col(MediaItem.id).in_(batch),
-                        exists().where(
-                            col(MediaItemCopy.media_item_id) == col(MediaItem.id)
-                        ),
-                    )
-                )
-            ).one()
-            total += RemovalCounts(
-                await self._count(assets.where(_SELECTED)),
-                await self._count(assets.where(_FILE)),
-                on_server,
-            )
-        return total
+        ).one()
+        return RemovalCounts(
+            await self._count(assets.where(SELECTED)),
+            await self._count(assets.where(_FILE)),
+            on_server,
+        )
 
     async def collection_assets(
         self, collection_ids: Sequence[int], kinds: Sequence[ServerAsset]
@@ -119,17 +100,14 @@ class RemovalRepository:
 
         An asset counts when it is selected, in a folder, or shown by a server copy.
         """
-        total = RemovalCounts()
-        for batch in batched(collection_ids, CHUNK_SIZE, strict=False):
-            assets = select(col(Asset.collection_id)).where(
-                col(Asset.collection_id).in_(batch), col(Asset.kind).in_(kinds)
-            )
-            total += RemovalCounts(
-                await self._count(assets.where(_SELECTED)),
-                await self._count(assets.where(_FILE)),
-                await self._count(assets.where(_SERVER_COPY)),
-            )
-        return total
+        assets = select(col(Asset.collection_id)).where(
+            id_in(Asset.collection_id, collection_ids), col(Asset.kind).in_(kinds)
+        )
+        return RemovalCounts(
+            await self._count(assets.where(SELECTED)),
+            await self._count(assets.where(_FILE)),
+            await self._count(assets.where(_SERVER_COPY)),
+        )
 
     async def _count(
         self, owners: SelectOfScalar[int] | SelectOfScalar[int | None]

@@ -1,4 +1,5 @@
-import type { JobEnvelope, JobOutcome, LifecycleStatus } from "../../generated/ws";
+import { clearJobSnapshot } from "../../generated/rest/sdk.gen";
+import type { JobEvent, JobOutcome, LifecycleStatus } from "../../generated/rest/types.gen";
 import { serverClock } from "./serverClock";
 import { JobLogFeed } from "./jobLogFeed.svelte";
 
@@ -14,6 +15,8 @@ export type JobStatus = "idle" | "running" | Exclude<LifecycleStatus, "started" 
  */
 export class JobLifecycleState {
   status = $state<JobStatus>("idle");
+  /** The run shown; empty until one of its events names it. */
+  run_id = $state("");
   done = $state(0);
   /** Every target the run will report on; `null` until the run has planned them. */
   total = $state<number | null>(null);
@@ -57,10 +60,11 @@ export class JobLifecycleState {
   }
 
   /** Take what an event says about the run. */
-  apply(event: JobEnvelope) {
-    const { status, error } = event.job;
+  apply(event: JobEvent) {
+    const { status } = event;
     this.status = status === "started" || status === "progress" ? "running" : status;
-    this.error = error?.message ?? null;
+    this.run_id = event.run_id;
+    this.error = event.error;
     this.done = event.done;
     this.total = event.total;
     this.read = event.read;
@@ -87,9 +91,16 @@ export class JobLifecycleState {
     if (this.running) this.stopping = true;
   }
 
+  /** Clear a finished run here and on the server, which refuses once another run replaced it. */
+  async clear() {
+    await clearJobSnapshot({ path: { run_id: this.run_id } });
+    this.reset();
+  }
+
   /** Forget everything the job showed, as after a cleared result. */
   reset() {
     this.status = "idle";
+    this.run_id = "";
     this.done = 0;
     this.total = null;
     this.read = 0;

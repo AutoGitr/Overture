@@ -34,6 +34,8 @@
   import SegmentedControl from "../components/ui/SegmentedControl.svelte";
   import Select from "../components/ui/Select.svelte";
   import type { SelectOption } from "../utils/selectOptions";
+  import CheckRow from "../components/ui/CheckRow.svelte";
+  import FieldRow from "../components/ui/FieldRow.svelte";
 
   const THEMES: readonly (readonly [ThemeMode, string])[] = [
     ["system", "System"],
@@ -115,8 +117,7 @@
   async function save() {
     if (saving) return;
     saving = true;
-    feedback.clear();
-    try {
+    await feedback.attempt("Failed to save settings", async () => {
       const previous = settingsState.current;
       const fresh = await updateSettingsRequest.mutateAsync({ body: draft.current });
       queryClient.setQueryData(getSettingsOptions().queryKey, fresh);
@@ -140,9 +141,7 @@
         uiState.closePopup();
         feedback.success("Settings saved.");
       }
-    } catch (error) {
-      feedback.error(errorMessage(error, "Failed to save settings"));
-    }
+    });
     saving = false;
   }
 
@@ -167,101 +166,77 @@
     <CardColumn>
       <PopupSection label="Workflow">
         <div class="options-col">
-          <div class="form-row justify-between">
-            <label for="{id}-workflow">Workflow</label>
+          <FieldRow label="Workflow" for="{id}-workflow">
             <Select
               id="{id}-workflow"
               compact
               options={WORKFLOWS}
               bind:value={draft.current.workflow}
             />
-          </div>
-          <label class="form-row justify-between">
-            <span>Auto-match art on load</span>
-            <input type="checkbox" bind:checked={draft.current.auto_match_art} />
-          </label>
-          <label class="form-row justify-between">
-            <span>Auto-search themes on load</span>
-            <input type="checkbox" bind:checked={draft.current.auto_search_themes} />
-          </label>
-          <div class="form-row justify-between">
-            <span>Auto-advance</span>
+          </FieldRow>
+          <CheckRow label="Auto-match art on load" bind:checked={draft.current.auto_match_art} />
+          <CheckRow
+            label="Auto-search themes on load"
+            bind:checked={draft.current.auto_search_themes}
+          />
+          <FieldRow
+            label="Auto-advance"
+            hint="After a selection, open the next slot, and with Slots and items the next item. The Themes workflow has one slot, so there Slots behaves like Off."
+          >
             <SegmentedControl
-              --segmented-width="auto"
-              --segmented-margin="0"
               label="Auto-advance"
               options={AUTO_ADVANCE}
               bind:value={draft.current.auto_advance}
             />
-          </div>
-          <span class="hint"
-            >After a selection, open the next slot, and with Slots and items the next item. The
-            Themes workflow has one slot, so there Slots behaves like Off.</span
-          >
-          <label class="form-row justify-between">
-            <span>Skip completed slots and items</span>
-            <input
-              type="checkbox"
-              bind:checked={draft.current.auto_advance_skip_completed}
-              disabled={draft.current.auto_advance === "off"}
-            />
-          </label>
-          <div class="form-row justify-between">
-            <label for="{id}-unmonitor">Auto-unmonitor</label>
+          </FieldRow>
+          <CheckRow
+            label="Skip completed slots and items"
+            bind:checked={draft.current.auto_advance_skip_completed}
+            disabled={draft.current.auto_advance === "off"}
+          />
+          <FieldRow label="Auto-unmonitor" for="{id}-unmonitor">
             <Select
               id="{id}-unmonitor"
               compact
               options={AUTO_UNMONITOR}
               bind:value={draft.current.auto_unmonitor}
             />
-          </div>
+          </FieldRow>
         </div>
       </PopupSection>
 
       <PopupSection label="Artwork">
         <div class="options-col">
-          <div class="form-row justify-between">
-            <label for="{id}-aspect">Aspect ratio control</label>
+          <FieldRow label="Aspect ratio control" for="{id}-aspect">
             <Select
               id="{id}-aspect"
               compact
               options={ASPECT_TOLERANCE_OPTIONS}
               bind:value={draft.current.aspect_ratio_tolerance}
             />
-          </div>
-          <label class="form-row justify-between">
-            <span>
-              Skip TMDB images from {settingsState.media_server_name}
-            </span>
-            <input type="checkbox" bind:checked={draft.current.skip_media_server_tmdb_urls} />
-          </label>
-          <label class="form-row justify-between">
-            <span>
-              Disable fetching art from {settingsState.media_server_name}
-            </span>
-            <input type="checkbox" bind:checked={draft.current.disable_media_server_art} />
-          </label>
-          <label class="form-row justify-between">
-            <span>Show art from Mediux</span>
-            <input
-              type="checkbox"
-              aria-describedby="{id}-mediux"
-              bind:checked={draft.current.mediux_art}
-            />
-          </label>
-          <span class="hint" id="{id}-mediux">
-            Looks up the titles you open on mediux.io by their TMDB ID.
-          </span>
+          </FieldRow>
+          <CheckRow
+            label="Skip TMDB images from {settingsState.media_server_name}"
+            bind:checked={draft.current.skip_media_server_tmdb_urls}
+          />
+          <CheckRow
+            label="Disable fetching art from {settingsState.media_server_name}"
+            bind:checked={draft.current.disable_media_server_art}
+          />
+          <CheckRow
+            label="Show art from Mediux"
+            hint="Looks up the titles you open on mediux.io by their TMDB ID."
+            bind:checked={draft.current.mediux_art}
+          />
           {#if settingsState.current.tmdb_configured || draft.current.mediux_art}
-            <div class="form-row justify-between">
-              <label for="{id}-art-lang">TMDB and Mediux image languages</label>
+            <FieldRow label="TMDB and Mediux image languages" for="{id}-art-lang">
               <Select
                 id="{id}-art-lang"
                 compact
                 options={ART_LANGUAGES}
                 bind:value={draft.current.art_language_filter}
               />
-            </div>
+            </FieldRow>
           {/if}
         </div>
       </PopupSection>
@@ -304,10 +279,10 @@
               />
             </div>
           </div>
-          <label class="form-row justify-between">
-            <span>Normalize theme loudness</span>
-            <input type="checkbox" bind:checked={draft.current.normalize_theme_loudness} />
-          </label>
+          <CheckRow
+            label="Normalize theme loudness"
+            bind:checked={draft.current.normalize_theme_loudness}
+          />
         </div>
       </PopupSection>
 
@@ -328,38 +303,25 @@
 
       <PopupSection label="Appearance">
         <div class="options-col">
-          <div class="form-row justify-between">
-            <span>Theme</span>
-            <SegmentedControl
-              --segmented-width="auto"
-              --segmented-margin="0"
-              label="Theme"
-              options={THEMES}
-              bind:value={appearance.theme}
-            />
-          </div>
-          <label class="form-row justify-between">
-            <span>Increase contrast</span>
-            <input
-              type="checkbox"
-              checked={appearance.contrast === "more"}
-              onchange={(event) =>
-                (appearance.contrast = event.currentTarget.checked ? "more" : "standard")}
-            />
-          </label>
-          <div class="form-row justify-between">
-            <label for="accent-color">Accent color</label>
+          <FieldRow label="Theme">
+            <SegmentedControl label="Theme" options={THEMES} bind:value={appearance.theme} />
+          </FieldRow>
+          <CheckRow
+            label="Increase contrast"
+            bind:checked={
+              () => appearance.contrast === "more",
+              (more) => (appearance.contrast = more ? "more" : "standard")
+            }
+          />
+          <FieldRow label="Accent color" for="accent-color">
             <ColorInput
               id="accent-color"
               label="Accent color"
               bind:value={appearance.accentColor}
               disabled={!canEdit || showSaving.current}
             />
-          </div>
-          <label class="form-row justify-between">
-            <span>Show background image</span>
-            <input type="checkbox" bind:checked={appearance.showBackgroundImage} />
-          </label>
+          </FieldRow>
+          <CheckRow label="Show background image" bind:checked={appearance.showBackgroundImage} />
         </div>
       </PopupSection>
     </CardColumn>

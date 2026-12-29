@@ -1,9 +1,8 @@
-"""Each low-level concern has one home in ``utils``, read from the code itself.
+"""Each primitive whose stray use loses data or security has one home.
 
 Code elsewhere reaches these primitives through their home, so a rule about
-them (a hash's algorithm, how a file reaches the disk, which clock is read)
-holds everywhere by being written once. Migrations are snapshots and keep
-their own.
+them (a hash's algorithm, how a file reaches the disk) holds everywhere by
+being written once. Migrations are snapshots and keep their own.
 """
 
 lazy import re
@@ -52,15 +51,6 @@ HOMES: dict[str, tuple[re.Pattern[str], frozenset[str]]] = {
             }
         ),
     ),
-    "the clock": (
-        re.compile(r"\bdatetime\.(now|utcnow|today)\(|\bdate\.today\("),
-        frozenset({"utils/time.py"}),
-    ),
-    "MediaBrowser membership writes": (
-        # One place batches the IDs a write carries in its URL.
-        re.compile(r"/Collections/\{[^}]*\}/Items"),
-        frozenset({"media_servers/jellyfin/client.py"}),
-    ),
     "worker threads": (
         # A thread the event loop owns, so a cancelled caller never leaves it
         # running unseen.
@@ -78,14 +68,11 @@ HOMES: dict[str, tuple[re.Pattern[str], frozenset[str]]] = {
         re.compile(r"\bexcept\b[^:]*\bhttpx2\."),
         frozenset(
             {
-                "integrations/arr.py",
-                "integrations/mdblist.py",
+                "integrations/http.py",
                 "integrations/mediux.py",
-                "integrations/tmdb.py",
-                "media_servers/http_client.py",
-                "media_servers/plex/client.py",
+                "media_servers/connection.py",
+                "media_servers/plex/connection.py",
                 "services/catalog/remote.py",
-                "services/notifications.py",
                 "services/auth/oidc.py",
                 "services/servers/images.py",
                 "utils/audio.py",
@@ -101,11 +88,6 @@ HOMES: dict[str, tuple[re.Pattern[str], frozenset[str]]] = {
         # would otherwise answer.
         frozenset({"main.py"}),
     ),
-    "routes that need a media server": (
-        # The factory declares the 409, 502 and 503 such a route answers.
-        re.compile(r"Depends\(require_media_server\)"),
-        frozenset({"routers/auth.py"}),
-    ),
     "type casts": (
         # A cast is believed, never checked: check the value with a guard such
         # as is_object, or annotate what a library returns untyped.
@@ -116,8 +98,7 @@ HOMES: dict[str, tuple[re.Pattern[str], frozenset[str]]] = {
         re.compile(r"\bsqlite3\.connect\("),
         frozenset(
             {
-                "utils/scratch.py",
-                # One long-lived scratch connection, set up by utils.scratch.
+                # A sync's listing, streamed in and out on worker threads.
                 "services/sync/staging.py",
                 # SQLite's online backup API, which SQLModel has no form of.
                 "services/backup/files.py",

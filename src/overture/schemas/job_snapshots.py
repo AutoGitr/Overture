@@ -1,12 +1,13 @@
 """Result snapshot REST and WebSocket schemas."""
 
-lazy from datetime import datetime
+lazy from typing import Annotated
 
 lazy from pydantic import Field
 
-lazy from overture.domain import JobKind, SnapshotClearStatus
+lazy from overture.domain import JobKind
 lazy from overture.schemas.base import StrictBaseModel
 lazy from overture.schemas.job_log import JobLogEntry
+lazy from overture.schemas.validators import UniqueList
 lazy from overture.utils.types import JsonValue
 
 
@@ -26,16 +27,14 @@ class JobLogPage(StrictBaseModel):
     items: list[JobLogEntry]
 
 
-class JobSnapshotClearResponse(StrictBaseModel):
-    """Describe the outcome of a guarded snapshot clear request."""
+class FindingSelection(StrictBaseModel):
+    """Findings of one run to act on, each named by its place in the run's results."""
 
-    status: SnapshotClearStatus
-    kind: JobKind
-    finished_at: datetime
+    run_id: str
+    findings: UniqueList[Annotated[int, Field(ge=0)]] = Field(min_length=1)
 
 
 class JobSnapshotClearedEvent(StrictBaseModel):
     """Notify clients that a terminal popup snapshot was cleared."""
 
     kind: JobKind
-    finished_at: datetime

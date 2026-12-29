@@ -1,23 +1,22 @@
 import { hasKey } from "../guards";
-import type {
-  CatalogEntryRow,
-  CollectionRead,
-  MediaItemSummary,
-  TmdbSearchBy,
-} from "../../../generated/rest/types.gen";
+import type { CollectionRead, TmdbSearchBy } from "../../../generated/rest/types.gen";
 import { countOf } from "../plural";
 import { keysOf } from "../records";
+import type { SelectOption } from "../selectOptions";
 import { extractYouTubeId } from "../themes/themeSearch";
 import {
   sortScope,
+  type FilterScope,
   type ListScope,
-  type MenuEntry,
+  type ScopeRows,
   type SidebarMode,
   type SidebarSource,
   type SidebarTab,
 } from "./sidebarShared";
 
 type Matcher<T> = (query: string) => (row: T) => boolean;
+
+export type Matchers = { [S in FilterScope]?: Matcher<ScopeRows[S]> };
 
 /** One search-by field, by the list it applies to; a list without a matcher lacks it. */
 type SearchDef = {
@@ -26,12 +25,9 @@ type SearchDef = {
   collectionsLabel?: string;
   placeholder?: string;
   movieOnly?: boolean;
-  library?: Matcher<MediaItemSummary>;
-  collections?: Matcher<CollectionRead>;
-  overturedb?: Matcher<CatalogEntryRow>;
-  /** Searches TMDB on the server, for this, instead of filtering the library. */
-  tmdb?: TmdbSearchBy;
-};
+  /** Searches TMDB on the server, for this, instead of filtering the list. */
+  tmdbBy?: TmdbSearchBy;
+} & Matchers;
 
 function textMatcher<T>(text: (row: T) => string | null): Matcher<T> {
   return (query) => {
@@ -131,27 +127,27 @@ const SEARCHES = {
   tmdb: {
     label: "Title or ID",
     placeholder: "Search TMDB by title or ID...",
-    tmdb: "title",
+    tmdbBy: "title",
   },
   tmdbPerson: {
     label: "Person",
     placeholder: "A person's name, TMDB ID or link...",
-    tmdb: "person",
+    tmdbBy: "person",
   },
   tmdbCompany: {
     label: "Company",
     placeholder: "A company's name, TMDB ID or link...",
-    tmdb: "company",
+    tmdbBy: "company",
   },
   tmdbKeyword: {
     label: "Keyword",
     placeholder: "A keyword, TMDB ID or link...",
-    tmdb: "keyword",
+    tmdbBy: "keyword",
   },
   tmdbList: {
     label: "List",
     placeholder: "A TMDB list's ID or link...",
-    tmdb: "list",
+    tmdbBy: "list",
   },
 } as const satisfies Record<string, SearchDef>;
 export type SidebarSearchField = keyof typeof SEARCHES;
@@ -160,63 +156,40 @@ export function searchDef(field: string): SearchDef | undefined {
   return hasKey(SEARCHES, field) ? SEARCHES[field] : undefined;
 }
 
-export type SearchFieldGroup = {
-  label: "Library" | "TMDB" | "OvertureDB" | "Collections";
-  fields: MenuEntry<SidebarSearchField>[];
-};
-
-function searchEntries(
-  fields: readonly SidebarSearchField[],
-  scope: ListScope,
-): MenuEntry<SidebarSearchField>[] {
-  return fields.map((id) => {
-    const field: SearchDef = SEARCHES[id];
-    const label = (scope === "collections" && field.collectionsLabel) || field.label;
-    return { id, label, shortLabel: label };
-  });
-}
-
 /** What a search field looks for on TMDB, or null for a field of the list. */
 export function tmdbSearchBy(field: SidebarSearchField): TmdbSearchBy | null {
-  return searchDef(field)?.tmdb ?? null;
+  return searchDef(field)?.tmdbBy ?? null;
 }
 
+const LIST_NAMES: Record<ListScope, string> = {
+  library: "Library",
+  collections: "Collections",
+  overturedb: "OvertureDB",
+};
+
 /** The search fields a list offers: its own first, then TMDB's in every list. */
-export function searchFieldGroups(
+export function searchFieldOptions(
   source: SidebarSource,
   mode: SidebarMode,
   tab: SidebarTab,
   tmdbConfigured: boolean,
-): SearchFieldGroup[] {
+): SelectOption<SidebarSearchField>[] {
   const scope = sortScope(source, mode);
-  const fields = keysOf(SEARCHES).filter((id) => {
-    const field: SearchDef = SEARCHES[id];
-    return tab === "movie" || !field.movieOnly;
-  });
-  const groups: SearchFieldGroup[] = [
-    {
-      label:
-        scope === "overturedb" ? "OvertureDB" : scope === "collections" ? "Collections" : "Library",
-      fields: searchEntries(
-        fields.filter((id) => searchDef(id)?.[scope]),
-        scope,
-      ),
-    },
-    {
-      label: "TMDB",
-      // A collection list searches TMDB for collections, which only a title finds.
-      fields: searchEntries(
-        fields.filter(
-          (id) =>
-            tmdbConfigured &&
-            !!searchDef(id)?.tmdb &&
-            (mode === "items" || searchDef(id)?.tmdb === "title"),
-        ),
-        scope,
-      ),
-    },
+  const offered = (group: string, finds: (field: SearchDef) => boolean) =>
+    keysOf(SEARCHES).flatMap((value) => {
+      const field: SearchDef = SEARCHES[value];
+      if (!finds(field) || (field.movieOnly && tab !== "movie")) return [];
+      const label = (scope === "collections" && field.collectionsLabel) || field.label;
+      return { value, label, group };
+    });
+  return [
+    ...offered(LIST_NAMES[scope], (field) => field[scope] !== undefined),
+    // A collection list searches TMDB for collections, which only a title finds.
+    ...offered(
+      "TMDB",
+      (field) => tmdbConfigured && !!field.tmdbBy && (mode === "items" || field.tmdbBy === "title"),
+    ),
   ];
-  return groups.filter((group) => group.fields.length > 0);
 }
 
 /** What the search box says, naming the field or what it searches. */

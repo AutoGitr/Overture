@@ -1,7 +1,8 @@
 <script lang="ts">
-  import type { JobLogEntry } from "../../../generated/ws";
+  import type { JobLogEntry } from "../../../generated/rest/types.gen";
   import type { JobLogFeed } from "../../stores/jobLogFeed.svelte";
-  import { OUTCOME_TONES, logEntryTime } from "../../utils/operations/jobLog";
+  import { OUTCOME_TONES } from "../../utils/operations/jobLog";
+  import { formatTimeOfDay } from "../../utils/popupFormat";
   import LoadError from "../ui/LoadError.svelte";
   import ResultFilters from "./ResultFilters.svelte";
   import ServerBadge from "../ui/ServerBadge.svelte";
@@ -58,8 +59,9 @@
               ? ''
               : `${settingsState.serverTitle(entry.server_id, entry.server)}: `}{entry.target} - {entry.reason}"
           >
-            <time class="log-time" datetime={entry.at}>{logEntryTime(entry)}</time>
-            <span class="log-outcome {OUTCOME_TONES[entry.outcome]}">{entry.outcome}</span>
+            <time class="log-time" datetime={entry.at}>{formatTimeOfDay(entry.at)}</time>
+            <span class="log-outcome" data-tone={OUTCOME_TONES[entry.outcome]}>{entry.outcome}</span
+            >
             {#if entry.server_id != null}
               <ServerBadge serverId={entry.server_id} name={entry.server} />
             {/if}
@@ -118,34 +120,11 @@
     min-width: 10ch;
     padding: 0 var(--space-1);
     border-radius: var(--radius-sm);
+    color: var(--tone);
+    background: var(--tone-bg);
     font-weight: 600;
     line-height: 18px;
     text-align: center;
-  }
-
-  .log-outcome.info {
-    color: var(--info);
-    background: var(--info-muted);
-  }
-
-  .log-outcome.success {
-    color: var(--success);
-    background: var(--success-muted);
-  }
-
-  .log-outcome.warning {
-    color: var(--warning);
-    background: var(--warning-muted);
-  }
-
-  .log-outcome.danger {
-    color: var(--danger);
-    background: var(--danger-muted);
-  }
-
-  .log-outcome.muted {
-    color: var(--text-tertiary);
-    background: var(--badge-muted-bg);
   }
 
   .log-target,

@@ -1,11 +1,19 @@
 """Catalog files as OvertureDB publishes them, built for a test."""
 
+lazy from collections.abc import Callable
 lazy from typing import Any
+
+lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.catalog_contract.contract import (
     SCHEMA_VERSION,
     dump_catalog,
 )
+lazy from overture.schemas.catalog import CatalogSyncStats
+lazy from overture.services.catalog import importer
+
+#: Publishes one file on OvertureDB's website; returns the paths requested since.
+type Publish = Callable[..., list[str]]
 
 
 def catalog_payload() -> dict[str, Any]:
@@ -62,3 +70,14 @@ def catalog_jsonl(payload: dict[str, Any]) -> bytes:
     """Publish a fixture the way OvertureDB does: a header line, then entries."""
     header: Any = {key: value for key, value in payload.items() if key != "entries"}
     return dump_catalog(header, payload["entries"])
+
+
+async def import_catalog(
+    session: AsyncSession, payload: dict[str, Any]
+) -> CatalogSyncStats:
+    """Replace the stored catalog with a published *payload*, as a sync does."""
+    stats = CatalogSyncStats()
+    entries = await importer.read(catalog_jsonl(payload))
+    await importer.replace(session, entries, stats)
+    await session.commit()
+    return stats

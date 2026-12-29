@@ -1,7 +1,6 @@
-import { hasKey } from "../guards";
 import type {
+  Agreement,
   CatalogSelections,
-  CollectionRead,
   MediaItemSummary,
   MetadataIssue,
   ThemeIdSource,
@@ -11,46 +10,297 @@ import {
   SELECTED_ART_SOURCE_LABELS,
   THEME_ID_SOURCE_LABELS,
 } from "../../../generated/settings";
-
-import { alphabetical } from "./alphabetical";
-import {
-  CATALOG_SELECTION_FILTERS,
-  type CatalogSelectionFilter,
-  type SelectionAgreement,
-} from "../catalog/catalogSelections";
+import { present } from "../present";
 import { keysOf } from "../records";
+import { alphabetical } from "./alphabetical";
 import {
   inRange,
   isRangeActive,
-  matchesTriState,
-  type SelectedArtSource,
-  type CatalogPresence,
+  type FilterScope,
   type NumberRange,
   type Predicate,
   type Row,
+  type ScopeRows,
+  type SelectedArtSource,
   type SidebarMode,
   type SidebarSource,
   type SidebarTab,
 } from "./sidebarShared";
 
-type Completeness = "all" | "complete" | "incomplete";
+/** What the list being filtered is like, which decides the filters it has. */
+export type FilterContext<S extends FilterScope = FilterScope> = {
+  scope: S;
+  source: SidebarSource;
+  mode: SidebarMode;
+  tab: SidebarTab;
+  /** OvertureDB is enabled. */
+  catalogEnabled: boolean;
+  /** Plex is a media server; only it has smart collections. */
+  plex: boolean;
+  /** A media server is configured, which collections need. */
+  hasServers: boolean;
+  /** The titles of the collection filtered by; none until it loads. */
+  members: ReadonlySet<number>;
+  /** The saved custom filter's test, when it has one. */
+  customFilter: Predicate<MediaItemSummary> | null;
+};
 
-export type FilterState = {
-  monitored: "all" | "monitored" | "unmonitored";
-  collectionSize: "all" | "empty" | "below_minimum";
-  collectionKind: "all" | "regular" | "smart";
-  collectionHolds: "all" | "movie" | "show" | "both";
-  /** Whether a collection stands alone or is one a set made per value. */
-  collectionOrigin: "all" | "single" | "set";
-  collectionMembers: "all" | "managed" | "unmanaged";
-  collectionSync: "all" | "synced" | "failed";
-  art: Completeness;
-  theme: Completeness;
-  seasonPosters: Completeness;
-  overtureDb: Completeness;
-  themerrDb: Completeness;
-  aspectRatio: "all" | "correct" | "incorrect";
-  mediaServer: "all" | "present" | "missing";
+/** The titled sections of the filters popup, in order. */
+export const FILTER_GROUPS = { status: "Status", art: "Art", theme: "Theme music" } as const;
+export type FilterGroup = keyof typeof FILTER_GROUPS;
+
+/** What every filter says of itself. */
+type FilterDef = {
+  label: string;
+  /** Whether a list that has the filter's data shows it; every one does without this. */
+  shown?: (context: FilterContext) => boolean;
+};
+
+/** Whether *row* is one the option *chosen* keeps. */
+type Keeps<T> = (row: T, chosen: string) => boolean;
+
+type ChoiceTests = { [S in FilterScope]?: Keeps<ScopeRows[S]> };
+
+/** A filter that picks one option, and its test in each list it applies to. */
+type ChoiceDef = FilterDef &
+  ChoiceTests & {
+    group: FilterGroup;
+    options: readonly (readonly [value: string, label: string])[];
+  };
+
+type ValueTests = {
+  [S in FilterScope]?: (
+    filters: FilterState,
+    context: FilterContext,
+  ) => Predicate<ScopeRows[S]> | null;
+};
+
+/** A filter that holds a value, and the test that value makes, or null while it keeps every row. */
+type ValueDef = FilterDef &
+  ValueTests & {
+    /** Its section; without one it is a section of its own. */
+    group?: FilterGroup;
+  };
+
+/** Tells the rows *test* holds for, which *value* keeps, from the others. */
+function is<T>(value: string, test: Predicate<T>): Keeps<T> {
+  return (row, chosen) => test(row) === (chosen === value);
+}
+
+/** The same test for titles and collections. */
+function both<T>(test: T): { library: T; collections: T } {
+  return { library: test, collections: test };
+}
+
+const ALL = ["all", "All"] as const;
+const COMPLETENESS = [ALL, ["complete", "Complete"], ["incomplete", "Incomplete"]] as const;
+const PRESENCE = [ALL, ["present", "Present"], ["missing", "Missing"]] as const;
+const AGREEMENT = [
+  ALL,
+  ["matching", "Matching"],
+  ["different", "Different"],
+] as const satisfies readonly (readonly ["all" | Agreement, string])[];
+
+const showsOnly = ({ tab }: FilterContext) => tab === "show";
+const needsCatalog = ({ catalogEnabled }: FilterContext) => catalogEnabled;
+
+/**
+ * Whether a slot's selection is OvertureDB's. A title without a catalog entry
+ * has nothing to compare, so neither option keeps it.
+ */
+function agrees(slot: keyof CatalogSelections): Keeps<Row> {
+  return (row, chosen) => row.catalog_selections?.[slot] === chosen;
+}
+
+/**
+ * Every filter that picks one option, in the order its section shows them: the
+ * most used first, and those offering the same options together.
+ */
+export const CHOICE_FILTERS = {
+  monitored: {
+    label: "Monitor status",
+    group: "status",
+    options: [ALL, ["monitored", "Monitored"], ["unmonitored", "Unmonitored"]],
+    ...both(is<Row>("monitored", (row) => row.monitored)),
+  },
+  art: {
+    label: "Art complete",
+    group: "status",
+    options: COMPLETENESS,
+    ...both(is<Row>("complete", (row) => row.art_status === "complete")),
+  },
+  seasonPosters: {
+    label: "Season posters complete",
+    group: "status",
+    options: COMPLETENESS,
+    shown: showsOnly,
+    library: is("complete", (item) => item.season_posters_status === "complete"),
+  },
+  theme: {
+    label: "Theme complete",
+    group: "status",
+    options: COMPLETENESS,
+    ...both(is<Row>("complete", (row) => row.assets.theme.status === "complete")),
+  },
+  overtureDb: {
+    label: "OvertureDB",
+    group: "status",
+    options: COMPLETENESS,
+    shown: needsCatalog,
+    ...both(is<Row>("complete", (row) => row.catalog_complete)),
+  },
+  themerrDb: {
+    label: "ThemerrDB",
+    group: "status",
+    options: COMPLETENESS,
+    shown: needsCatalog,
+    ...both(is<Row>("complete", (row) => row.catalog_themerrdb)),
+  },
+  aspectRatio: {
+    label: "Aspect ratio",
+    group: "status",
+    options: [ALL, ["correct", "Correct"], ["incorrect", "Incorrect"]],
+    ...both(is<Row>("incorrect", (row) => row.has_incorrect_aspect_ratio)),
+  },
+  mediaServer: {
+    label: "Media server",
+    group: "status",
+    options: PRESENCE,
+    // Items the server removed are not listed, so only unlinked ones are missing.
+    library: is("missing", (item) => item.library_ids.length === 0),
+    collections: is("missing", (row) => row.withheld),
+  },
+  collectionSync: {
+    label: "Last sync",
+    group: "status",
+    options: [ALL, ["synced", "Synced"], ["failed", "Failed"]],
+    // Only collections with criteria sync.
+    collections: (row, chosen) => row.managed && row.sync_failed === (chosen === "failed"),
+  },
+  collectionSize: {
+    label: "Size",
+    group: "status",
+    options: [ALL, ["empty", "Empty"], ["below_minimum", "Below minimum"]],
+    collections: (row, chosen) => (chosen === "empty" ? row.child_count === 0 : row.below_minimum),
+  },
+  collectionMembers: {
+    label: "Management",
+    group: "status",
+    options: [ALL, ["managed", "Overture"], ["unmanaged", "Unmanaged"]],
+    collections: is("managed", (row) => row.managed),
+  },
+  collectionKind: {
+    label: "Kind",
+    group: "status",
+    options: [ALL, ["regular", "Regular"], ["smart", "Smart"]],
+    shown: ({ plex }) => plex,
+    collections: is("smart", (row) => row.kind === "smart"),
+  },
+  collectionOrigin: {
+    label: "Made as",
+    group: "status",
+    options: [ALL, ["single", "One collection"], ["set", "One per value"]],
+    collections: is("set", (row) => row.generated_value !== null),
+  },
+  collectionHolds: {
+    label: "Holds",
+    group: "status",
+    options: [ALL, ["movie", "Movies"], ["show", "Shows"], ["both", "Both"]],
+    collections: (row, chosen) =>
+      chosen === "both" ? row.media_types.length > 1 : row.media_types.join(",") === chosen,
+  },
+  hasPoster: {
+    label: "Poster",
+    group: "status",
+    options: PRESENCE,
+    overturedb: is("present", (entry) => !!entry.poster_url),
+  },
+  hasBackground: {
+    label: "Background",
+    group: "status",
+    options: PRESENCE,
+    overturedb: is("present", (entry) => !!entry.background_url),
+  },
+  hasSeasonPosters: {
+    label: "Season posters",
+    group: "status",
+    options: PRESENCE,
+    shown: showsOnly,
+    overturedb: is("present", (entry) => entry.season_posters > 0),
+  },
+  hasOverturedbTheme: {
+    label: "OvertureDB theme",
+    group: "status",
+    options: PRESENCE,
+    overturedb: is("present", (entry) => !!entry.youtube_id_overturedb),
+  },
+  hasThemerrdbTheme: {
+    label: "ThemerrDB theme",
+    group: "status",
+    options: PRESENCE,
+    overturedb: is("present", (entry) => !!entry.youtube_id_themerrdb),
+  },
+  hasDraft: {
+    label: "Has draft",
+    group: "status",
+    options: PRESENCE,
+    overturedb: is("present", (entry) => entry.has_draft),
+  },
+  // A TMDB result has none of a title's statuses, so only where it is held can
+  // be asked; a collection is looked up only in the list it is searched from.
+  inLibrary: {
+    label: "In library",
+    group: "status",
+    options: PRESENCE,
+    shown: ({ scope, source, mode }) =>
+      scope === "overturedb" || mode === "items" || source === "library",
+    overturedb: is(
+      "present",
+      (entry) => entry.library_item_id !== null || entry.library_collection_id !== null,
+    ),
+    tmdb: is("present", (result) => result.in_library),
+  },
+  inOverturedb: {
+    label: "In OvertureDB",
+    group: "status",
+    options: PRESENCE,
+    shown: ({ source, mode, catalogEnabled }) =>
+      mode === "items" ? catalogEnabled : source === "overturedb",
+    tmdb: is("present", (result) => result.in_overturedb),
+  },
+  catalogPoster: {
+    label: "OvertureDB poster",
+    group: "art",
+    options: AGREEMENT,
+    shown: needsCatalog,
+    ...both(agrees("poster")),
+  },
+  catalogBackground: {
+    label: "OvertureDB background",
+    group: "art",
+    options: AGREEMENT,
+    shown: needsCatalog,
+    ...both(agrees("background")),
+  },
+  catalogSeasonPosters: {
+    label: "OvertureDB season posters",
+    group: "art",
+    options: AGREEMENT,
+    shown: (context) => needsCatalog(context) && showsOnly(context),
+    library: agrees("season_posters"),
+  },
+  catalogTheme: {
+    label: "OvertureDB theme",
+    group: "theme",
+    options: AGREEMENT,
+    shown: needsCatalog,
+    ...both(agrees("theme")),
+  },
+} as const satisfies Record<string, ChoiceDef>;
+export type ChoiceFilter = keyof typeof CHOICE_FILTERS;
+
+/** A list's filters. Each keeps its place while the list does not show it, narrowing nothing. */
+export type FilterState = Record<ChoiceFilter, string> & {
   libraryIds: string[];
   collectionId: number | null;
   /** The saved custom filter applied to the titles, if any. */
@@ -60,63 +310,7 @@ export type FilterState = {
   metadataIssues: { flags: MetadataIssue[]; mode: "all" | "any" };
   resolution: NumberRange & { artType: ArtFilterSlot };
   themeLength: NumberRange;
-} & Record<CatalogSelectionFilter, SelectionAgreement>;
-
-export const CATALOG_FILTER_LABELS = {
-  poster: "Poster",
-  background: "Background",
-  seasonPosters: "Season posters",
-  overturedb: "OvertureDB theme",
-  themerrdb: "ThemerrDB theme",
-  draft: "Has draft",
-  library: "In library",
-} as const;
-export const CATALOG_FILTER_KEYS = keysOf(CATALOG_FILTER_LABELS);
-export type CatalogFilters = Record<keyof typeof CATALOG_FILTER_LABELS, CatalogPresence>;
-
-/** How many catalog filters narrow the list; season posters only narrow shows. */
-export function catalogFilterCount(filters: CatalogFilters, tab: SidebarTab): number {
-  return CATALOG_FILTER_KEYS.filter(
-    (key) => (key !== "seasonPosters" || tab === "show") && filters[key] !== "all",
-  ).length;
-}
-
-export function defaultCatalogFilters(): CatalogFilters {
-  return {
-    poster: "all",
-    background: "all",
-    seasonPosters: "all",
-    overturedb: "all",
-    themerrdb: "all",
-    draft: "all",
-    library: "all",
-  };
-}
-
-export const TMDB_FILTER_LABELS = {
-  library: "In library",
-  overturedb: "In OvertureDB",
-} as const;
-export type TmdbFilterKey = keyof typeof TMDB_FILTER_LABELS;
-export type TmdbFilters = Record<TmdbFilterKey, CatalogPresence>;
-
-export function defaultTmdbFilters(): TmdbFilters {
-  return { library: "all", overturedb: "all" };
-}
-
-/**
- * The filters TMDB results offer. A title or collection the list does not hold
- * has none of its statuses, so only where it is held can be asked; a TMDB
- * collection is looked up only in the list it is searched from.
- */
-export function tmdbFilterKeysFor(
-  source: SidebarSource,
-  mode: SidebarMode,
-  catalogEnabled: boolean,
-): TmdbFilterKey[] {
-  if (mode === "collections") return [source];
-  return catalogEnabled ? ["library", "overturedb"] : ["library"];
-}
+};
 
 export const THEME_SOURCES = alphabetical(
   keysOf(THEME_ID_SOURCE_LABELS),
@@ -164,407 +358,139 @@ export const METADATA_ISSUE_FLAGS = alphabetical(
   (flag) => METADATA_ISSUES[flag].label,
 );
 
-/** Whether *flag* can be checked in the list: OvertureDB's issues need it enabled. */
-function issueAvailable(
-  flag: MetadataIssue,
-  catalogEnabled: boolean,
-  mode: SidebarMode = "items",
-): boolean {
-  const issue = METADATA_ISSUES[flag];
-  return (catalogEnabled || !issue.needsCatalog) && (mode === "items" || issue.collections);
+/** The metadata issues a list has the data for. */
+export function metadataIssuesFor({ scope, tab, catalogEnabled }: FilterContext): MetadataIssue[] {
+  return METADATA_ISSUE_FLAGS.filter((flag) => {
+    const issue = METADATA_ISSUES[flag];
+    return (
+      (tab === "show" || !issue.showOnly) &&
+      (catalogEnabled || !issue.needsCatalog) &&
+      (scope !== "collections" || issue.collections)
+    );
+  });
 }
 
-export function metadataIssuesFor(
-  tab: SidebarTab,
-  catalogEnabled: boolean,
-  mode: SidebarMode = "items",
-): MetadataIssue[] {
-  return METADATA_ISSUE_FLAGS.filter(
-    (flag) =>
-      (tab === "show" || !METADATA_ISSUES[flag].showOnly) &&
-      issueAvailable(flag, catalogEnabled, mode),
-  );
-}
-
-/**
- * Where the filters popup places a filter, in order. A titled group shares one
- * section; each filter of an untitled group gets a section of its own.
- */
-export const FILTER_GROUPS = {
-  libraries: null,
-  status: "Status",
-  art: "Art",
-  theme: "Theme music",
-  collection: null,
-  metadata: null,
-} as const;
-type FilterGroup = keyof typeof FILTER_GROUPS;
-
-/**
- * One filter: its heading, its place, and the predicate it adds for each list
- * it applies to, or ``null`` while it is left at All.
- */
-type FilterDef = {
-  label: string;
-  group: FilterGroup;
-  order: number;
-  mediaTypes?: readonly SidebarTab[];
-  /** Shown only while OvertureDB is enabled. */
-  needsCatalog?: boolean;
-  /** Shown only where the server has smart collections. */
-  needsSmart?: boolean;
-  /** Shown only where the server has collections. */
-  needsCollections?: boolean;
-  library?: (
-    filters: FilterState,
-    catalogEnabled: boolean,
-    members: ReadonlySet<number>,
-  ) => Predicate<MediaItemSummary> | null;
-  collections?: (filters: FilterState, catalogEnabled: boolean) => Predicate<CollectionRead> | null;
-};
-
-function triState<T>(
-  filter: string,
-  whenTrue: string,
-  value: (row: T) => boolean,
-): Predicate<T> | null {
-  return filter === "all" ? null : (row) => matchesTriState(value(row), filter, whenTrue);
-}
-
-function artSourcePredicate(filters: FilterState): Predicate<Row> | null {
-  if (filters.artSource.sources.length === 0) return null;
-  const sources = new Set<string | null>(filters.artSource.sources);
-  const slots = ART_FILTER_SLOTS[filters.artSource.artType];
-  return (row) =>
-    slots.some((slot) => slotSources(row, slot).some((source) => sources.has(source)));
-}
-
-function resolutionPredicate(filters: FilterState): Predicate<Row> | null {
-  if (!isRangeActive(filters.resolution)) return null;
-  const slots = ART_FILTER_SLOTS[filters.resolution.artType];
-  return (row) => slots.some((slot) => inRange(slotWidth(row, slot), filters.resolution));
-}
-
-function issuesPredicate(
-  filters: FilterState,
-  catalogEnabled: boolean,
-  mode: SidebarMode,
-): Predicate<{ metadata_issues: MetadataIssue[] }> | null {
-  const flags = filters.metadataIssues.flags.filter((flag) =>
-    issueAvailable(flag, catalogEnabled, mode),
-  );
-  if (flags.length === 0) return null;
-  const has = (row: { metadata_issues: MetadataIssue[] }, flag: MetadataIssue) =>
-    row.metadata_issues.includes(flag);
-  return filters.metadataIssues.mode === "any"
-    ? (row) => flags.some((flag) => has(row, flag))
-    : (row) => flags.every((flag) => has(row, flag));
-}
-
-/**
- * A filter on how one slot's selection compares with OvertureDB's. A title
- * without a catalog entry has nothing to compare, so it never matches one.
- */
-function selectionFilter(
-  key: CatalogSelectionFilter,
-  label: string,
-  group: FilterGroup,
-  order: number,
-): FilterDef {
-  const slot = CATALOG_SELECTION_FILTERS[key];
-  const predicate = (filters: FilterState, catalogEnabled: boolean) => {
-    const wanted = filters[key];
-    return catalogEnabled && wanted !== "all"
-      ? (row: { catalog_selections: CatalogSelections | null }) =>
-          row.catalog_selections?.[slot] === wanted
-      : null;
-  };
-  return { label, group, order, needsCatalog: true, library: predicate, collections: predicate };
-}
-
-/**
- * Every filter section, placed by ``order``, which follows ``FILTER_GROUPS``.
- * Within a group the most used come first, and filters offering the same
- * choices sit together.
- */
-export const FILTERS = {
+/** Every filter that holds a value, in the order they are shown. */
+export const VALUE_FILTERS = {
   libraries: {
     label: "Libraries",
-    group: "libraries",
-    order: 10,
-    library: (filters) =>
-      filters.libraryIds.length > 0
-        ? (item) => item.library_ids.some((id) => filters.libraryIds.includes(id))
-        : null,
-    collections: (filters) =>
-      filters.libraryIds.length > 0
-        ? (row) => row.library_ids.some((id) => filters.libraryIds.includes(id))
-        : null,
-  },
-  collection: {
-    label: "Collection",
-    group: "collection",
-    order: 350,
-    needsCollections: true,
-    library: (filters, _catalogEnabled, members) =>
-      filters.collectionId === null ? null : (item) => members.has(item.id),
-  },
-  collectionHolds: {
-    label: "Holds",
-    group: "status",
-    order: 130,
-    collections: (filters) => {
-      const { collectionHolds: holds } = filters;
-      return holds === "all"
+    ...both(({ libraryIds }: FilterState): Predicate<Row> | null =>
+      libraryIds.length === 0
         ? null
-        : (row) =>
-            holds === "both" ? row.media_types.length > 1 : row.media_types.join(",") === holds;
-    },
+        : (row) => row.library_ids.some((id) => libraryIds.includes(id)),
+    ),
   },
-  collectionOrigin: {
-    label: "Made as",
-    group: "status",
-    order: 125,
-    collections: (filters) =>
-      triState(filters.collectionOrigin, "set", (row) => row.generated_value !== null),
-  },
-  monitored: {
-    label: "Monitor status",
-    group: "status",
-    order: 20,
-    library: (filters) => triState(filters.monitored, "monitored", (item) => item.monitored),
-    collections: (filters) => triState(filters.monitored, "monitored", (row) => row.monitored),
-  },
-  art: {
-    label: "Art complete",
-    group: "status",
-    order: 30,
-    library: (filters) =>
-      triState(filters.art, "complete", (item) => item.art_status === "complete"),
-    collections: (filters) =>
-      triState(filters.art, "complete", (row) => row.art_status === "complete"),
-  },
-  seasonPosters: {
-    label: "Season posters complete",
-    group: "status",
-    order: 35,
-    mediaTypes: ["show"],
-    library: (filters) =>
-      triState(
-        filters.seasonPosters,
-        "complete",
-        (item) => item.season_posters_status === "complete",
-      ),
-  },
-  aspectRatio: {
-    label: "Aspect ratio",
-    group: "status",
-    order: 70,
-    library: (filters) =>
-      triState(filters.aspectRatio, "incorrect", (item) => item.has_incorrect_aspect_ratio),
-    collections: (filters) =>
-      triState(filters.aspectRatio, "incorrect", (row) => row.has_incorrect_aspect_ratio),
+  customFilter: {
+    label: "Custom filter",
+    library: ({ customFilter }, context) =>
+      customFilter === null ? null : (context.customFilter ?? (() => true)),
   },
   resolution: {
     label: "Art resolution",
     group: "art",
-    order: 200,
-    library: resolutionPredicate,
-    collections: resolutionPredicate,
+    ...both(({ resolution }: FilterState): Predicate<Row> | null =>
+      isRangeActive(resolution)
+        ? (row) =>
+            ART_FILTER_SLOTS[resolution.artType].some((slot) =>
+              inRange(slotWidth(row, slot), resolution),
+            )
+        : null,
+    ),
   },
   artSource: {
     label: "Art source",
     group: "art",
-    order: 210,
-    library: artSourcePredicate,
-    collections: artSourcePredicate,
-  },
-  theme: {
-    label: "Theme complete",
-    group: "status",
-    order: 40,
-    library: (filters) =>
-      triState(filters.theme, "complete", (item) => item.assets.theme.status === "complete"),
-    collections: (filters) =>
-      triState(filters.theme, "complete", (row) => row.assets.theme.status === "complete"),
+    ...both(({ artSource }: FilterState): Predicate<Row> | null => {
+      if (artSource.sources.length === 0) return null;
+      const sources = new Set<string | null>(artSource.sources);
+      return (row) =>
+        ART_FILTER_SLOTS[artSource.artType].some((slot) =>
+          slotSources(row, slot).some((source) => sources.has(source)),
+        );
+    }),
   },
   themeLength: {
     label: "Theme length",
     group: "theme",
-    order: 300,
-    library: (filters) =>
-      isRangeActive(filters.themeLength)
-        ? (item) => inRange(item.assets.theme.duration, filters.themeLength)
-        : null,
-    collections: (filters) =>
-      isRangeActive(filters.themeLength)
-        ? (row) => inRange(row.assets.theme.duration, filters.themeLength)
-        : null,
+    ...both(({ themeLength }: FilterState): Predicate<Row> | null =>
+      isRangeActive(themeLength) ? (row) => inRange(row.assets.theme.duration, themeLength) : null,
+    ),
   },
   themeSources: {
     label: "Theme source",
     group: "theme",
-    order: 310,
-    library: (filters) => {
-      if (filters.themeSources.length === 0) return null;
-      const sources = new Set(filters.themeSources);
-      return (item) => {
-        const source = item.assets.theme.youtube_id_source;
-        return !!source && sources.has(source);
-      };
-    },
+    library: ({ themeSources }) =>
+      themeSources.length === 0
+        ? null
+        : ({ assets: { theme } }) =>
+            !!theme.youtube_id_source && themeSources.includes(theme.youtube_id_source),
   },
-  overtureDb: {
-    label: "OvertureDB",
-    group: "status",
-    order: 50,
-    needsCatalog: true,
-    library: (filters, catalogEnabled) =>
-      catalogEnabled
-        ? triState(filters.overtureDb, "complete", (item) => item.catalog_complete)
-        : null,
-    collections: (filters, catalogEnabled) =>
-      catalogEnabled
-        ? triState(filters.overtureDb, "complete", (row) => row.catalog_complete)
-        : null,
+  collection: {
+    label: "Collection",
+    shown: ({ hasServers }) => hasServers,
+    library: ({ collectionId }, { members }) =>
+      collectionId === null ? null : (item) => members.has(item.id),
   },
-  themerrDb: {
-    label: "ThemerrDB",
-    group: "status",
-    order: 60,
-    needsCatalog: true,
-    library: (filters, catalogEnabled) =>
-      catalogEnabled
-        ? triState(filters.themerrDb, "complete", (item) => item.catalog_themerrdb)
-        : null,
-    collections: (filters, catalogEnabled) =>
-      catalogEnabled
-        ? triState(filters.themerrDb, "complete", (row) => row.catalog_themerrdb)
-        : null,
-  },
-  catalogPoster: selectionFilter("catalogPoster", "OvertureDB poster", "art", 220),
-  catalogBackground: selectionFilter("catalogBackground", "OvertureDB background", "art", 230),
-  catalogSeasonPosters: {
-    ...selectionFilter("catalogSeasonPosters", "OvertureDB season posters", "art", 240),
-    mediaTypes: ["show"],
-  },
-  catalogTheme: selectionFilter("catalogTheme", "OvertureDB theme", "theme", 320),
   metadataIssues: {
     label: "Metadata issues",
-    group: "metadata",
-    order: 400,
-    library: (filters, catalogEnabled) => issuesPredicate(filters, catalogEnabled, "items"),
-    collections: (filters, catalogEnabled) =>
-      issuesPredicate(filters, catalogEnabled, "collections"),
+    ...both(({ metadataIssues }: FilterState, context: FilterContext): Predicate<Row> | null => {
+      const offered = metadataIssuesFor(context);
+      const flags = metadataIssues.flags.filter((flag) => offered.includes(flag));
+      if (flags.length === 0) return null;
+      return metadataIssues.mode === "any"
+        ? (row) => flags.some((flag) => row.metadata_issues.includes(flag))
+        : (row) => flags.every((flag) => row.metadata_issues.includes(flag));
+    }),
   },
-  collectionMembers: {
-    label: "Management",
-    group: "status",
-    order: 110,
-    collections: (filters) => triState(filters.collectionMembers, "managed", (row) => row.managed),
-  },
-  collectionKind: {
-    label: "Kind",
-    group: "status",
-    order: 120,
-    needsSmart: true,
-    collections: (filters) =>
-      triState(filters.collectionKind, "smart", (row) => row.kind === "smart"),
-  },
-  collectionSync: {
-    label: "Last sync",
-    group: "status",
-    order: 90,
-    // Only collections with criteria sync.
-    collections: (filters) =>
-      filters.collectionSync === "all"
-        ? null
-        : (row) =>
-            row.managed && matchesTriState(row.sync_failed, filters.collectionSync, "failed"),
-  },
-  collectionSize: {
-    label: "Size",
-    group: "status",
-    order: 100,
-    collections: (filters) =>
-      filters.collectionSize === "empty"
-        ? (row) => row.child_count === 0
-        : filters.collectionSize === "below_minimum"
-          ? (row) => row.below_minimum
-          : null,
-  },
-  mediaServer: {
-    label: "Media server",
-    group: "status",
-    order: 80,
-    // Items the server removed are not listed, so only unlinked ones are missing.
-    library: (filters) =>
-      triState(filters.mediaServer, "missing", (item) => item.library_ids.length === 0),
-    collections: (filters) => triState(filters.mediaServer, "missing", (row) => row.withheld),
-  },
-} as const satisfies Record<string, FilterDef>;
-export type FilterKey = keyof typeof FILTERS;
+} as const satisfies Record<string, ValueDef>;
+export type ValueFilter = keyof typeof VALUE_FILTERS;
 
-/** The filter sections a list shows, in order. */
+function isShown(filter: ChoiceDef | ValueDef, context: FilterContext): boolean {
+  return filter[context.scope] !== undefined && (filter.shown?.(context) ?? true);
+}
+
+/** The filters a list has that pick one option, in order. */
+function shownChoices(context: FilterContext): ChoiceFilter[] {
+  return keysOf(CHOICE_FILTERS).filter((key) => isShown(CHOICE_FILTERS[key], context));
+}
+
+/** The filters a list has that hold a value, in order. */
+export function shownValues(context: FilterContext): ValueFilter[] {
+  return keysOf(VALUE_FILTERS).filter((key) => isShown(VALUE_FILTERS[key], context));
+}
+
+/** The titled sections a list has, each with the filters it shows. */
 export function filterSections(
-  mode: SidebarMode,
-  options: { tab: SidebarTab; catalogEnabled: boolean; smart: boolean; collections: boolean },
-): FilterKey[] {
-  const scope = mode === "collections" ? "collections" : "library";
-  return keysOf(FILTERS)
-    .filter((key) => {
-      const filter: FilterDef = FILTERS[key];
-      return (
-        filter[scope] !== undefined &&
-        (!filter.mediaTypes || filter.mediaTypes.includes(options.tab)) &&
-        (!filter.needsCatalog || options.catalogEnabled) &&
-        (!filter.needsSmart || options.smart) &&
-        (!filter.needsCollections || options.collections)
-      );
+  context: FilterContext,
+): { group: FilterGroup; values: ValueFilter[]; choices: ChoiceFilter[] }[] {
+  return keysOf(FILTER_GROUPS)
+    .map((group) => {
+      const isIn = (filter: ChoiceDef | ValueDef) => filter.group === group;
+      return {
+        group,
+        values: shownValues(context).filter((key) => isIn(VALUE_FILTERS[key])),
+        choices: shownChoices(context).filter((key) => isIn(CHOICE_FILTERS[key])),
+      };
     })
-    .toSorted((a, b) => FILTERS[a].order - FILTERS[b].order);
+    .filter(({ values, choices }) => values.length + choices.length > 0);
 }
 
-export function libraryPredicates(
+/** The test of each filter that narrows the list; one the list does not show never does. */
+export function filterTests<S extends FilterScope>(
   filters: FilterState,
-  catalogEnabled: boolean,
-  members: ReadonlySet<number> = new Set(),
-): Predicate<MediaItemSummary>[] {
-  return keysOf(FILTERS).flatMap((key) => {
-    const filter: FilterDef = FILTERS[key];
-    return filter.library?.(filters, catalogEnabled, members) ?? [];
-  });
-}
-
-export function collectionPredicates(
-  filters: FilterState,
-  catalogEnabled: boolean,
-): Predicate<CollectionRead>[] {
-  return keysOf(FILTERS).flatMap((key) => {
-    const filter: FilterDef = FILTERS[key];
-    return filter.collections?.(filters, catalogEnabled) ?? [];
-  });
-}
-
-/** How many of the list's filters narrow it now. */
-export function activeFilterCount(
-  filters: FilterState,
-  catalogEnabled: boolean,
-  mode: SidebarMode,
-): number {
-  return mode === "collections"
-    ? collectionPredicates(filters, catalogEnabled).length
-    : libraryPredicates(filters, catalogEnabled).length + (filters.customFilter === null ? 0 : 1);
-}
-
-/** *filters* with every filter that reads OvertureDB back at its *defaults*. */
-export function withoutCatalogFilters(filters: FilterState, defaults: FilterState): FilterState {
-  const reset = { ...filters };
-  for (const key of keysOf(FILTERS)) {
-    const def: FilterDef = FILTERS[key];
-    if (def.needsCatalog && hasKey(defaults, key)) {
-      Object.assign(reset, { [key]: defaults[key] });
-    }
-  }
-  return reset;
+  context: FilterContext<S>,
+): Predicate<ScopeRows[S]>[] {
+  const { scope } = context;
+  const choices = shownChoices(context).filter((key) => filters[key] !== "all");
+  return [
+    ...choices.map((key): Predicate<ScopeRows[S]> => {
+      const tests: ChoiceTests = CHOICE_FILTERS[key];
+      const keeps = present<Keeps<ScopeRows[S]>>(tests[scope], "A shown filter's test");
+      return (row) => keeps(row, filters[key]);
+    }),
+    ...shownValues(context).flatMap((key) => {
+      const tests: ValueTests = VALUE_FILTERS[key];
+      return tests[scope]?.(filters, context) ?? [];
+    }),
+  ];
 }

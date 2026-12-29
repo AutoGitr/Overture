@@ -12,8 +12,7 @@ lazy from overture.jobs import results as job_results
 lazy from overture.jobs import runner
 lazy from overture.jobs.lifecycle import INTERRUPTED_MESSAGE
 lazy from overture.jobs.progress_log import log_entry
-lazy from overture.jobs.runner import run_managed_job
-lazy from overture.jobs.tally import AssetsTally, JobTally
+lazy from overture.jobs.runner import ManagedJob
 lazy from overture.schemas.base import StrictBaseModel
 lazy from overture.schemas.job_log import LogServer
 lazy from overture.utils.errors import NotFoundError
@@ -24,14 +23,12 @@ class _Row(StrictBaseModel):
     row: int
 
 
-async def _run(probe: JobProbe, lines: int) -> None:
-    async with run_managed_job(probe.context, AssetsTally()) as job:
-        await job.started()
-        await job.planned(lines)
-        for index in range(lines):
-            await job.report(
-                JobOutcome.QUEUED, f"Movie {index} (poster)", "OvertureDB artwork"
-            )
+async def _queue(job: ManagedJob, lines: int) -> None:
+    await job.planned(lines)
+    for index in range(lines):
+        await job.report(
+            JobOutcome.QUEUED, f"Movie {index} (poster)", "OvertureDB artwork"
+        )
 
 
 async def test_each_event_numbers_the_line_it_adds_and_the_log_is_paged(
@@ -39,9 +36,9 @@ async def test_each_event_numbers_the_line_it_adds_and_the_log_is_paged(
 ) -> None:
     probe = JobProbe(JobKind.ASSETS_ART, database)
 
-    await _run(probe, 3)
+    await probe.run(_queue, 3)
 
-    events = probe.publisher.payloads("assets.art.progress")
+    events = probe.publisher.payloads("assets_art.progress")
     run_id = events[0]["run_id"]
     assert [(e["run_id"], e["log_outcomes"], e["log"] is None) for e in events] == [
         (run_id, {}, True),
@@ -49,7 +46,7 @@ async def test_each_event_numbers_the_line_it_adds_and_the_log_is_paged(
         (run_id, {"Queued": 2}, False),
         (run_id, {"Queued": 3}, False),
     ]
-    terminal = probe.terminal().payload.model_dump(mode="json")
+    terminal = probe.terminal().model_dump(mode="json")
     assert (terminal["run_id"], terminal["log_outcomes"]) == (run_id, {"Queued": 3})
 
     page = await job_results.log_page(database, run_id, 1, 10)
@@ -64,12 +61,15 @@ async def test_a_line_summing_up_targets_counts_once_as_a_line_and_each_target(
     database: Database,
 ) -> None:
     probe = JobProbe(JobKind.ASSETS_ART, database)
-    async with run_managed_job(probe.context, AssetsTally()) as job:
+
+    async def body(job: ManagedJob) -> None:
         await job.planned(95)
         await job.report(JobOutcome.NO_MATCH, "94 collections", "no entry", count=94)
         await job.report(JobOutcome.NO_MATCH, "Alien (poster)", "no entry")
 
-    terminal = probe.terminal().payload.model_dump(mode="json")
+    await probe.run(body)
+
+    terminal = probe.terminal().model_dump(mode="json")
     assert terminal["log_outcomes"] == {"No match": 2}
     assert terminal["log_targets"] == {"No match": 95}
     assert terminal["log_targets"].get("No match", 0) == 95
@@ -82,10 +82,12 @@ async def test_a_failed_run_ends_its_persisted_log_on_the_error(
 ) -> None:
     probe = JobProbe(JobKind.SYNC, database)
 
-    async with run_managed_job(probe.context, JobTally()):
+    async def body(_job: ManagedJob) -> None:
         raise OSError("disk gone")
 
-    terminal = probe.terminal().payload.model_dump(mode="json")
+    await probe.run(body)
+
+    terminal = probe.terminal().model_dump(mode="json")
     page = await job_results.log_page(database, terminal["run_id"], 0, 10)
     assert [entry.format() for entry in page.items] == [
         "Error Library sync - disk gone"
@@ -108,63 +110,51 @@ async def test_log_lines_are_written_in_batches(
     monkeypatch.setattr(runner, "_PROGRESS_SUMMARY_INTERVAL", float("inf"))
     probe = JobProbe(JobKind.ASSETS_ART, database)
 
-    await _run(probe, CHUNK_SIZE + 10)
+    await probe.run(_queue, CHUNK_SIZE + 10)
 
     # Started, then one write per full batch, then the rest with the terminal event.
     assert written == [0, CHUNK_SIZE, 10]
-    terminal = probe.terminal().payload.model_dump(mode="json")
+    terminal = probe.terminal().model_dump(mode="json")
     page = await job_results.log_page(database, terminal["run_id"], CHUNK_SIZE, 50)
     assert page.total == CHUNK_SIZE + 10
     assert len(page.items) == 10
 
 
-async def test_a_quiet_run_pages_every_line_it_announced_before_writing_it(
+async def test_a_running_jobs_log_can_be_written_up_to_its_last_line(
     monkeypatch: pytest.MonkeyPatch, database: Database
 ) -> None:
     # The batch waits for an event that a quiet run does not send.
     monkeypatch.setattr(runner, "_PROGRESS_SUMMARY_INTERVAL", float("inf"))
     probe = JobProbe(JobKind.ASSETS_ART, database)
+    pages: list[list[str]] = []
 
-    async with run_managed_job(probe.context, AssetsTally()) as job:
-        await job.started()
-        await job.planned(3)
-        for index, outcome in enumerate(
-            (JobOutcome.QUEUED, JobOutcome.ERROR, JobOutcome.QUEUED)
-        ):
-            await job.report(outcome, f"Movie {index}", "reason")
-        run_id = probe.publisher.payloads("assets.art.progress")[-1]["run_id"]
-        async with database.read_session() as session:
-            run = await session.get(JobRun, run_id)
-        assert run is not None
-        assert run.log_total == 0
+    async def body(job: ManagedJob) -> None:
+        async def read() -> None:
+            page = await job_results.log_page(database, job.run_id, 0, 10)
+            pages.append([entry.target for entry in page.items])
 
-        live = await job_results.log_page(database, run_id, 1, 10)
-        errors = await job_results.log_page(
-            database, run_id, 0, 10, outcomes=frozenset({JobOutcome.ERROR})
-        )
+        await job.write_log()
+        for title in ("Alien", "Heat"):
+            await job.report(JobOutcome.QUEUED, title, "reason")
+        await read()
+        await job.write_log()
+        await read()
+        await job.report(JobOutcome.QUEUED, "Ran", "reason")
 
-    assert (live.total, [entry.target for entry in live.items]) == (
-        3,
-        ["Movie 1", "Movie 2"],
-    )
-    assert (errors.total, [entry.target for entry in errors.items]) == (1, ["Movie 1"])
-    written = await job_results.log_page(database, run_id, 0, 10)
-    assert [entry.target for entry in written.items] == [
-        "Movie 0",
-        "Movie 1",
-        "Movie 2",
-    ]
+    await probe.run(body)
+
+    assert pages == [[], ["Alien", "Heat"]]
+    page = await job_results.log_page(database, probe.terminal().run_id, 0, 10)
+    assert [entry.target for entry in page.items] == ["Alien", "Heat", "Ran"]
 
 
 async def test_a_new_run_replaces_the_earlier_runs_of_its_kind(
     database: Database,
 ) -> None:
     async def persist(run_id: str, kind: JobKind) -> None:
-        event = f"{kind.event_prefix}.started"
         await job_results.persist(
             database,
-            event,
-            job_event(event, {"run_id": run_id}),
+            job_event(f"{kind}.started", {"run_id": run_id}),
             results=[_Row(row=1)],
             log=[log_entry(JobOutcome.STARTED, "Run", "x")],
         )
@@ -185,7 +175,6 @@ async def test_an_interrupted_run_ends_its_log_on_the_interruption(
 ) -> None:
     await job_results.persist(
         database,
-        "sync.progress",
         job_event(
             "sync.progress",
             {"run_id": "run-1", "log_outcomes": {"Added": 1}},
@@ -204,7 +193,6 @@ async def test_an_interrupted_run_ends_its_log_on_the_interruption(
 async def test_a_cleared_run_has_no_log_to_page(database: Database) -> None:
     await job_results.persist(
         database,
-        "sync.completed",
         job_event("sync.completed", {"run_id": "run-1"}),
     )
     async with database.write_session() as session:
@@ -223,7 +211,6 @@ async def test_a_log_pages_by_outcome(
     outcomes = ["Added", "Error", "Unchanged", "Added", "Error", "Added"]
     await job_results.persist(
         database,
-        "sync.completed",
         job_event("sync.completed", {"run_id": "run-1"}),
         log=[
             log_entry(JobOutcome(outcome), f"Movie {index}", "")
@@ -254,7 +241,6 @@ async def test_a_log_leaves_out_the_lines_of_hidden_servers(
     servers = (LogServer(1, "Plex"), None, LogServer(1, "Plex"))
     await job_results.persist(
         database,
-        "sync.completed",
         job_event("sync.completed", {"run_id": "run-1"}),
         log=[
             log_entry(JobOutcome.ADDED, f"Movie {index}", "", server=server)
@@ -270,14 +256,3 @@ async def test_a_log_leaves_out_the_lines_of_hidden_servers(
         1,
         ["Movie 1"],
     )
-
-
-async def test_results_a_failed_write_did_not_keep_are_written_next_time() -> None:
-    tally = AssetsTally()
-    tally.collect(_Row(row=1))
-    batch = tally.drain_results()
-    tally.collect(_Row(row=2))
-
-    tally.restore_results(batch)
-
-    assert tally.drain_results() == [_Row(row=1), _Row(row=2)]

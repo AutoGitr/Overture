@@ -1,13 +1,13 @@
 import { SvelteSet } from "svelte/reactivity";
-import type { ServerType } from "../../generated/rest/types.gen";
+import type { FindingSelection, JobEvent } from "../../generated/rest/types.gen";
 import { getJobResults } from "../../generated/rest/sdk.gen";
 import { errorMessage } from "../utils/errors";
 import { orderGroups, type ResultGroup } from "../utils/operations/resultGroups";
-import type { JobEnvelope } from "../../generated/ws";
+import type { Tone } from "../utils/tone";
 import { JobLifecycleState } from "./jobLifecycleState.svelte";
 
-/** An item collected by a job, marked selected for follow-up actions. */
-export type Selectable<TItem> = TItem & { selected: boolean };
+/** A finding, its place in the run's results, and whether it is chosen to act on. */
+export type Selectable<TItem> = TItem & { place: number; selected: boolean };
 
 /**
  * The groups a finding belongs to, as `[key, label]` pairs, with the kind of
@@ -15,7 +15,7 @@ export type Selectable<TItem> = TItem & { selected: boolean };
  */
 type ResultGroupsOf<TItem> = (
   item: TItem,
-) => (readonly [key: string, label: string, server?: ServerType])[];
+) => (readonly [key: string, label: string, tone?: Tone])[];
 
 /** How one collecting job groups and selects its findings. */
 type CollectingJobConfig<TItem> = {
@@ -30,15 +30,6 @@ type CollectingJobConfig<TItem> = {
    * by default. Settled findings stay listed but never count as selected.
    */
   actionable?: (item: TItem) => boolean;
-};
-
-/**
- * A collecting job's events bring the findings made since the last one, and
- * say how many the run has stored with them.
- */
-type CollectingJobEvent<TItem> = JobEnvelope & {
-  results_total: number;
-  results: TItem[];
 };
 
 /**
@@ -63,27 +54,23 @@ export class CollectingJobState<TItem> extends JobLifecycleState {
   loadError = $state("");
   /** Keys of the groups whose findings are hidden. */
   readonly hidden = new SvelteSet<string>();
-  /** The findings shown, in order, with their positions in `items`. */
-  readonly shown = $derived(
-    this.items.flatMap((item, index) => (this.isShown(item) ? [{ index, item }] : [])),
-  );
+  /** The findings shown, in order. */
+  readonly shown = $derived(this.items.filter((item) => this.isShown(item)));
   /** Every group the findings fall into, with how many each holds. */
   readonly groups = $derived.by(() => {
     const groups: Record<string, ResultGroup> = {};
     for (const item of this.items) {
-      for (const [key, label, server] of this.collecting.groupsOf(item)) {
-        (groups[key] ??= { key, label, count: 0, shown: !this.hidden.has(key), server }).count++;
+      for (const [key, label, tone] of this.collecting.groupsOf(item)) {
+        (groups[key] ??= { key, label, count: 0, shown: !this.hidden.has(key), tone }).count++;
       }
     }
     return orderGroups(Object.values(groups), this.collecting.groupOrder);
   });
 
-  /** The run followed; empty until an event names one. */
-  private runId = "";
   private request: AbortController | null = null;
 
   private readonly collecting: CollectingJobConfig<TItem>;
-  /** Index of the finding toggled last, where a range selection starts. */
+  /** Place of the finding toggled last, where a range selection starts. */
   private anchor: number | null = null;
 
   constructor(config: CollectingJobConfig<TItem>) {
@@ -111,6 +98,11 @@ export class CollectingJobState<TItem> extends JobLifecycleState {
     return this.actionableItems.filter((item) => item.selected);
   }
 
+  /** Name *findings* of the run shown, for a request to act on them. */
+  selection(findings: readonly Selectable<TItem>[]): FindingSelection {
+    return { run_id: this.run_id, findings: findings.map((finding) => finding.place) };
+  }
+
   /** Checked findings that hidden groups keep out of every action for now. */
   get hiddenSelectedCount(): number {
     return this.items.filter(
@@ -129,19 +121,19 @@ export class CollectingJobState<TItem> extends JobLifecycleState {
    * the one toggled last up to this one takes the same new state, like a
    * shift-click.
    */
-  toggle(index: number, extend = false) {
-    const target = this.items[index];
+  toggle(place: number, extend = false) {
+    const target = this.items[place];
     if (!target || !this.isActionable(target)) return;
     const selected = !target.selected;
-    const anchor = extend ? (this.anchor ?? index) : index;
-    const from = Math.min(anchor, index);
-    const to = Math.max(anchor, index);
-    this.items = this.items.map((item, position) =>
-      position >= from && position <= to && this.isActionable(item) && this.isShown(item)
+    const anchor = extend ? (this.anchor ?? place) : place;
+    const from = Math.min(anchor, place);
+    const to = Math.max(anchor, place);
+    this.items = this.items.map((item) =>
+      item.place >= from && item.place <= to && this.isActionable(item) && this.isShown(item)
         ? { ...item, selected }
         : item,
     );
-    this.anchor = index;
+    this.anchor = place;
   }
 
   /** Choose each shown, actionable finding, or clear them all, also those hidden. */
@@ -152,12 +144,9 @@ export class CollectingJobState<TItem> extends JobLifecycleState {
   }
 
   /** Take what an event says, and the findings it brings or leaves to fetch. */
-  override apply(event: CollectingJobEvent<TItem>) {
+  override apply(event: JobEvent) {
+    if (event.run_id !== this.run_id) this.clearFindings();
     super.apply(event);
-    if (event.run_id !== this.runId) {
-      this.clearFindings();
-      this.runId = event.run_id;
-    }
     this.found = event.results_total;
     const missing = this.found - this.items.length;
     if (!this.running) {
@@ -165,7 +154,7 @@ export class CollectingJobState<TItem> extends JobLifecycleState {
       void this.load();
     } else if (!this.loading && missing > 0) {
       if (missing === event.results.length) {
-        this.items = [...this.items, ...this.selectable(event.results)];
+        this.items = [...this.items, ...this.selectable(event.results, this.items.length)];
       } else void this.load();
     }
   }
@@ -188,10 +177,9 @@ export class CollectingJobState<TItem> extends JobLifecycleState {
     this.loadError = "";
     const held = this.items.length;
     try {
-      const result = await getJobResults({ path: { run_id: this.runId }, signal });
+      const result = await getJobResults({ path: { run_id: this.run_id }, signal });
       if (signal.aborted) return;
-      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- The server stores each kind of run's rows as the models its typed events carry, in one untyped list.
-      this.items = this.selectable(result.items as TItem[], this.items);
+      this.items = this.selectable(result.items);
     } catch (error) {
       if (signal.aborted) return;
       this.loadError = errorMessage(error, "Could not load the results. Please retry.");
@@ -209,7 +197,6 @@ export class CollectingJobState<TItem> extends JobLifecycleState {
   private clearFindings() {
     this.request?.abort();
     this.request = null;
-    this.runId = "";
     this.found = 0;
     this.items = [];
     this.hidden.clear();
@@ -219,17 +206,19 @@ export class CollectingJobState<TItem> extends JobLifecycleState {
   }
 
   /**
-   * Mark findings selected as configured. Passing the findings `held` of the
-   * same stored run keeps their checks: a run stores its findings in order,
-   * so the one at a position is the one held there.
+   * Take findings the run stored from the place `first` on. One already held
+   * keeps its check; a new one is selected as configured.
    */
-  private selectable(items: TItem[], held: Selectable<TItem>[] = []): Selectable<TItem>[] {
+  private selectable(found: readonly unknown[], first = 0): Selectable<TItem>[] {
+    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- A run finds what its kind of job looks for, which the API names only as a finding.
+    const items = found as TItem[];
     const preselect = this.collecting.preselect ?? (() => true);
     // New rows shift positions, so a range never starts from an old one.
     this.anchor = null;
     return items.map((item, index) => ({
       ...item,
-      selected: this.isActionable(item) && (held[index]?.selected ?? preselect(item)),
+      place: first + index,
+      selected: this.isActionable(item) && (this.items[first + index]?.selected ?? preselect(item)),
     }));
   }
 }

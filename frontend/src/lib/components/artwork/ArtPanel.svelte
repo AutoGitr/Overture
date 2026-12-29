@@ -1,38 +1,36 @@
 <script lang="ts">
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
-  import type { ArtType, MediaItemRead, TmdbItemPreview } from "../../../generated/rest/types.gen";
-  import { createTitleSeasons } from "../../rest/queries";
-  import { seasonView, type ItemView } from "../../router/routes";
-  import type { CatalogContext } from "../../features/catalogDraft";
+  import { artSlot, slotArtType, slotSeason, type Slot } from "../../utils/artTypes";
+  import {
+    createSubjectSeasons,
+    subjectKey,
+    subjectRecord,
+    type DetailSubject,
+  } from "../../features/detailSubject";
   import type { ArtSlotTarget } from "../../features/tmdbItems";
   import ArtSlotPanel from "./ArtSlotPanel.svelte";
   import DataStatus from "../ui/DataStatus.svelte";
 
   let {
-    item,
-    preview,
-    artType,
-    drillSeasonNum,
-    catalog = null,
-    onview,
+    subject,
+    view,
+    onopen,
   }: {
-    item: MediaItemRead | null;
-    preview: TmdbItemPreview | null;
-    artType: ArtType;
-    drillSeasonNum: number | null;
-    catalog?: CatalogContext | null;
+    subject: DetailSubject;
+    view: Exclude<Slot, "theme" | "seasons">;
     /** Open a season's art, or the list of seasons. */
-    onview: (view: ItemView) => void;
+    onopen: (slot: Slot) => void;
   } = $props();
 
-  let subject = $derived(item ?? preview ?? catalog?.entry);
-  const titleSeasons = createTitleSeasons(() => ({ item, preview, catalog }));
+  let artType = $derived(slotArtType(view));
+  let drillSeasonNum = $derived(slotSeason(view));
+  const titleSeasons = createSubjectSeasons(() => subject);
   const seasonsQuery = titleSeasons.query;
   let seasons = $derived(titleSeasons.seasons);
   let seasonsLoaded = $derived(titleSeasons.loaded);
   let drillSeason = $derived(
     seasons.find((season) => season.season_num === drillSeasonNum) ??
-      (catalog && drillSeasonNum !== null
+      (subject.kind === "catalog" && drillSeasonNum !== null
         ? { season_num: drillSeasonNum, title: `Season ${drillSeasonNum}` }
         : null),
   );
@@ -40,37 +38,28 @@
     seasonsQuery.data?.find((season) => season.season_num === drillSeason?.season_num)?.id ?? null,
   );
 
-  let slot = $derived.by((): ArtSlotTarget | null => {
-    if (catalog) {
+  let target = $derived.by((): ArtSlotTarget | null => {
+    if (subject.kind === "catalog") {
       return {
         kind: "catalog",
         artType,
-        catalog,
+        catalog: subject.catalog,
         seasonNum: drillSeasonNum,
       };
     }
     if (artType === "season_poster" && !drillSeason) return null;
-    if (item) return { kind: "item", artType, itemId: item.id, seasonId };
-    if (!preview) return null;
-    return {
-      kind: "tmdb",
-      artType,
-      mediaType: preview.media_type,
-      tmdbId: preview.tmdb_id,
-      seasonNum: drillSeason?.season_num ?? null,
-    };
+    if (subject.kind === "tmdb") {
+      const { media_type: mediaType, tmdb_id: tmdbId } = subject.preview;
+      return { kind: "tmdb", artType, mediaType, tmdbId, seasonNum: drillSeasonNum };
+    }
+    // A choice is saved into the full record, which follows the summary.
+    return subject.item
+      ? { kind: "item", artType, itemId: subject.item.id, seasonNum: drillSeasonNum, seasonId }
+      : null;
   });
-  let slotKey = $derived(
-    slot?.kind === "item"
-      ? `${slot.itemId}-${artType}-${slot.seasonId ?? ""}`
-      : slot?.kind === "catalog"
-        ? `catalog-${slot.catalog.detail.entry.media_type}-${slot.catalog.detail.entry_key}-${artType}-${slot.seasonNum ?? ""}`
-        : `tmdb-${slot?.mediaType}-${slot?.tmdbId}-${artType}-${slot?.seasonNum ?? ""}`,
-  );
 
   $effect(() => {
-    if (catalog || artType !== "season_poster") return;
-    if (subject && seasonsLoaded && !drillSeason) onview(seasonView(null));
+    if (artType === "season_poster" && seasonsLoaded && !drillSeason) onopen("seasons");
   });
 
   let seasonIndex = $derived(
@@ -84,19 +73,19 @@
   });
 
   function opens(season: { season_num: number } | undefined) {
-    return season && (() => onview(seasonView(season.season_num)));
+    return season && (() => onopen(artSlot("season_poster", season.season_num)));
   }
 </script>
 
 <div class="art-panel">
-  {#if artType === "season_poster" && item}
+  {#if artType === "season_poster" && subject.kind === "item"}
     <DataStatus label="season" query={seasonsQuery} />
   {/if}
-  {#if subject && drillSeason}
+  {#if drillSeason}
     <div class="header-row">
       <nav class="breadcrumbs">
-        <button type="button" class="breadcrumb-link" onclick={() => onview(seasonView(null))}
-          >{subject.title}</button
+        <button type="button" class="breadcrumb-link" onclick={() => onopen("seasons")}
+          >{subjectRecord(subject).title}</button
         >
         <ChevronRight size={12} />
         <span class="breadcrumb-current"
@@ -113,10 +102,10 @@
     </div>
   {/if}
 
-  {#if slot}
+  {#if target}
     <!-- Each slot owns its in-flight requests and transient UI state. -->
-    {#key slotKey}
-      <ArtSlotPanel {slot} {item} />
+    {#key `${subjectKey(subject)}:${view}:${seasonId}`}
+      <ArtSlotPanel slot={target} />
     {/key}
   {/if}
 </div>

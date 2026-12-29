@@ -1,49 +1,32 @@
 """Build coherent process-local realtime snapshots."""
 
-lazy from collections.abc import Awaitable, Collection
 lazy from dataclasses import dataclass
 
-lazy from overture.jobs.slot import ManagedBackgroundJob
-lazy from overture.media_servers.health import MediaServerHealth
-lazy from overture.media_servers.registry import ProviderRegistry
+lazy from overture.jobs.registry import Jobs
+lazy from overture.media_servers.registry import Provider, ProviderRegistry
 lazy from overture.schemas.media_server import MediaServerStatus
-lazy from overture.schemas.realtime import RealtimeJobSnapshot, RealtimeSnapshot
+lazy from overture.schemas.realtime import RealtimeSnapshot
 lazy from overture.services.catalog.service import CatalogService
 lazy from overture.services.downloads.queue import DownloadQueue
 lazy from overture.utils.time import utc_now
 
 
-def _job_snapshot(job: ManagedBackgroundJob) -> RealtimeJobSnapshot | None:
-    """Return the current running view or latest terminal view for one job slot."""
-    snapshot = job.resume_snapshot or job.final_snapshot
-    if snapshot is None:
-        return None
-    return RealtimeJobSnapshot(
-        event=snapshot.event,
-        data=snapshot.payload.model_dump(mode="json"),
-    )
-
-
-def media_server_status(
-    server_id: int, title: str, health: MediaServerHealth
-) -> MediaServerStatus:
+def media_server_status(provider: Provider) -> MediaServerStatus:
     """Return the public form of one media server's health."""
+    health = provider.health.current
     return MediaServerStatus(
-        server_id=server_id, title=title, state=health.state, message=health.message
+        server_id=provider.server_id,
+        title=provider.server.title,
+        state=health.state,
+        message=health.message,
     )
 
 
 @dataclass(slots=True, frozen=True)
 class RealtimeSnapshotBuilder:
-    """Capture one realtime snapshot without holding the event lock over I/O.
+    """Builds what a client is sent as it connects: everything events change."""
 
-    Reading the download queue and the catalog status are round trips; the
-    job slots are process-local dictionaries. Capturing the latter with
-    the watermark keeps later events replayable, while reading the former
-    outside the lock keeps jobs free to publish progress.
-    """
-
-    jobs: Collection[ManagedBackgroundJob]
+    jobs: Jobs
     provider_registry: ProviderRegistry
     app_version: str
     #: The app's ``TZ``, which every time is shown in.
@@ -51,31 +34,21 @@ class RealtimeSnapshotBuilder:
     downloads: DownloadQueue
     catalog: CatalogService
 
-    def capture(self, epoch: str, sequence: int) -> Awaitable[RealtimeSnapshot]:
-        """Read the process-local state now; awaiting the result reads the rest."""
-        jobs = [
-            snapshot
-            for job in self.jobs
-            if (snapshot := _job_snapshot(job)) is not None
-        ]
+    async def capture(self, epoch: str, sequence: int) -> RealtimeSnapshot:
+        """Read the process-local state, and only then what has to be waited for."""
+        jobs = [slot.latest for slot in self.jobs if slot.latest is not None]
         media_servers = [
-            media_server_status(
-                provider.server_id, provider.server.title, provider.health.current
-            )
+            media_server_status(provider)
             for provider in self.provider_registry.providers()
         ]
-
-        async def read_rest() -> RealtimeSnapshot:
-            return RealtimeSnapshot(
-                epoch=epoch,
-                sequence=sequence,
-                app_version=self.app_version,
-                timezone=self.timezone,
-                jobs=jobs,
-                media_servers=media_servers,
-                downloads=await self.downloads.snapshot_events(),
-                catalog_status=await self.catalog.get_status(),
-                server_time=utc_now(),
-            )
-
-        return read_rest()
+        return RealtimeSnapshot(
+            epoch=epoch,
+            sequence=sequence,
+            app_version=self.app_version,
+            timezone=self.timezone,
+            jobs=jobs,
+            media_servers=media_servers,
+            downloads=[download.event for download in self.downloads.active],
+            catalog_status=await self.catalog.get_status(),
+            server_time=utc_now(),
+        )

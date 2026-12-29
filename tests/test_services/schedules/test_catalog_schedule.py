@@ -1,24 +1,20 @@
 """Catalog and schedule helper coverage."""
 
 lazy import asyncio
-lazy from collections.abc import AsyncGenerator
-lazy from contextlib import asynccontextmanager
 lazy from datetime import UTC, datetime
 lazy from pathlib import Path
-lazy from typing import override
 
 lazy import pytest
-lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy import overture.services.catalog.service as service_module
 lazy from overture.config import Settings
 lazy from overture.db.ledger import read_asset
-lazy from overture.db.models.catalog import CatalogItem
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.settings import SETTINGS_ROW_ID, AppSettings
 lazy from overture.db.session import Database
-lazy from overture.domain import ArtType, AssetStatus, MediaType, ServerAsset
-lazy from overture.jobs.runner import JobContext
+lazy from overture.domain import ArtType, AssetStatus, JobKind, MediaType, ServerAsset
+lazy from overture.jobs.registry import Jobs
+lazy from overture.jobs.runner import ManagedJob
 lazy from overture.schemas.art import ArtCandidate
 lazy from overture.schemas.catalog import CatalogSyncStats
 lazy from overture.services.catalog.lookup import (
@@ -31,109 +27,25 @@ lazy from overture.services.catalog.remote import (
 lazy from overture.services.catalog.service import CatalogService
 lazy from overture.services.needs import AssetNeeds
 lazy from overture.services.schedules.scheduler import (
-    ScheduledJobInfo,
     SchedulerService,
 )
 lazy from overture.services.schedules.store import (
     BackupPayload,
     CatalogPayload,
     Schedule,
-    ScheduleSpec,
 )
 lazy from overture.utils.cron import validate_cron_expression
+lazy from tests.helpers.factories import catalog_entry
 lazy from tests.helpers.publishers import NullEventPublisher
-lazy from tests.helpers.runtime_helpers import NoopProviderRegistry, database_for
+lazy from tests.helpers.runtime_helpers import NoopProviderRegistry, RecordingPublisher
+lazy from tests.helpers.schedules import ManualScheduler
 
 
 class TestCatalogHelper:
-    async def test_set_enabled_returns_scheduler_next_run(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        *,
-        app_config: Settings,
-    ) -> None:
-        class _Session:
-            def in_transaction(self) -> bool:
-                return False
-
-            async def commit(self) -> None:
-                pass
-
-            async def rollback(self) -> None:
-                pass
-
-        @asynccontextmanager
-        async def session_factory() -> AsyncGenerator[_Session]:
-            yield _Session()
-
-        async def fake_save(
-            _session: AsyncSession,
-            _spec: ScheduleSpec[CatalogPayload],
-            *,
-            enabled: bool,
-            **_kwargs: object,
-        ) -> Schedule[CatalogPayload]:
-            return Schedule(
-                enabled=enabled,
-                cron_expression="0 3 * * *",
-                payload=CatalogPayload(),
-                updated_at=None,
-            )
-
-        database = database_for(session_factory)
-        needs = AssetNeeds(
-            database=database,
-            provider_registry=NoopProviderRegistry(),
-        )
-        service = CatalogService(
-            app_version="1.0.0",
-            scheduler=SchedulerService(app_config=app_config),
-            publisher=NullEventPublisher(),
-            app_config=app_config,
-            database=database,
-            config_dir=tmp_path,
-            needs=needs,
-        )
-        monkeypatch.setattr(service_module, "save_schedule", fake_save)
-
-        def fake_schedule_job(_schedule: object) -> None:
-            return None
-
-        monkeypatch.setattr(service, "_schedule_job", fake_schedule_job)
-
-        def job_info(_job_id: str) -> ScheduledJobInfo:
-            return ScheduledJobInfo(
-                enabled=True, next_run=datetime(2026, 6, 1, 3, tzinfo=UTC)
-            )
-
-        monkeypatch.setattr(service.scheduler, "job_info", job_info)
-
-        async def noop_apply() -> None:
-            return None
-
-        monkeypatch.setattr(needs, "apply_all", noop_apply)
-
-        status = await service.set_enabled(enabled=True)
-
-        assert status.next_run == datetime(2026, 6, 1, 3, tzinfo=UTC)
-
     async def test_set_enabled_updates_asset_needs_and_broadcasts(
         self, tmp_path: Path, *, app_config: Settings, database: Database
     ) -> None:
-        events: list[tuple[str, object]] = []
-
-        class RecordingPublisher(NullEventPublisher):
-            @override
-            async def broadcast(
-                self,
-                event: str,
-                payload: object = None,
-                *,
-                before_publish: object = None,
-            ) -> None:
-                events.append((event, payload))
-
+        publisher = RecordingPublisher()
         async with database.write_session() as session:
             session.add(AppSettings(id=SETTINGS_ROW_ID, overturedb_no_theme=True))
             session.add(
@@ -145,8 +57,7 @@ class TestCatalogHelper:
                 )
             )
             session.add(
-                CatalogItem(
-                    media_type=MediaType.MOVIE,
+                catalog_entry(
                     title="Arrival",
                     tmdb_id=329865,
                     no_theme=True,
@@ -156,7 +67,8 @@ class TestCatalogHelper:
         service = CatalogService(
             app_version="1.0.0",
             scheduler=SchedulerService(app_config=app_config),
-            publisher=RecordingPublisher(),
+            jobs=Jobs(publisher, database=database),
+            publisher=publisher,
             app_config=app_config,
             database=database,
             config_dir=tmp_path,
@@ -165,28 +77,25 @@ class TestCatalogHelper:
                 provider_registry=NoopProviderRegistry(),
             ),
         )
-        try:
-            disabled = await service.set_enabled(enabled=False)
-            assert disabled.enabled is False
-            async with database.read_session() as session:
-                item = await session.get(MediaItem, 1)
-                assert item is not None
-                theme = read_asset(item, ServerAsset.THEME)
-                assert (theme.needed, theme.status) == (True, AssetStatus.MISSING)
+        disabled = await service.set_enabled(enabled=False)
+        assert disabled.enabled is False
+        async with database.read_session() as session:
+            item = await session.get(MediaItem, 1)
+            assert item is not None
+            theme = read_asset(item, ServerAsset.THEME)
+            assert (theme.needed, theme.status) == (True, AssetStatus.MISSING)
 
-            enabled = await service.set_enabled(enabled=True)
-            assert enabled.enabled is True
-            async with database.read_session() as session:
-                item = await session.get(MediaItem, 1)
-                assert item is not None
-                theme = read_asset(item, ServerAsset.THEME)
-                assert (theme.needed, theme.status) == (False, AssetStatus.COMPLETE)
-            assert [name for name, _ in events] == [
-                "catalog.updated",
-                "catalog.updated",
-            ]
-        finally:
-            await service.stop()
+        enabled = await service.set_enabled(enabled=True)
+        assert enabled.enabled is True
+        async with database.read_session() as session:
+            item = await session.get(MediaItem, 1)
+            assert item is not None
+            theme = read_asset(item, ServerAsset.THEME)
+            assert (theme.needed, theme.status) == (False, AssetStatus.COMPLETE)
+        assert publisher.names() == [
+            "catalog.updated",
+            "catalog.updated",
+        ]
 
     def test_candidate_shape_and_status_projection(
         self, tmp_path: Path, *, app_config: Settings, database: Database
@@ -204,6 +113,7 @@ class TestCatalogHelper:
         service = CatalogService(
             app_version="1.0.0",
             scheduler=SchedulerService(app_config=app_config),
+            jobs=Jobs(NullEventPublisher(), database=database),
             publisher=NullEventPublisher(),
             app_config=app_config,
             database=database,
@@ -213,21 +123,18 @@ class TestCatalogHelper:
                 provider_registry=NoopProviderRegistry(),
             ),
         )
-        try:
-            status = service.status_from_schedule(
-                Schedule(
-                    enabled=True,
-                    cron_expression="0 0 * * *",
-                    payload=CatalogPayload(
-                        last_synced_at=datetime(2026, 1, 1, tzinfo=UTC),
-                        last_status="success",
-                        last_stats=CatalogSyncStats(items=4),
-                    ),
-                    updated_at=None,
-                )
+        status = service.status_from_schedule(
+            Schedule(
+                enabled=True,
+                cron_expression="0 0 * * *",
+                payload=CatalogPayload(
+                    last_synced_at=datetime(2026, 1, 1, tzinfo=UTC),
+                    last_status="success",
+                    last_stats=CatalogSyncStats(items=4),
+                ),
+                updated_at=None,
             )
-        finally:
-            asyncio.run(service.stop())
+        )
 
         assert status.enabled is True
         assert status.repo_url == OVERTUREDB_REPO_URL
@@ -303,6 +210,7 @@ async def test_a_first_start_syncs_the_catalog_overturedb_starts_enabled_with(
     service = CatalogService(
         app_version="1.0.0",
         scheduler=SchedulerService(app_config=app_config),
+        jobs=Jobs(NullEventPublisher(), database=database),
         publisher=NullEventPublisher(),
         app_config=app_config,
         database=database,
@@ -335,32 +243,35 @@ async def test_a_scheduled_sync_is_skipped_while_one_runs(
     database: Database,
 ) -> None:
     caplog.set_level("INFO")
-    scheduler = SchedulerService(app_config=app_config)
+    scheduler = ManualScheduler(app_config=app_config)
     service = CatalogService(
         app_version="1.0.0",
         config_dir=tmp_path,
         scheduler=scheduler,
+        jobs=Jobs(NullEventPublisher(), database=database),
         publisher=NullEventPublisher(),
         app_config=app_config,
         database=database,
         needs=AssetNeeds(database=database, provider_registry=NoopProviderRegistry()),
     )
     release = asyncio.Event()
-    started_by: list[str | None] = []
+    started, started_by = asyncio.Event(), list[str | None]()
 
-    async def held(context: JobContext) -> None:
+    async def held(context: ManagedJob) -> None:
         started_by.append(context.schedule)
+        started.set()
         await release.wait()
 
     monkeypatch.setattr(service, "run_sync", held)
 
     await service.set_enabled(enabled=True)
-    await scheduler.trigger_job("catalog_sync")
+    await scheduler.run("catalog_sync")
     assert "already running" not in caplog.text
-    await scheduler.trigger_job("catalog_sync")
+    await scheduler.run("catalog_sync")
     assert "already running" in caplog.text
+    await started.wait()
     # Its events name the schedule, which "Scheduled runs only" rules look for.
     assert started_by == ["Automatic sync"]
 
     release.set()
-    await service.job.wait_idle()
+    await service.jobs[JobKind.CATALOG_SYNC].wait_idle()

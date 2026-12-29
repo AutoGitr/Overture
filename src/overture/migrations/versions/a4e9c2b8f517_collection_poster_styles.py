@@ -85,15 +85,6 @@ def _split_posters(entry: dict[str, Any]) -> None:
     entry["poster_url_overlay"] = entry.pop("consistent_poster_url", None)
 
 
-def _join_posters(entry: dict[str, Any]) -> None:
-    entry["poster_url"] = entry.pop("poster_url_individual")
-    # The previous revision has one consistent poster, the overlay layout's, so
-    # a matte poster has nowhere to go.
-    del entry["poster_url_matte"]
-    if (overlay := entry.pop("poster_url_overlay")) is not None:
-        entry["consistent_poster_url"] = overlay
-
-
 def upgrade() -> None:
     _update_policies(
         before=_OLD_STYLES,
@@ -107,18 +98,3 @@ def upgrade() -> None:
             "consistent_poster_url", new_column_name="poster_url_overlay"
         )
     _convert_drafts(_split_posters)
-
-
-def downgrade() -> None:
-    _convert_drafts(_join_posters)
-    with op.batch_alter_table("catalog_collections") as batch:
-        batch.alter_column("poster_url_individual", new_column_name="poster_url")
-        batch.drop_column("poster_url_matte")
-        batch.alter_column(
-            "poster_url_overlay", new_column_name="consistent_poster_url"
-        )
-    _update_policies(
-        before=_NEW_STYLES,
-        after=_OLD_STYLES,
-        replacements=(("matte", "consistent"), ("overlay", "consistent")),
-    )

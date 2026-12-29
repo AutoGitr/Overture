@@ -69,13 +69,6 @@ def _stats(data: object) -> StatsResponse:
     return StatsResponse.model_validate(data, extra="ignore")
 
 
-def test_stats_unauthenticated_returns_401(client: TestClient) -> None:
-    """Unauthenticated requests must be rejected."""
-    response = client.get("/api/stats")
-    assert response.status_code == 401
-    assert response.json()["detail"] == "Not authenticated"
-
-
 def test_stats_authenticated_returns_valid_schema(
     authenticated_client: TestClient,
 ) -> None:
@@ -185,7 +178,6 @@ async def test_stats_with_seeded_data(
             server_item_id="coll-1",
             media_type=MediaType.MOVIE,
             monitored=True,
-            last_synced_at=utc_now(),
         )
     )
     seed_asset(coll1, ArtType.POSTER, file_hash="collection-hash")

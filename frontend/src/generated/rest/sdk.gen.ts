@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AdoptCollectionData, AdoptCollectionErrors, AdoptCollectionResponses, ApplyArtSetData, ApplyArtSetErrors, ApplyArtSetResponses, ApplyCollectionArtSetData, ApplyCollectionArtSetErrors, ApplyCollectionArtSetResponses, AuthConfigData, AuthConfigResponses, BulkOperateCollectionsData, BulkOperateCollectionsErrors, BulkOperateCollectionsResponses, BulkOperateItemsData, BulkOperateItemsErrors, BulkOperateItemsResponses, BulkSetCollectionMonitoredData, BulkSetCollectionMonitoredErrors, BulkSetCollectionMonitoredResponses, CheckConnectivityData, CheckConnectivityErrors, CheckConnectivityResponses, ClearJobSnapshotData, ClearJobSnapshotErrors, ClearJobSnapshotResponses, CreateApiKeyData, CreateApiKeyErrors, CreateApiKeyResponses, CreateAssetsScheduleData, CreateAssetsScheduleErrors, CreateAssetsScheduleResponses, CreateBackupData, CreateBackupErrors, CreateBackupResponses, CreateCollectionData, CreateCollectionErrors, CreateCollectionResponses, CreateSavedFilterData, CreateSavedFilterErrors, CreateSavedFilterResponses, CreateSyncScheduleData, CreateSyncScheduleErrors, CreateSyncScheduleResponses, DeleteApiKeyData, DeleteApiKeyErrors, DeleteApiKeyResponses, DeleteAssetsData, DeleteAssetsErrors, DeleteAssetsResponses, DeleteAssetsScheduleData, DeleteAssetsScheduleErrors, DeleteAssetsScheduleResponses, DeleteCollectionData, DeleteCollectionErrors, DeleteCollectionGroupData, DeleteCollectionGroupErrors, DeleteCollectionGroupResponses, DeleteCollectionResponses, DeleteItemData, DeleteItemErrors, DeleteItemResponses, DeleteSavedFilterData, DeleteSavedFilterErrors, DeleteSavedFilterResponses, DeleteSyncScheduleData, DeleteSyncScheduleErrors, DeleteSyncScheduleResponses, DiscardCatalogDraftData, DiscardCatalogDraftErrors, DiscardCatalogDraftResponses, DiscardCatalogDraftsData, DiscardCatalogDraftsErrors, DiscardCatalogDraftsResponses, ExportCatalogSelectionsData, ExportCatalogSelectionsErrors, ExportCatalogSelectionsResponses, ExportCollectionPresetData, ExportCollectionPresetErrors, ExportCollectionPresetResponses, FixAuditFindingsData, FixAuditFindingsErrors, FixAuditFindingsResponses, GetArtSetData, GetArtSetErrors, GetArtSetResponses, GetArtSourcesData, GetArtSourcesErrors, GetArtSourcesResponses, GetBackupScheduleData, GetBackupScheduleErrors, GetBackupScheduleResponses, GetCatalogCollectionIssueData, GetCatalogCollectionIssueErrors, GetCatalogCollectionIssueResponses, GetCatalogCollectionRecordData, GetCatalogCollectionRecordErrors, GetCatalogCollectionRecordResponses, GetCatalogCountsData, GetCatalogCountsErrors, GetCatalogCountsResponses, GetCatalogEntryData, GetCatalogEntryErrors, GetCatalogEntryRecordData, GetCatalogEntryRecordErrors, GetCatalogEntryRecordResponses, GetCatalogEntryResponses, GetCatalogItemIssueData, GetCatalogItemIssueErrors, GetCatalogItemIssueResponses, GetCatalogRecordData, GetCatalogRecordErrors, GetCatalogRecordResponses, GetCatalogSourcesData, GetCatalogSourcesErrors, GetCatalogSourcesResponses, GetCatalogStatusData, GetCatalogStatusErrors, GetCatalogStatusResponses, GetCollectionArrOptionsData, GetCollectionArrOptionsErrors, GetCollectionArrOptionsResponses, GetCollectionArtSetData, GetCollectionArtSetErrors, GetCollectionArtSetResponses, GetCollectionArtSourcesData, GetCollectionArtSourcesErrors, GetCollectionArtSourcesResponses, GetCollectionCapabilitiesData, GetCollectionCapabilitiesErrors, GetCollectionCapabilitiesResponses, GetCollectionData, GetCollectionDefaultsData, GetCollectionDefaultsErrors, GetCollectionDefaultsResponses, GetCollectionErrors, GetCollectionGroupPolicyData, GetCollectionGroupPolicyErrors, GetCollectionGroupPolicyResponses, GetCollectionMissingData, GetCollectionMissingErrors, GetCollectionMissingResponses, GetCollectionRecordData, GetCollectionRecordErrors, GetCollectionRecordResponses, GetCollectionResponses, GetCollectionThemeData, GetCollectionThemeErrors, GetCollectionThemeResponses, GetFolderRootsData, GetFolderRootsErrors, GetFolderRootsResponses, GetGeneratedCollectionArtData, GetGeneratedCollectionArtErrors, GetGeneratedCollectionArtResponses, GetItemData, GetItemErrors, GetItemRecordData, GetItemRecordErrors, GetItemRecordResponses, GetItemResponses, GetJobLogData, GetJobLogErrors, GetJobLogResponses, GetJobResultsData, GetJobResultsErrors, GetJobResultsResponses, GetLibrariesData, GetLibrariesErrors, GetLibrariesResponses, GetLibraryFilterCapabilitiesData, GetLibraryFilterCapabilitiesErrors, GetLibraryFilterCapabilitiesResponses, GetNotificationsData, GetNotificationsErrors, GetNotificationsResponses, GetPresetIssueData, GetPresetIssueErrors, GetPresetIssueResponses, GetRealtimeSnapshotData, GetRealtimeSnapshotErrors, GetRealtimeSnapshotResponses, GetRemovalOptionsData, GetRemovalOptionsErrors, GetRemovalOptionsResponses, GetSeasonsData, GetSeasonsErrors, GetSeasonsResponses, GetServerWebLinksData, GetServerWebLinksErrors, GetServerWebLinksResponses, GetSettingsData, GetSettingsErrors, GetSettingsResponses, GetStatsData, GetStatsErrors, GetStatsResponses, GetSyncStatusData, GetSyncStatusErrors, GetSyncStatusResponses, GetTmdbArtSourcesData, GetTmdbArtSourcesErrors, GetTmdbArtSourcesResponses, GetTmdbCatalogSourcesData, GetTmdbCatalogSourcesErrors, GetTmdbCatalogSourcesResponses, GetTmdbCollectionData, GetTmdbCollectionErrors, GetTmdbCollectionResponses, GetTmdbItemData, GetTmdbItemErrors, GetTmdbItemResponses, HealthData, HealthResponses, ListApiKeysData, ListApiKeysErrors, ListApiKeysResponses, ListArtSetsData, ListArtSetsErrors, ListArtSetsResponses, ListAssetsSchedulesData, ListAssetsSchedulesErrors, ListAssetsSchedulesResponses, ListBackupsData, ListBackupsErrors, ListBackupsResponses, ListCatalogEntriesData, ListCatalogEntriesErrors, ListCatalogEntriesResponses, ListCollectionArtSetsData, ListCollectionArtSetsErrors, ListCollectionArtSetsResponses, ListCollectionFieldValuesData, ListCollectionFieldValuesErrors, ListCollectionFieldValuesResponses, ListCollectionGroupsData, ListCollectionGroupsErrors, ListCollectionGroupsResponses, ListCollectionPresetsData, ListCollectionPresetsErrors, ListCollectionPresetsResponses, ListCollectionsData, ListCollectionsErrors, ListCollectionsResponses, ListItemsData, ListItemsErrors, ListItemsResponses, ListPresetUsesData, ListPresetUsesErrors, ListPresetUsesResponses, ListRadarrTagsData, ListRadarrTagsErrors, ListRadarrTagsResponses, ListSavedFiltersData, ListSavedFiltersErrors, ListSavedFiltersResponses, ListServerLibrariesData, ListServerLibrariesErrors, ListServerLibrariesResponses, ListSonarrTagsData, ListSonarrTagsErrors, ListSonarrTagsResponses, ListSyncSchedulesData, ListSyncSchedulesErrors, ListSyncSchedulesResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutResponses, MatchArtData, MatchArtErrors, MatchArtResponses, MatchCollectionArtData, MatchCollectionArtErrors, MatchCollectionArtResponses, MatchLibraryFilterData, MatchLibraryFilterErrors, MatchLibraryFilterResponses, MeData, MeResponses, OidcCallbackData, OidcCallbackErrors, OidcCallbackResponses, OidcLoginData, OidcLoginErrors, OidcLoginResponses, OrphanCollectionData, OrphanCollectionErrors, OrphanCollectionResponses, PlanCollectionAdoptionData, PlanCollectionAdoptionErrors, PlanCollectionAdoptionResponses, PreviewCollectionData, PreviewCollectionErrors, PreviewCollectionResponses, PreviewCollectionSetData, PreviewCollectionSetErrors, PreviewCollectionSetResponses, ProxyCollectionImageData, ProxyCollectionImageErrors, ProxyCollectionImageResponses, ProxyItemProviderArtData, ProxyItemProviderArtErrors, ProxyItemProviderArtResponses, ProxySeasonProviderArtData, ProxySeasonProviderArtErrors, ProxySeasonProviderArtResponses, ReadCollectionPresetFileData, ReadCollectionPresetFileErrors, ReadCollectionPresetFileResponses, ReadyData, ReadyErrors, ReadyResponses, RecommendCollectionKindData, RecommendCollectionKindErrors, RecommendCollectionKindResponses, RecordPresetUseData, RecordPresetUseErrors, RecordPresetUseResponses, RemoveAllArtData, RemoveAllArtErrors, RemoveAllArtResponses, RemoveAllCollectionArtData, RemoveAllCollectionArtErrors, RemoveAllCollectionArtResponses, RemoveArtData, RemoveArtErrors, RemoveArtResponses, RemoveCollectionArtData, RemoveCollectionArtErrors, RemoveCollectionArtResponses, RemoveCollectionThemeData, RemoveCollectionThemeErrors, RemoveCollectionThemeResponses, RemoveThemeData, RemoveThemeErrors, RemoveThemeResponses, RenameAssetsData, RenameAssetsErrors, RenameAssetsResponses, RenameCollectionGroupData, RenameCollectionGroupErrors, RenameCollectionGroupResponses, RequestCollectionMissingData, RequestCollectionMissingErrors, RequestCollectionMissingResponses, ReviewPresetUseData, ReviewPresetUseErrors, ReviewPresetUseResponses, RunAssetsScheduleData, RunAssetsScheduleErrors, RunAssetsScheduleResponses, RunSyncData, RunSyncErrors, RunSyncResponses, RunSyncScheduleData, RunSyncScheduleErrors, RunSyncScheduleResponses, SaveArtData, SaveArtErrors, SaveArtResponses, SaveCatalogDraftData, SaveCatalogDraftErrors, SaveCatalogDraftResponses, SaveCollectionArtData, SaveCollectionArtErrors, SaveCollectionArtResponses, SaveCollectionGroupPolicyData, SaveCollectionGroupPolicyErrors, SaveCollectionGroupPolicyResponses, SaveTmdbArtData, SaveTmdbArtErrors, SaveTmdbArtResponses, SearchMdblistListsData, SearchMdblistListsErrors, SearchMdblistListsResponses, SearchTmdbData, SearchTmdbErrors, SearchTmdbPeopleData, SearchTmdbPeopleErrors, SearchTmdbPeopleResponses, SearchTmdbResponses, SearchYoutubeData, SearchYoutubeErrors, SearchYoutubeResponses, SelectThemeData, SelectThemeErrors, SelectThemeResponses, SelectTmdbThemeData, SelectTmdbThemeErrors, SelectTmdbThemeResponses, SendTestNotificationData, SendTestNotificationErrors, SendTestNotificationResponses, ServeCollectionLocalImageData, ServeCollectionLocalImageErrors, ServeCollectionLocalImageResponses, ServeLocalImageData, ServeLocalImageErrors, ServeLocalImageResponses, ServeLocalSeasonImageData, ServeLocalSeasonImageErrors, ServeLocalSeasonImageResponses, SetCatalogEnabledData, SetCatalogEnabledErrors, SetCatalogEnabledResponses, SetCollectionMembersData, SetCollectionMembersErrors, SetCollectionMembersResponses, SetCollectionMonitoredData, SetCollectionMonitoredErrors, SetCollectionMonitoredResponses, SetCollectionThemeData, SetCollectionThemeErrors, SetCollectionThemeResponses, SetMonitoredData, SetMonitoredErrors, SetMonitoredResponses, StartAssetsData, StartAssetsErrors, StartAssetsResponses, StartAuditData, StartAuditErrors, StartAuditResponses, StartScanData, StartScanErrors, StartScanResponses, StopAssetsData, StopAssetsErrors, StopAssetsResponses, StopAuditData, StopAuditErrors, StopAuditFixData, StopAuditFixErrors, StopAuditFixResponses, StopAuditResponses, StopScanData, StopScanErrors, StopScanResponses, StopSyncData, StopSyncErrors, StopSyncResponses, SyncCatalogNowData, SyncCatalogNowErrors, SyncCatalogNowResponses, UpdateAssetsScheduleData, UpdateAssetsScheduleErrors, UpdateAssetsScheduleResponses, UpdateBackupScheduleData, UpdateBackupScheduleErrors, UpdateBackupScheduleResponses, UpdateCollectionData, UpdateCollectionErrors, UpdateCollectionResponses, UpdateNotificationsData, UpdateNotificationsErrors, UpdateNotificationsResponses, UpdateSavedFilterData, UpdateSavedFilterErrors, UpdateSavedFilterResponses, UpdateSettingsData, UpdateSettingsErrors, UpdateSettingsResponses, UpdateSyncScheduleData, UpdateSyncScheduleErrors, UpdateSyncScheduleResponses, UploadArtData, UploadArtErrors, UploadArtResponses } from './types.gen';
+import type { AdoptCollectionData, AdoptCollectionErrors, AdoptCollectionResponses, ApplyArtSetData, ApplyArtSetErrors, ApplyArtSetResponses, ApplyCollectionArtSetData, ApplyCollectionArtSetErrors, ApplyCollectionArtSetResponses, AuthConfigData, AuthConfigResponses, BulkOperateCollectionsData, BulkOperateCollectionsErrors, BulkOperateCollectionsResponses, CheckConnectivityData, CheckConnectivityErrors, CheckConnectivityResponses, ClearJobSnapshotData, ClearJobSnapshotErrors, ClearJobSnapshotResponses, CreateApiKeyData, CreateApiKeyErrors, CreateApiKeyResponses, CreateBackupData, CreateBackupErrors, CreateBackupResponses, CreateCollectionData, CreateCollectionErrors, CreateCollectionResponses, CreateSavedFilterData, CreateSavedFilterErrors, CreateSavedFilterResponses, CreateScheduleData, CreateScheduleErrors, CreateScheduleResponses, DeleteApiKeyData, DeleteApiKeyErrors, DeleteApiKeyResponses, DeleteAssetsData, DeleteAssetsErrors, DeleteAssetsResponses, DeleteCollectionData, DeleteCollectionErrors, DeleteCollectionGroupData, DeleteCollectionGroupErrors, DeleteCollectionGroupResponses, DeleteCollectionResponses, DeleteSavedFilterData, DeleteSavedFilterErrors, DeleteSavedFilterResponses, DeleteScheduleData, DeleteScheduleErrors, DeleteScheduleResponses, DiscardCatalogDraftData, DiscardCatalogDraftErrors, DiscardCatalogDraftResponses, DiscardCatalogDraftsData, DiscardCatalogDraftsErrors, DiscardCatalogDraftsResponses, ExportCatalogSelectionsData, ExportCatalogSelectionsErrors, ExportCatalogSelectionsResponses, ExportCollectionPresetData, ExportCollectionPresetErrors, ExportCollectionPresetResponses, FixAuditFindingsData, FixAuditFindingsErrors, FixAuditFindingsResponses, GetArtSetData, GetArtSetErrors, GetArtSetResponses, GetArtSourcesData, GetArtSourcesErrors, GetArtSourcesResponses, GetBackupScheduleData, GetBackupScheduleErrors, GetBackupScheduleResponses, GetCatalogCollectionIssueData, GetCatalogCollectionIssueErrors, GetCatalogCollectionIssueResponses, GetCatalogCountsData, GetCatalogCountsErrors, GetCatalogCountsResponses, GetCatalogEntryData, GetCatalogEntryErrors, GetCatalogEntryResponses, GetCatalogItemIssueData, GetCatalogItemIssueErrors, GetCatalogItemIssueResponses, GetCatalogStatusData, GetCatalogStatusErrors, GetCatalogStatusResponses, GetCollectionArrOptionsData, GetCollectionArrOptionsErrors, GetCollectionArrOptionsResponses, GetCollectionArtSetData, GetCollectionArtSetErrors, GetCollectionArtSetResponses, GetCollectionArtSourcesData, GetCollectionArtSourcesErrors, GetCollectionArtSourcesResponses, GetCollectionCapabilitiesData, GetCollectionCapabilitiesErrors, GetCollectionCapabilitiesResponses, GetCollectionData, GetCollectionDefaultsData, GetCollectionDefaultsErrors, GetCollectionDefaultsResponses, GetCollectionErrors, GetCollectionGroupPolicyData, GetCollectionGroupPolicyErrors, GetCollectionGroupPolicyResponses, GetCollectionMissingData, GetCollectionMissingErrors, GetCollectionMissingResponses, GetCollectionRecordData, GetCollectionRecordErrors, GetCollectionRecordResponses, GetCollectionResponses, GetFolderRootsData, GetFolderRootsErrors, GetFolderRootsResponses, GetGeneratedCollectionArtData, GetGeneratedCollectionArtErrors, GetGeneratedCollectionArtResponses, GetItemData, GetItemErrors, GetItemRecordData, GetItemRecordErrors, GetItemRecordResponses, GetItemResponses, GetJobLogData, GetJobLogErrors, GetJobLogResponses, GetJobResultsData, GetJobResultsErrors, GetJobResultsResponses, GetLibrariesData, GetLibrariesErrors, GetLibrariesResponses, GetLibraryFilterCapabilitiesData, GetLibraryFilterCapabilitiesErrors, GetLibraryFilterCapabilitiesResponses, GetNotificationsData, GetNotificationsErrors, GetNotificationsResponses, GetPresetIssueData, GetPresetIssueErrors, GetPresetIssueResponses, GetRealtimeSnapshotData, GetRealtimeSnapshotErrors, GetRealtimeSnapshotResponses, GetRemovalOptionsData, GetRemovalOptionsErrors, GetRemovalOptionsResponses, GetSeasonsData, GetSeasonsErrors, GetSeasonsResponses, GetServerWebLinksData, GetServerWebLinksErrors, GetServerWebLinksResponses, GetSettingsData, GetSettingsErrors, GetSettingsResponses, GetStatsData, GetStatsErrors, GetStatsResponses, GetTmdbArtSourcesData, GetTmdbArtSourcesErrors, GetTmdbArtSourcesResponses, GetTmdbCollectionData, GetTmdbCollectionErrors, GetTmdbCollectionResponses, GetTmdbItemData, GetTmdbItemErrors, GetTmdbItemResponses, HealthData, HealthResponses, ListApiKeysData, ListApiKeysErrors, ListApiKeysResponses, ListArrTagsData, ListArrTagsErrors, ListArrTagsResponses, ListArtSetsData, ListArtSetsErrors, ListArtSetsResponses, ListBackupsData, ListBackupsErrors, ListBackupsResponses, ListCatalogEntriesData, ListCatalogEntriesErrors, ListCatalogEntriesResponses, ListCollectionArtSetsData, ListCollectionArtSetsErrors, ListCollectionArtSetsResponses, ListCollectionFieldValuesData, ListCollectionFieldValuesErrors, ListCollectionFieldValuesResponses, ListCollectionGroupsData, ListCollectionGroupsErrors, ListCollectionGroupsResponses, ListCollectionPresetsData, ListCollectionPresetsErrors, ListCollectionPresetsResponses, ListCollectionsData, ListCollectionsErrors, ListCollectionsResponses, ListItemsData, ListItemsErrors, ListItemsResponses, ListPresetUsesData, ListPresetUsesErrors, ListPresetUsesResponses, ListSavedFiltersData, ListSavedFiltersErrors, ListSavedFiltersResponses, ListSchedulesData, ListSchedulesErrors, ListSchedulesResponses, ListServerLibrariesData, ListServerLibrariesErrors, ListServerLibrariesResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutResponses, MatchArtData, MatchArtErrors, MatchArtResponses, MatchCollectionArtData, MatchCollectionArtErrors, MatchCollectionArtResponses, MatchLibraryFilterData, MatchLibraryFilterErrors, MatchLibraryFilterResponses, MeData, MeResponses, OidcCallbackData, OidcCallbackErrors, OidcCallbackResponses, OidcLoginData, OidcLoginErrors, OidcLoginResponses, OrphanCollectionData, OrphanCollectionErrors, OrphanCollectionResponses, PreviewCollectionData, PreviewCollectionErrors, PreviewCollectionResponses, PreviewCollectionSetData, PreviewCollectionSetErrors, PreviewCollectionSetResponses, ProxyCollectionImageData, ProxyCollectionImageErrors, ProxyCollectionImageResponses, ProxyItemProviderArtData, ProxyItemProviderArtErrors, ProxyItemProviderArtResponses, ReadCollectionPresetFileData, ReadCollectionPresetFileErrors, ReadCollectionPresetFileResponses, ReadyData, ReadyErrors, ReadyResponses, RecommendCollectionKindData, RecommendCollectionKindErrors, RecommendCollectionKindResponses, RecordPresetUseData, RecordPresetUseErrors, RecordPresetUseResponses, RemoveAssetsData, RemoveAssetsErrors, RemoveAssetsResponses, RemoveItemsData, RemoveItemsErrors, RemoveItemsResponses, RenameAssetsData, RenameAssetsErrors, RenameAssetsResponses, RenameCollectionGroupData, RenameCollectionGroupErrors, RenameCollectionGroupResponses, RequestCollectionMissingData, RequestCollectionMissingErrors, RequestCollectionMissingResponses, ReviewPresetUseData, ReviewPresetUseErrors, ReviewPresetUseResponses, RunScheduleData, RunScheduleErrors, RunScheduleResponses, RunSyncData, RunSyncErrors, RunSyncResponses, SaveArtData, SaveArtErrors, SaveArtResponses, SaveCatalogDraftData, SaveCatalogDraftErrors, SaveCatalogDraftResponses, SaveCollectionArtData, SaveCollectionArtErrors, SaveCollectionArtResponses, SaveCollectionGroupPolicyData, SaveCollectionGroupPolicyErrors, SaveCollectionGroupPolicyResponses, SaveTmdbArtData, SaveTmdbArtErrors, SaveTmdbArtResponses, SearchMdblistListsData, SearchMdblistListsErrors, SearchMdblistListsResponses, SearchTmdbData, SearchTmdbErrors, SearchTmdbPeopleData, SearchTmdbPeopleErrors, SearchTmdbPeopleResponses, SearchTmdbResponses, SearchYoutubeData, SearchYoutubeErrors, SearchYoutubeResponses, SelectThemeData, SelectThemeErrors, SelectThemeResponses, SelectTmdbThemeData, SelectTmdbThemeErrors, SelectTmdbThemeResponses, SendTestNotificationData, SendTestNotificationErrors, SendTestNotificationResponses, ServeCollectionLocalImageData, ServeCollectionLocalImageErrors, ServeCollectionLocalImageResponses, ServeLocalImageData, ServeLocalImageErrors, ServeLocalImageResponses, SetCatalogEnabledData, SetCatalogEnabledErrors, SetCatalogEnabledResponses, SetCollectionMembersData, SetCollectionMembersErrors, SetCollectionMembersResponses, SetCollectionMonitoredData, SetCollectionMonitoredErrors, SetCollectionMonitoredResponses, SetCollectionThemeData, SetCollectionThemeErrors, SetCollectionThemeResponses, SetItemsMonitoredData, SetItemsMonitoredErrors, SetItemsMonitoredResponses, StartAssetsData, StartAssetsErrors, StartAssetsResponses, StartAuditData, StartAuditErrors, StartAuditResponses, StartScanData, StartScanErrors, StartScanResponses, StopJobData, StopJobErrors, StopJobResponses, SyncCatalogNowData, SyncCatalogNowErrors, SyncCatalogNowResponses, UpdateBackupScheduleData, UpdateBackupScheduleErrors, UpdateBackupScheduleResponses, UpdateCollectionData, UpdateCollectionErrors, UpdateCollectionResponses, UpdateNotificationsData, UpdateNotificationsErrors, UpdateNotificationsResponses, UpdateSavedFilterData, UpdateSavedFilterErrors, UpdateSavedFilterResponses, UpdateScheduleData, UpdateScheduleErrors, UpdateScheduleResponses, UpdateSettingsData, UpdateSettingsErrors, UpdateSettingsResponses, UploadArtData, UploadArtErrors, UploadArtResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -17,21 +17,6 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
      */
     meta?: keyof ClientMeta extends never ? Record<string, unknown> : ClientMeta;
 };
-
-/**
- * Get Removal Options
- *
- * Say what each removal choice would change for items or collections.
- */
-export const getRemovalOptions = <ThrowOnError extends boolean = true>(options: Options<GetRemovalOptionsData, ThrowOnError>): RequestResult<GetRemovalOptionsResponses, GetRemovalOptionsErrors, ThrowOnError, 'data'> => (options.client ?? client).post<GetRemovalOptionsResponses, GetRemovalOptionsErrors, ThrowOnError, 'data'>({
-    responseStyle: 'data',
-    url: '/api/art/removal-options',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
 
 /**
  * Upload Art
@@ -68,24 +53,13 @@ export const startAssets = <ThrowOnError extends boolean = true>(options: Option
 });
 
 /**
- * List Assets Schedules
+ * Remove Assets
  *
- * List saved assets schedules.
+ * Forget art or themes, delete their local files or the servers' copies.
  */
-export const listAssetsSchedules = <ThrowOnError extends boolean = true>(options?: Options<ListAssetsSchedulesData, ThrowOnError>): RequestResult<ListAssetsSchedulesResponses, ListAssetsSchedulesErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<ListAssetsSchedulesResponses, ListAssetsSchedulesErrors, ThrowOnError, 'data'>({
+export const removeAssets = <ThrowOnError extends boolean = true>(options: Options<RemoveAssetsData, ThrowOnError>): RequestResult<RemoveAssetsResponses, RemoveAssetsErrors, ThrowOnError, 'data'> => (options.client ?? client).post<RemoveAssetsResponses, RemoveAssetsErrors, ThrowOnError, 'data'>({
     responseStyle: 'data',
-    url: '/api/assets/schedules',
-    ...options
-});
-
-/**
- * Create Assets Schedule
- *
- * Create a saved assets schedule.
- */
-export const createAssetsSchedule = <ThrowOnError extends boolean = true>(options: Options<CreateAssetsScheduleData, ThrowOnError>): RequestResult<CreateAssetsScheduleResponses, CreateAssetsScheduleErrors, ThrowOnError, 'data'> => (options.client ?? client).post<CreateAssetsScheduleResponses, CreateAssetsScheduleErrors, ThrowOnError, 'data'>({
-    responseStyle: 'data',
-    url: '/api/assets/schedules',
+    url: '/api/assets/removal',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -94,64 +68,27 @@ export const createAssetsSchedule = <ThrowOnError extends boolean = true>(option
 });
 
 /**
- * Delete Assets Schedule
+ * Get Removal Options
  *
- * Delete a saved assets schedule.
+ * Say what each removal choice would change for items or collections.
  */
-export const deleteAssetsSchedule = <ThrowOnError extends boolean = true>(options: Options<DeleteAssetsScheduleData, ThrowOnError>): RequestResult<DeleteAssetsScheduleResponses, DeleteAssetsScheduleErrors, ThrowOnError, 'data'> => (options.client ?? client).delete<DeleteAssetsScheduleResponses, DeleteAssetsScheduleErrors, ThrowOnError, 'data'>({
+export const getRemovalOptions = <ThrowOnError extends boolean = true>(options: Options<GetRemovalOptionsData, ThrowOnError>): RequestResult<GetRemovalOptionsResponses, GetRemovalOptionsErrors, ThrowOnError, 'data'> => (options.client ?? client).post<GetRemovalOptionsResponses, GetRemovalOptionsErrors, ThrowOnError, 'data'>({
     responseStyle: 'data',
-    url: '/api/assets/schedules/{schedule_id}',
-    ...options
-});
-
-/**
- * Update Assets Schedule
- *
- * Update a saved assets schedule.
- */
-export const updateAssetsSchedule = <ThrowOnError extends boolean = true>(options: Options<UpdateAssetsScheduleData, ThrowOnError>): RequestResult<UpdateAssetsScheduleResponses, UpdateAssetsScheduleErrors, ThrowOnError, 'data'> => (options.client ?? client).put<UpdateAssetsScheduleResponses, UpdateAssetsScheduleErrors, ThrowOnError, 'data'>({
-    responseStyle: 'data',
-    url: '/api/assets/schedules/{schedule_id}',
+    url: '/api/assets/removal-options',
     ...options,
     headers: {
         'Content-Type': 'application/json',
         ...options.headers
-    }
-});
-
-/**
- * Run Assets Schedule
- *
- * Queue a saved assets schedule for immediate execution.
- */
-export const runAssetsSchedule = <ThrowOnError extends boolean = true>(options: Options<RunAssetsScheduleData, ThrowOnError>): RequestResult<RunAssetsScheduleResponses, RunAssetsScheduleErrors, ThrowOnError, 'data'> => (options.client ?? client).post<RunAssetsScheduleResponses, RunAssetsScheduleErrors, ThrowOnError, 'data'>({
-    responseStyle: 'data',
-    url: '/api/assets/schedules/{schedule_id}/run',
-    ...options
-});
-
-/**
- * Stop Assets
- *
- * Stop running Assets jobs.
- */
-export const stopAssets = <ThrowOnError extends boolean = true>(options?: Options<StopAssetsData, ThrowOnError>): RequestResult<StopAssetsResponses, StopAssetsErrors, ThrowOnError, 'data'> => (options?.client ?? client).post<StopAssetsResponses, StopAssetsErrors, ThrowOnError, 'data'>({
-    responseStyle: 'data',
-    url: '/api/assets/stop',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options?.headers
     }
 });
 
 /**
  * Fix Audit Findings
  *
- * Start fixing selected findings, then verify each one.
+ * Start fixing findings of an audit, then verify each one.
  *
- * Images are unlocked and refreshed; themes have their server theme deleted
- * before their item is refreshed.
+ * A title's images are unlocked and refreshed, and its themes deleted from
+ * the server first; a collection's images and themes are uploaded again.
  */
 export const fixAuditFindings = <ThrowOnError extends boolean = true>(options: Options<FixAuditFindingsData, ThrowOnError>): RequestResult<FixAuditFindingsResponses, FixAuditFindingsErrors, ThrowOnError, 'data'> => (options.client ?? client).post<FixAuditFindingsResponses, FixAuditFindingsErrors, ThrowOnError, 'data'>({
     responseStyle: 'data',
@@ -161,17 +98,6 @@ export const fixAuditFindings = <ThrowOnError extends boolean = true>(options: O
         'Content-Type': 'application/json',
         ...options.headers
     }
-});
-
-/**
- * Stop Audit Fix
- *
- * Stop fixing audit findings.
- */
-export const stopAuditFix = <ThrowOnError extends boolean = true>(options?: Options<StopAuditFixData, ThrowOnError>): RequestResult<StopAuditFixResponses, StopAuditFixErrors, ThrowOnError, 'data'> => (options?.client ?? client).post<StopAuditFixResponses, StopAuditFixErrors, ThrowOnError, 'data'>({
-    responseStyle: 'data',
-    url: '/api/audit/fix/stop',
-    ...options
 });
 
 /**
@@ -187,17 +113,6 @@ export const startAudit = <ThrowOnError extends boolean = true>(options: Options
         'Content-Type': 'application/json',
         ...options.headers
     }
-});
-
-/**
- * Stop Audit
- *
- * Stop a running audit.
- */
-export const stopAudit = <ThrowOnError extends boolean = true>(options?: Options<StopAuditData, ThrowOnError>): RequestResult<StopAuditResponses, StopAuditErrors, ThrowOnError, 'data'> => (options?.client ?? client).post<StopAuditResponses, StopAuditErrors, ThrowOnError, 'data'>({
-    responseStyle: 'data',
-    url: '/api/audit/scan/stop',
-    ...options
 });
 
 /**
@@ -430,17 +345,6 @@ export const saveCatalogDraft = <ThrowOnError extends boolean = true>(options: O
 });
 
 /**
- * Get Catalog Entry Record
- *
- * Return the catalog record an entry name identifies.
- */
-export const getCatalogEntryRecord = <ThrowOnError extends boolean = true>(options: Options<GetCatalogEntryRecordData, ThrowOnError>): RequestResult<GetCatalogEntryRecordResponses, GetCatalogEntryRecordErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetCatalogEntryRecordResponses, GetCatalogEntryRecordErrors, ThrowOnError, 'data'>({
-    responseStyle: 'data',
-    url: '/api/catalog/catalog/{media_type}/{entry_key}/record',
-    ...options
-});
-
-/**
  * Get Catalog Collection Issue
  *
  * Return a prefilled issue contributing a collection's art and theme.
@@ -448,17 +352,6 @@ export const getCatalogEntryRecord = <ThrowOnError extends boolean = true>(optio
 export const getCatalogCollectionIssue = <ThrowOnError extends boolean = true>(options: Options<GetCatalogCollectionIssueData, ThrowOnError>): RequestResult<GetCatalogCollectionIssueResponses, GetCatalogCollectionIssueErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetCatalogCollectionIssueResponses, GetCatalogCollectionIssueErrors, ThrowOnError, 'data'>({
     responseStyle: 'data',
     url: '/api/catalog/collections/{collection_id}/issue',
-    ...options
-});
-
-/**
- * Get Catalog Collection Record
- *
- * Return the catalog record of a library collection.
- */
-export const getCatalogCollectionRecord = <ThrowOnError extends boolean = true>(options: Options<GetCatalogCollectionRecordData, ThrowOnError>): RequestResult<GetCatalogCollectionRecordResponses, GetCatalogCollectionRecordErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetCatalogCollectionRecordResponses, GetCatalogCollectionRecordErrors, ThrowOnError, 'data'>({
-    responseStyle: 'data',
-    url: '/api/catalog/collections/{collection_id}/record',
     ...options
 });
 
@@ -496,28 +389,6 @@ export const exportCatalogSelections = <ThrowOnError extends boolean = true>(opt
 export const getCatalogItemIssue = <ThrowOnError extends boolean = true>(options: Options<GetCatalogItemIssueData, ThrowOnError>): RequestResult<GetCatalogItemIssueResponses, GetCatalogItemIssueErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetCatalogItemIssueResponses, GetCatalogItemIssueErrors, ThrowOnError, 'data'>({
     responseStyle: 'data',
     url: '/api/catalog/items/{item_id}/issue',
-    ...options
-});
-
-/**
- * Get Catalog Record
- *
- * Return catalog record.
- */
-export const getCatalogRecord = <ThrowOnError extends boolean = true>(options: Options<GetCatalogRecordData, ThrowOnError>): RequestResult<GetCatalogRecordResponses, GetCatalogRecordErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetCatalogRecordResponses, GetCatalogRecordErrors, ThrowOnError, 'data'>({
-    responseStyle: 'data',
-    url: '/api/catalog/items/{item_id}/record',
-    ...options
-});
-
-/**
- * Get Catalog Sources
- *
- * Return catalog sources, including a normal not-found result.
- */
-export const getCatalogSources = <ThrowOnError extends boolean = true>(options: Options<GetCatalogSourcesData, ThrowOnError>): RequestResult<GetCatalogSourcesResponses, GetCatalogSourcesErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetCatalogSourcesResponses, GetCatalogSourcesErrors, ThrowOnError, 'data'>({
-    responseStyle: 'data',
-    url: '/api/catalog/items/{item_id}/sources',
     ...options
 });
 
@@ -613,7 +484,7 @@ export const saveCollectionGroupPolicy = <ThrowOnError extends boolean = true>(o
 /**
  * List Collections
  *
- * Return the collections the last sync listed.
+ * Return every collection.
  */
 export const listCollections = <ThrowOnError extends boolean = true>(options?: Options<ListCollectionsData, ThrowOnError>): RequestResult<ListCollectionsResponses, ListCollectionsErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<ListCollectionsResponses, ListCollectionsErrors, ThrowOnError, 'data'>({
     responseStyle: 'data',
@@ -648,18 +519,14 @@ export const getCollectionArrOptions = <ThrowOnError extends boolean = true>(opt
 });
 
 /**
- * Bulk Set Collection Monitored
+ * List Arr Tags
  *
- * Set the monitored flag for multiple collections at once.
+ * List the tags Radarr has for movies, or Sonarr for shows.
  */
-export const bulkSetCollectionMonitored = <ThrowOnError extends boolean = true>(options: Options<BulkSetCollectionMonitoredData, ThrowOnError>): RequestResult<BulkSetCollectionMonitoredResponses, BulkSetCollectionMonitoredErrors, ThrowOnError, 'data'> => (options.client ?? client).patch<BulkSetCollectionMonitoredResponses, BulkSetCollectionMonitoredErrors, ThrowOnError, 'data'>({
+export const listArrTags = <ThrowOnError extends boolean = true>(options: Options<ListArrTagsData, ThrowOnError>): RequestResult<ListArrTagsResponses, ListArrTagsErrors, ThrowOnError, 'data'> => (options.client ?? client).get<ListArrTagsResponses, ListArrTagsErrors, ThrowOnError, 'data'>({
     responseStyle: 'data',
-    url: '/api/collections/bulk-monitored',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
+    url: '/api/collections/arr-tags',
+    ...options
 });
 
 /**
@@ -865,28 +732,6 @@ export const previewCollectionSet = <ThrowOnError extends boolean = true>(option
 });
 
 /**
- * List Radarr Tags
- *
- * Return available Radarr tags when Radarr is configured.
- */
-export const listRadarrTags = <ThrowOnError extends boolean = true>(options?: Options<ListRadarrTagsData, ThrowOnError>): RequestResult<ListRadarrTagsResponses, ListRadarrTagsErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<ListRadarrTagsResponses, ListRadarrTagsErrors, ThrowOnError, 'data'>({
-    responseStyle: 'data',
-    url: '/api/collections/tags/radarr',
-    ...options
-});
-
-/**
- * List Sonarr Tags
- *
- * Return available Sonarr tags when Sonarr is configured.
- */
-export const listSonarrTags = <ThrowOnError extends boolean = true>(options?: Options<ListSonarrTagsData, ThrowOnError>): RequestResult<ListSonarrTagsResponses, ListSonarrTagsErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<ListSonarrTagsResponses, ListSonarrTagsErrors, ThrowOnError, 'data'>({
-    responseStyle: 'data',
-    url: '/api/collections/tags/sonarr',
-    ...options
-});
-
-/**
  * Delete Collection
  *
  * Delete the collection while preserving its media.
@@ -924,17 +769,6 @@ export const updateCollection = <ThrowOnError extends boolean = true>(options: O
 });
 
 /**
- * Plan Collection Adoption
- *
- * Show the rule adopting a collection would save, changing nothing.
- */
-export const planCollectionAdoption = <ThrowOnError extends boolean = true>(options: Options<PlanCollectionAdoptionData, ThrowOnError>): RequestResult<PlanCollectionAdoptionResponses, PlanCollectionAdoptionErrors, ThrowOnError, 'data'> => (options.client ?? client).get<PlanCollectionAdoptionResponses, PlanCollectionAdoptionErrors, ThrowOnError, 'data'>({
-    responseStyle: 'data',
-    url: '/api/collections/{collection_id}/adopt',
-    ...options
-});
-
-/**
  * Adopt Collection
  *
  * Let Overture manage a collection made outside it, keeping what it holds.
@@ -947,17 +781,6 @@ export const adoptCollection = <ThrowOnError extends boolean = true>(options: Op
         'Content-Type': 'application/json',
         ...options.headers
     }
-});
-
-/**
- * Remove All Collection Art
- *
- * Forget both of a collection's art slots, or delete the server's images.
- */
-export const removeAllCollectionArt = <ThrowOnError extends boolean = true>(options: Options<RemoveAllCollectionArtData, ThrowOnError>): RequestResult<RemoveAllCollectionArtResponses, RemoveAllCollectionArtErrors, ThrowOnError, 'data'> => (options.client ?? client).delete<RemoveAllCollectionArtResponses, RemoveAllCollectionArtErrors, ThrowOnError, 'data'>({
-    responseStyle: 'data',
-    url: '/api/collections/{collection_id}/art',
-    ...options
 });
 
 /**
@@ -995,17 +818,6 @@ export const applyCollectionArtSet = <ThrowOnError extends boolean = true>(optio
         'Content-Type': 'application/json',
         ...options.headers
     }
-});
-
-/**
- * Remove Collection Art
- *
- * Forget a collection's art slot, or delete the server's image.
- */
-export const removeCollectionArt = <ThrowOnError extends boolean = true>(options: Options<RemoveCollectionArtData, ThrowOnError>): RequestResult<RemoveCollectionArtResponses, RemoveCollectionArtErrors, ThrowOnError, 'data'> => (options.client ?? client).delete<RemoveCollectionArtResponses, RemoveCollectionArtErrors, ThrowOnError, 'data'>({
-    responseStyle: 'data',
-    url: '/api/collections/{collection_id}/art/{art_type}',
-    ...options
 });
 
 /**
@@ -1157,28 +969,6 @@ export const getCollectionRecord = <ThrowOnError extends boolean = true>(options
 });
 
 /**
- * Remove Collection Theme
- *
- * Forget a collection's theme, delete the server's copy or its file.
- */
-export const removeCollectionTheme = <ThrowOnError extends boolean = true>(options: Options<RemoveCollectionThemeData, ThrowOnError>): RequestResult<RemoveCollectionThemeResponses, RemoveCollectionThemeErrors, ThrowOnError, 'data'> => (options.client ?? client).delete<RemoveCollectionThemeResponses, RemoveCollectionThemeErrors, ThrowOnError, 'data'>({
-    responseStyle: 'data',
-    url: '/api/collections/{collection_id}/theme',
-    ...options
-});
-
-/**
- * Get Collection Theme
- *
- * Return the current theme status for a collection.
- */
-export const getCollectionTheme = <ThrowOnError extends boolean = true>(options: Options<GetCollectionThemeData, ThrowOnError>): RequestResult<GetCollectionThemeResponses, GetCollectionThemeErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetCollectionThemeResponses, GetCollectionThemeErrors, ThrowOnError, 'data'>({
-    responseStyle: 'data',
-    url: '/api/collections/{collection_id}/theme',
-    ...options
-});
-
-/**
  * Set Collection Theme
  *
  * Queue a YouTube track to become the theme of a collection.
@@ -1227,13 +1017,24 @@ export const getJobResults = <ThrowOnError extends boolean = true>(options: Opti
 });
 
 /**
+ * Stop Job
+ *
+ * Stop the running job of a kind, whose last event then says how far it got.
+ */
+export const stopJob = <ThrowOnError extends boolean = true>(options: Options<StopJobData, ThrowOnError>): RequestResult<StopJobResponses, StopJobErrors, ThrowOnError, 'data'> => (options.client ?? client).post<StopJobResponses, StopJobErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/job-snapshots/{kind}/stop',
+    ...options
+});
+
+/**
  * Clear Job Snapshot
  *
- * Clear a terminal popup result only when the client token still matches.
+ * Clear a finished run's result, unless another run has replaced it.
  */
 export const clearJobSnapshot = <ThrowOnError extends boolean = true>(options: Options<ClearJobSnapshotData, ThrowOnError>): RequestResult<ClearJobSnapshotResponses, ClearJobSnapshotErrors, ThrowOnError, 'data'> => (options.client ?? client).delete<ClearJobSnapshotResponses, ClearJobSnapshotErrors, ThrowOnError, 'data'>({
     responseStyle: 'data',
-    url: '/api/job-snapshots/{kind}',
+    url: '/api/job-snapshots/{run_id}',
     ...options
 });
 
@@ -1338,13 +1139,13 @@ export const listItems = <ThrowOnError extends boolean = true>(options?: Options
 });
 
 /**
- * Bulk Operate Items
+ * Set Items Monitored
  *
- * Change item records in bulk without changing local or media server files.
+ * Set whether titles are monitored; answers with those there are.
  */
-export const bulkOperateItems = <ThrowOnError extends boolean = true>(options: Options<BulkOperateItemsData, ThrowOnError>): RequestResult<BulkOperateItemsResponses, BulkOperateItemsErrors, ThrowOnError, 'data'> => (options.client ?? client).post<BulkOperateItemsResponses, BulkOperateItemsErrors, ThrowOnError, 'data'>({
+export const setItemsMonitored = <ThrowOnError extends boolean = true>(options: Options<SetItemsMonitoredData, ThrowOnError>): RequestResult<SetItemsMonitoredResponses, SetItemsMonitoredErrors, ThrowOnError, 'data'> => (options.client ?? client).patch<SetItemsMonitoredResponses, SetItemsMonitoredErrors, ThrowOnError, 'data'>({
     responseStyle: 'data',
-    url: '/api/library/items/bulk-operation',
+    url: '/api/library/items',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -1353,14 +1154,20 @@ export const bulkOperateItems = <ThrowOnError extends boolean = true>(options: O
 });
 
 /**
- * Delete Item
+ * Remove Items
  *
- * Delete an item completely from the database.
+ * Remove titles from Overture alone; answers with those there were.
+ *
+ * Local files and the media servers' own titles are kept.
  */
-export const deleteItem = <ThrowOnError extends boolean = true>(options: Options<DeleteItemData, ThrowOnError>): RequestResult<DeleteItemResponses, DeleteItemErrors, ThrowOnError, 'data'> => (options.client ?? client).delete<DeleteItemResponses, DeleteItemErrors, ThrowOnError, 'data'>({
+export const removeItems = <ThrowOnError extends boolean = true>(options: Options<RemoveItemsData, ThrowOnError>): RequestResult<RemoveItemsResponses, RemoveItemsErrors, ThrowOnError, 'data'> => (options.client ?? client).post<RemoveItemsResponses, RemoveItemsErrors, ThrowOnError, 'data'>({
     responseStyle: 'data',
-    url: '/api/library/items/{item_id}',
-    ...options
+    url: '/api/library/items/removal',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 /**
@@ -1371,17 +1178,6 @@ export const deleteItem = <ThrowOnError extends boolean = true>(options: Options
 export const getItem = <ThrowOnError extends boolean = true>(options: Options<GetItemData, ThrowOnError>): RequestResult<GetItemResponses, GetItemErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetItemResponses, GetItemErrors, ThrowOnError, 'data'>({
     responseStyle: 'data',
     url: '/api/library/items/{item_id}',
-    ...options
-});
-
-/**
- * Remove All Art
- *
- * Remove every art slot of an item and its seasons.
- */
-export const removeAllArt = <ThrowOnError extends boolean = true>(options: Options<RemoveAllArtData, ThrowOnError>): RequestResult<RemoveAllArtResponses, RemoveAllArtErrors, ThrowOnError, 'data'> => (options.client ?? client).delete<RemoveAllArtResponses, RemoveAllArtErrors, ThrowOnError, 'data'>({
-    responseStyle: 'data',
-    url: '/api/library/items/{item_id}/art',
     ...options
 });
 
@@ -1420,17 +1216,6 @@ export const applyArtSet = <ThrowOnError extends boolean = true>(options: Option
         'Content-Type': 'application/json',
         ...options.headers
     }
-});
-
-/**
- * Remove Art
- *
- * Forget a slot's art, delete its local file or the server's copy.
- */
-export const removeArt = <ThrowOnError extends boolean = true>(options: Options<RemoveArtData, ThrowOnError>): RequestResult<RemoveArtResponses, RemoveArtErrors, ThrowOnError, 'data'> => (options.client ?? client).delete<RemoveArtResponses, RemoveArtErrors, ThrowOnError, 'data'>({
-    responseStyle: 'data',
-    url: '/api/library/items/{item_id}/art/{art_type}',
-    ...options
 });
 
 /**
@@ -1475,7 +1260,7 @@ export const getArtSources = <ThrowOnError extends boolean = true>(options: Opti
 /**
  * Serve Local Image
  *
- * Serve a locally stored poster or background for a movie or show.
+ * Serve the art stored locally for an item or one of its seasons.
  */
 export const serveLocalImage = <ThrowOnError extends boolean = true>(options: Options<ServeLocalImageData, ThrowOnError>): RequestResult<ServeLocalImageResponses, ServeLocalImageErrors, ThrowOnError, 'data'> => (options.client ?? client).get<ServeLocalImageResponses, ServeLocalImageErrors, ThrowOnError, 'data'>({
     responseStyle: 'data',
@@ -1484,24 +1269,9 @@ export const serveLocalImage = <ThrowOnError extends boolean = true>(options: Op
 });
 
 /**
- * Set Monitored
- *
- * Set whether an item is monitored.
- */
-export const setMonitored = <ThrowOnError extends boolean = true>(options: Options<SetMonitoredData, ThrowOnError>): RequestResult<SetMonitoredResponses, SetMonitoredErrors, ThrowOnError, 'data'> => (options.client ?? client).patch<SetMonitoredResponses, SetMonitoredErrors, ThrowOnError, 'data'>({
-    responseStyle: 'data',
-    url: '/api/library/items/{item_id}/monitored',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
  * Proxy Item Provider Art
  *
- * Proxy the current poster or background from the media server for an item.
+ * Proxy the art the media server shows for an item or one of its seasons.
  */
 export const proxyItemProviderArt = <ThrowOnError extends boolean = true>(options: Options<ProxyItemProviderArtData, ThrowOnError>): RequestResult<ProxyItemProviderArtResponses, ProxyItemProviderArtErrors, ThrowOnError, 'data'> => (options.client ?? client).get<ProxyItemProviderArtResponses, ProxyItemProviderArtErrors, ThrowOnError, 'data'>({
     responseStyle: 'data',
@@ -1532,17 +1302,6 @@ export const getSeasons = <ThrowOnError extends boolean = true>(options: Options
 });
 
 /**
- * Remove Theme
- *
- * Forget an item's theme, delete its local file or the server's copy.
- */
-export const removeTheme = <ThrowOnError extends boolean = true>(options: Options<RemoveThemeData, ThrowOnError>): RequestResult<RemoveThemeResponses, RemoveThemeErrors, ThrowOnError, 'data'> => (options.client ?? client).delete<RemoveThemeResponses, RemoveThemeErrors, ThrowOnError, 'data'>({
-    responseStyle: 'data',
-    url: '/api/library/items/{item_id}/theme',
-    ...options
-});
-
-/**
  * Select Theme
  *
  * Select an item's theme and download it.
@@ -1567,28 +1326,6 @@ export const selectTheme = <ThrowOnError extends boolean = true>(options: Option
 export const getLibraries = <ThrowOnError extends boolean = true>(options?: Options<GetLibrariesData, ThrowOnError>): RequestResult<GetLibrariesResponses, GetLibrariesErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<GetLibrariesResponses, GetLibrariesErrors, ThrowOnError, 'data'>({
     responseStyle: 'data',
     url: '/api/library/libraries',
-    ...options
-});
-
-/**
- * Serve Local Season Image
- *
- * Serve a show season poster from disk.
- */
-export const serveLocalSeasonImage = <ThrowOnError extends boolean = true>(options: Options<ServeLocalSeasonImageData, ThrowOnError>): RequestResult<ServeLocalSeasonImageResponses, ServeLocalSeasonImageErrors, ThrowOnError, 'data'> => (options.client ?? client).get<ServeLocalSeasonImageResponses, ServeLocalSeasonImageErrors, ThrowOnError, 'data'>({
-    responseStyle: 'data',
-    url: '/api/library/seasons/{season_id}/local-image',
-    ...options
-});
-
-/**
- * Proxy Season Provider Art
- *
- * Proxy the current poster from the media server for a season.
- */
-export const proxySeasonProviderArt = <ThrowOnError extends boolean = true>(options: Options<ProxySeasonProviderArtData, ThrowOnError>): RequestResult<ProxySeasonProviderArtResponses, ProxySeasonProviderArtErrors, ThrowOnError, 'data'> => (options.client ?? client).get<ProxySeasonProviderArtResponses, ProxySeasonProviderArtErrors, ThrowOnError, 'data'>({
-    responseStyle: 'data',
-    url: '/api/library/seasons/{season_id}/provider-art',
     ...options
 });
 
@@ -1676,7 +1413,9 @@ export const getRealtimeSnapshot = <ThrowOnError extends boolean = true>(options
 /**
  * Delete Assets
  *
- * Delete files a scan listed: JPEG, PNG and MP3 files Overture does not read.
+ * Delete files of a scan, and note each outcome in its results.
+ *
+ * Only JPEG, PNG and MP3 files Overture does not read are deleted.
  */
 export const deleteAssets = <ThrowOnError extends boolean = true>(options: Options<DeleteAssetsData, ThrowOnError>): RequestResult<DeleteAssetsResponses, DeleteAssetsErrors, ThrowOnError, 'data'> => (options.client ?? client).post<DeleteAssetsResponses, DeleteAssetsErrors, ThrowOnError, 'data'>({
     responseStyle: 'data',
@@ -1691,7 +1430,9 @@ export const deleteAssets = <ThrowOnError extends boolean = true>(options: Optio
 /**
  * Rename Assets
  *
- * Rename a list of files. Never overwrites existing targets.
+ * Rename files of a scan as it suggested, and note each outcome in its results.
+ *
+ * Never overwrites another file.
  */
 export const renameAssets = <ThrowOnError extends boolean = true>(options: Options<RenameAssetsData, ThrowOnError>): RequestResult<RenameAssetsResponses, RenameAssetsErrors, ThrowOnError, 'data'> => (options.client ?? client).post<RenameAssetsResponses, RenameAssetsErrors, ThrowOnError, 'data'>({
     responseStyle: 'data',
@@ -1719,13 +1460,65 @@ export const startScan = <ThrowOnError extends boolean = true>(options: Options<
 });
 
 /**
- * Stop Scan
+ * List Schedules
  *
- * Stop a running asset scan.
+ * List the saved schedules; sync schedules need a media server.
  */
-export const stopScan = <ThrowOnError extends boolean = true>(options?: Options<StopScanData, ThrowOnError>): RequestResult<StopScanResponses, StopScanErrors, ThrowOnError, 'data'> => (options?.client ?? client).post<StopScanResponses, StopScanErrors, ThrowOnError, 'data'>({
+export const listSchedules = <ThrowOnError extends boolean = true>(options?: Options<ListSchedulesData, ThrowOnError>): RequestResult<ListSchedulesResponses, ListSchedulesErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<ListSchedulesResponses, ListSchedulesErrors, ThrowOnError, 'data'>({
     responseStyle: 'data',
-    url: '/api/renamer/scan/stop',
+    url: '/api/schedules',
+    ...options
+});
+
+/**
+ * Create Schedule
+ *
+ * Save a new schedule.
+ */
+export const createSchedule = <ThrowOnError extends boolean = true>(options: Options<CreateScheduleData, ThrowOnError>): RequestResult<CreateScheduleResponses, CreateScheduleErrors, ThrowOnError, 'data'> => (options.client ?? client).post<CreateScheduleResponses, CreateScheduleErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/schedules',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Delete Schedule
+ *
+ * Delete a saved schedule.
+ */
+export const deleteSchedule = <ThrowOnError extends boolean = true>(options: Options<DeleteScheduleData, ThrowOnError>): RequestResult<DeleteScheduleResponses, DeleteScheduleErrors, ThrowOnError, 'data'> => (options.client ?? client).delete<DeleteScheduleResponses, DeleteScheduleErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/schedules/{schedule_id}',
+    ...options
+});
+
+/**
+ * Update Schedule
+ *
+ * Update a saved schedule, which keeps its kind.
+ */
+export const updateSchedule = <ThrowOnError extends boolean = true>(options: Options<UpdateScheduleData, ThrowOnError>): RequestResult<UpdateScheduleResponses, UpdateScheduleErrors, ThrowOnError, 'data'> => (options.client ?? client).put<UpdateScheduleResponses, UpdateScheduleErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/schedules/{schedule_id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Run Schedule
+ *
+ * Queue a saved schedule for immediate execution.
+ */
+export const runSchedule = <ThrowOnError extends boolean = true>(options: Options<RunScheduleData, ThrowOnError>): RequestResult<RunScheduleResponses, RunScheduleErrors, ThrowOnError, 'data'> => (options.client ?? client).post<RunScheduleResponses, RunScheduleErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/schedules/{schedule_id}/run',
     ...options
 });
 
@@ -1790,91 +1583,6 @@ export const runSync = <ThrowOnError extends boolean = true>(options: Options<Ru
         'Content-Type': 'application/json',
         ...options.headers
     }
-});
-
-/**
- * List Sync Schedules
- *
- * List saved sync schedules.
- */
-export const listSyncSchedules = <ThrowOnError extends boolean = true>(options?: Options<ListSyncSchedulesData, ThrowOnError>): RequestResult<ListSyncSchedulesResponses, ListSyncSchedulesErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<ListSyncSchedulesResponses, ListSyncSchedulesErrors, ThrowOnError, 'data'>({
-    responseStyle: 'data',
-    url: '/api/sync/schedules',
-    ...options
-});
-
-/**
- * Create Sync Schedule
- *
- * Create a saved sync schedule.
- */
-export const createSyncSchedule = <ThrowOnError extends boolean = true>(options: Options<CreateSyncScheduleData, ThrowOnError>): RequestResult<CreateSyncScheduleResponses, CreateSyncScheduleErrors, ThrowOnError, 'data'> => (options.client ?? client).post<CreateSyncScheduleResponses, CreateSyncScheduleErrors, ThrowOnError, 'data'>({
-    responseStyle: 'data',
-    url: '/api/sync/schedules',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Delete Sync Schedule
- *
- * Delete a saved sync schedule.
- */
-export const deleteSyncSchedule = <ThrowOnError extends boolean = true>(options: Options<DeleteSyncScheduleData, ThrowOnError>): RequestResult<DeleteSyncScheduleResponses, DeleteSyncScheduleErrors, ThrowOnError, 'data'> => (options.client ?? client).delete<DeleteSyncScheduleResponses, DeleteSyncScheduleErrors, ThrowOnError, 'data'>({
-    responseStyle: 'data',
-    url: '/api/sync/schedules/{schedule_id}',
-    ...options
-});
-
-/**
- * Update Sync Schedule
- *
- * Update a saved sync schedule.
- */
-export const updateSyncSchedule = <ThrowOnError extends boolean = true>(options: Options<UpdateSyncScheduleData, ThrowOnError>): RequestResult<UpdateSyncScheduleResponses, UpdateSyncScheduleErrors, ThrowOnError, 'data'> => (options.client ?? client).put<UpdateSyncScheduleResponses, UpdateSyncScheduleErrors, ThrowOnError, 'data'>({
-    responseStyle: 'data',
-    url: '/api/sync/schedules/{schedule_id}',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Run Sync Schedule
- *
- * Queue a saved sync schedule for immediate execution.
- */
-export const runSyncSchedule = <ThrowOnError extends boolean = true>(options: Options<RunSyncScheduleData, ThrowOnError>): RequestResult<RunSyncScheduleResponses, RunSyncScheduleErrors, ThrowOnError, 'data'> => (options.client ?? client).post<RunSyncScheduleResponses, RunSyncScheduleErrors, ThrowOnError, 'data'>({
-    responseStyle: 'data',
-    url: '/api/sync/schedules/{schedule_id}/run',
-    ...options
-});
-
-/**
- * Get Sync Status
- *
- * Get whether a sync is running.
- */
-export const getSyncStatus = <ThrowOnError extends boolean = true>(options?: Options<GetSyncStatusData, ThrowOnError>): RequestResult<GetSyncStatusResponses, GetSyncStatusErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<GetSyncStatusResponses, GetSyncStatusErrors, ThrowOnError, 'data'>({
-    responseStyle: 'data',
-    url: '/api/sync/status',
-    ...options
-});
-
-/**
- * Stop Sync
- *
- * Request the running sync to stop gracefully.
- */
-export const stopSync = <ThrowOnError extends boolean = true>(options?: Options<StopSyncData, ThrowOnError>): RequestResult<StopSyncResponses, StopSyncErrors, ThrowOnError, 'data'> => (options?.client ?? client).post<StopSyncResponses, StopSyncErrors, ThrowOnError, 'data'>({
-    responseStyle: 'data',
-    url: '/api/sync/stop',
-    ...options
 });
 
 /**
@@ -1955,17 +1663,6 @@ export const saveTmdbArt = <ThrowOnError extends boolean = true>(options: Option
 export const getTmdbArtSources = <ThrowOnError extends boolean = true>(options: Options<GetTmdbArtSourcesData, ThrowOnError>): RequestResult<GetTmdbArtSourcesResponses, GetTmdbArtSourcesErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetTmdbArtSourcesResponses, GetTmdbArtSourcesErrors, ThrowOnError, 'data'>({
     responseStyle: 'data',
     url: '/api/tmdb/{media_type}/{tmdb_id}/art/{art_type}/sources',
-    ...options
-});
-
-/**
- * Get Tmdb Catalog Sources
- *
- * Look up what OvertureDB holds for an unsaved item.
- */
-export const getTmdbCatalogSources = <ThrowOnError extends boolean = true>(options: Options<GetTmdbCatalogSourcesData, ThrowOnError>): RequestResult<GetTmdbCatalogSourcesResponses, GetTmdbCatalogSourcesErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetTmdbCatalogSourcesResponses, GetTmdbCatalogSourcesErrors, ThrowOnError, 'data'>({
-    responseStyle: 'data',
-    url: '/api/tmdb/{media_type}/{tmdb_id}/catalog',
     ...options
 });
 

@@ -12,7 +12,6 @@ describe("application session screen", () => {
     mockFetch({
       authenticated: false,
       auth_mode: "password",
-      oidc_enabled: false,
       display_name: "Sign in with SSO",
       auto_login: false,
     });
@@ -27,7 +26,6 @@ describe("application session screen", () => {
     const { fetchMock } = mockFetch({
       authenticated: false,
       auth_mode: "password",
-      oidc_enabled: false,
       display_name: "Sign in with SSO",
       auto_login: false,
     });
@@ -39,7 +37,6 @@ describe("application session screen", () => {
   it("opens the app for a signed-in session, and leaves it on logging out", async () => {
     const config = {
       auth_mode: "password",
-      oidc_enabled: false,
       display_name: "Sign in with SSO",
       auto_login: false,
     };
@@ -59,7 +56,6 @@ describe("application session screen", () => {
       "/api/auth/me": { authenticated: false },
       "/api/auth/config": {
         auth_mode: "password",
-        oidc_enabled: false,
         display_name: "Sign in with SSO",
         auto_login: false,
       },

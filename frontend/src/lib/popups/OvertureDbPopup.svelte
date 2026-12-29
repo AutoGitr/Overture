@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { downloadFile } from "../utils/downloadFile";
   import { countOf } from "../utils/plural";
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import { createMutation, createQuery } from "@tanstack/svelte-query";
@@ -13,7 +14,6 @@
   import { discardDrafts, draftedEntries } from "../features/catalog/catalogDrafts";
   import { catalogSyncState } from "../stores/jobStates.svelte";
   import { uiState } from "../stores/uiState.svelte";
-  import { errorMessage } from "../utils/errors";
   import { serverClock } from "../stores/serverClock";
   import { formatBytes, formatInstant } from "../utils/popupFormat";
   import CardColumn from "../components/ui/CardColumn.svelte";
@@ -41,23 +41,11 @@
   }));
 
   async function exportSelections() {
-    feedback.clear();
     const exportedAt = serverClock.isoNow();
-    try {
-      const data = await exportRequest.mutateAsync();
-      const url = URL.createObjectURL(data);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "overturedb-selections.zip";
-      link.click();
-      // Following the link resolves the blob URL at once, so the download
-      // keeps the archive after the URL is revoked.
-      URL.revokeObjectURL(url);
-    } catch (error) {
-      feedback.error(errorMessage(error, "Failed to export selections"));
-      return;
-    }
-    await offerDraftDiscard(exportedAt);
+    const exported = await feedback.attempt("Failed to export selections", async () => {
+      downloadFile("overturedb-selections.zip", await exportRequest.mutateAsync());
+    });
+    if (exported) await offerDraftDiscard(exportedAt);
   }
 
   /** Drafts the export carried are done with once they reach an issue. */
@@ -71,13 +59,11 @@
       destructive: true,
     });
     if (!confirmed) return;
-    try {
+    await feedback.attempt("Could not discard the drafts", async () => {
       feedback.success(
         `Discarded ${countOf(await discardDrafts(await draftedEntries(), exportedAt), "draft")}.`,
       );
-    } catch (error) {
-      feedback.error(errorMessage(error, "Could not discard the drafts"));
-    }
+    });
   }
   let catalogStatus = $derived<CatalogStatus | null>(catalogQuery.data ?? null);
   let savedEnabled = $derived(!!catalogStatus?.enabled);
@@ -91,17 +77,11 @@
   }
 
   async function syncCatalogNow() {
-    feedback.clear();
-    try {
-      const result = await syncRequest.mutateAsync({});
-      if (result.status === "disabled") {
-        feedback.warning("Enable OvertureDB in Settings before syncing.");
-        return;
-      }
-      catalogSyncState.markStartAccepted();
-    } catch (error) {
-      feedback.error(errorMessage(error, "OvertureDB sync failed"));
-    }
+    await feedback.attempt("OvertureDB sync failed", async () => {
+      const { status } = await syncRequest.mutateAsync({});
+      if (status === "disabled") feedback.warning("Enable OvertureDB in Settings before syncing.");
+      else catalogSyncState.markStartAccepted();
+    });
   }
 </script>
 

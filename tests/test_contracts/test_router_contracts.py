@@ -1,26 +1,21 @@
 """Request model and pure router helper coverage."""
 
 lazy import re
-lazy from collections.abc import Sequence
 lazy from pathlib import Path
 lazy from typing import Any
 
 lazy import pytest
 lazy from fastapi import FastAPI
-lazy from fastapi.routing import APIRoute
 lazy from fastapi.testclient import TestClient
 lazy from pydantic import ValidationError
-lazy from starlette.routing import BaseRoute
 
 lazy from overture.config import Settings
 lazy from overture.db.ledger import place_local, select_theme
-lazy from overture.db.models.catalog import CatalogCollection
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.media_item_copy import SeasonCopy
 lazy from overture.db.models.season import Season
 lazy from overture.db.models.settings import AppSettings
-lazy from overture.db.session import Database
 lazy from overture.domain import (
     ASSETS_MATCH_THRESHOLD_DEFAULT,
     CURRENT_SELECTION,
@@ -38,17 +33,7 @@ lazy from overture.domain import (
     ThemeIdSource,
     ThemeRunSource,
 )
-lazy from overture.integrations.tmdb import TMDBClient
-lazy from overture.main import health_router
-lazy from overture.media_servers.registry import ProviderRegistry
-lazy from overture.routers import art as art_router
-lazy from overture.routers import collections as collections_router
-lazy from overture.routers import library as library_router
-lazy from overture.routers import media_server as media_server_router
-lazy from overture.routers import settings as settings_router
 lazy from overture.routers.art import SaveArtRequest
-lazy from overture.routers.sync import SyncRunRequest, SyncScheduleWrite
-lazy from overture.schemas.app import HealthResponse, ReadinessResponse
 lazy from overture.schemas.asset_runs import (
     ArtRunRequest,
     AssetsArtConfig,
@@ -56,33 +41,20 @@ lazy from overture.schemas.asset_runs import (
     AssetsThemeConfig,
     ThemeRunRequest,
 )
-lazy from overture.schemas.assets import (
-    ArtAssetSummary,
-    ThemeAssetSummary,
-    TitleAssetsSummary,
-)
 lazy from overture.schemas.audit import (
-    AuditRefreshTarget,
     AuditRequest,
     AuditStatus,
-    AuditThemeDeleteTarget,
-    FixAuditRequest,
 )
-lazy from overture.schemas.common import SaveSelectionResponse
+lazy from overture.schemas.job_snapshots import FindingSelection
 lazy from overture.schemas.library import (
     LibrarySectionRead,
-    MediaItemListResponse,
-    MediaItemSummary,
-    folder_roots_response,
 )
-lazy from overture.schemas.media_server import ServerLibraryRead
-lazy from overture.schemas.settings import ConnectivityStatusResponse
+lazy from overture.schemas.schedules import SyncScheduleWrite
+lazy from overture.schemas.sync import SyncRunRequest
 lazy from overture.schemas.themes import (
     SearchRequest,
     SelectThemeRequest,
 )
-lazy from overture.services import settings as settings_service
-lazy from overture.services.art.targets import target_label
 lazy from overture.services.asset_runs.plan import kinds
 lazy from overture.services.audit.work import (
     AuditTarget,
@@ -92,6 +64,7 @@ lazy from overture.services.audit.work import (
 lazy from overture.services.auth.credentials import API_KEY_HEADER
 lazy from overture.services.collection_policy.effective import resolve_policy
 lazy from overture.services.collections.reader import collection_read
+lazy from overture.services.downloads.targets import target_label
 lazy from overture.services.items.reads import (
     ItemFacts,
     media_item_read_from_model,
@@ -101,31 +74,15 @@ lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.utils.assets import season_poster_candidates
 lazy from overture.utils.path import real_path
 lazy from tests.helpers.collection_helpers import shown_on_server, stored_collection
-lazy from tests.helpers.factories import MediaItemFactory, SeasonFactory, seed_asset
-lazy from tests.helpers.runtime_helpers import make_runtime
+lazy from tests.helpers.factories import (
+    entry_of,
+    make_season,
+    seed_asset,
+)
+lazy from tests.helpers.media_servers import make_item
 
 
 class TestRestResponseContracts:
-    def test_remaining_generic_json_routes_use_explicit_response_models(self) -> None:
-        libraries_route = _route_by_path(
-            media_server_router.router.routes,
-            "/media-server/libraries",
-        )
-        connectivity_route = _route_by_path(
-            settings_router.router.routes,
-            "/settings/connectivity",
-        )
-
-        assert libraries_route.response_model == list[ServerLibraryRead]
-        assert connectivity_route.response_model is ConnectivityStatusResponse
-
-    def test_app_level_json_routes_use_explicit_response_models(self) -> None:
-        health_route = _route_by_path(health_router.routes, "/health")
-        ready_route = _route_by_path(health_router.routes, "/ready")
-
-        assert health_route.response_model is HealthResponse
-        assert ready_route.response_model is ReadinessResponse
-
     def test_openapi_renders_without_dependency_parameters(
         self, *, test_app: FastAPI
     ) -> None:
@@ -227,76 +184,11 @@ class TestRestResponseContracts:
                 if status not in {401, 403}
             } == {}
 
-    def test_non_json_routes_are_documented_response_model_exemptions(self) -> None:
-        non_json_paths = {
-            "/library/items/{item_id}/provider-art",
-            "/library/seasons/{season_id}/provider-art",
-            "/library/seasons/{season_id}/local-image",
-            "/library/items/{item_id}/local-image/{art_type}",
-            "/collections/{collection_id}/image/{art_type}",
-            "/collections/{collection_id}/local-image/{art_type}",
-            "/collections/{collection_id}/art/{art_type}/generated/{style}",
-        }
-        routes = [
-            route
-            for module in (
-                media_server_router,
-                settings_router,
-                art_router,
-                library_router,
-                collections_router,
-            )
-            for route in module.router.routes
-            if isinstance(route, APIRoute)
-        ]
-
-        missing_response_models = {
-            route.path for route in routes if route.response_model is None
-        }
-
-        assert missing_response_models == non_json_paths
-
-    def test_public_response_models_reject_unknown_fields(self) -> None:
-        with pytest.raises(ValidationError):
-            ServerLibraryRead.model_validate(
-                {"key": "1", "title": "Movies", "type": "movie", "unknown": True}
-            )
-
-        with pytest.raises(ValidationError):
-            ConnectivityStatusResponse.model_validate(
-                {"media_server": True, "tmdb": True, "api_key": "secret"}
-            )
-
-    async def test_settings_connectivity_returns_the_probed_status(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        *,
-        app_config: Settings,
-        database: Database,
-    ) -> None:
-        async def fake_status(
-            _provider_registry: ProviderRegistry,
-            _tmdb_client: TMDBClient,
-        ) -> ConnectivityStatusResponse:
-            return ConnectivityStatusResponse(media_server=True, tmdb=False)
-
-        monkeypatch.setattr(settings_service, "get_service_status", fake_status)
-
-        runtime = make_runtime(
-            config_dir=tmp_path, app_config=app_config, database=database
-        )
-        response = await settings_router.check_connectivity(runtime.settings_service())
-
-        assert response == ConnectivityStatusResponse(media_server=True, tmdb=False)
-
 
 class TestLibraryResponseMappers:
-    def test_media_item_mapper_shows_each_asset_its_file_and_status(
-        self, media_item_factory: MediaItemFactory
-    ) -> None:
+    def test_media_item_mapper_shows_each_asset_its_file_and_status(self) -> None:
         """Each asset is one object at the public API boundary."""
-        stored = media_item_factory(
+        stored = make_item(
             id=7,
             folder_path="/movies/Movie",
             art={
@@ -332,11 +224,9 @@ class TestLibraryResponseMappers:
         assert poster.status is AssetStatus.COMPLETE
         assert read.art_status is AssetStatus.COMPLETE
 
-    def test_media_item_mapper_shows_absent_assets_as_missing(
-        self, media_item_factory: MediaItemFactory
-    ) -> None:
+    def test_media_item_mapper_shows_absent_assets_as_missing(self) -> None:
         """An item with no asset rows serialises them blank, not raising."""
-        stored = media_item_factory(id=8)
+        stored = make_item(id=8)
         read = media_item_read_from_model(stored, ItemFacts(assets=stored, seasons=[]))
 
         assert read.assets.poster.url is None
@@ -350,11 +240,10 @@ class TestLibraryResponseMappers:
     )
     def test_season_mapper_reports_poster_completeness(
         self,
-        season_factory: SeasonFactory,
         file_hash: str | None,
         status: AssetStatus,
     ) -> None:
-        season = season_factory(id=2)
+        season = make_season(id=2)
         place_local(season, (ServerAsset.SEASON_POSTER,), folder=True)
         seed_asset(
             season,
@@ -364,13 +253,11 @@ class TestLibraryResponseMappers:
         )
         assert season_read_from_model(season, None).poster.status is status
 
-    def test_library_collection_mappers_build_stable_response_models(
-        self, media_item_factory: MediaItemFactory, season_factory: SeasonFactory
-    ) -> None:
-        stored = media_item_factory(id=1, media_type=MediaType.MOVIE, title="Movie")
+    def test_library_collection_mappers_build_stable_response_models(self) -> None:
+        stored = make_item(id=1, media_type=MediaType.MOVIE, title="Movie")
         item = media_item_read_from_model(stored, ItemFacts(assets=stored, seasons=[]))
         season = season_read_from_model(
-            season_factory(
+            make_season(
                 id=2,
                 media_item_id=1,
                 season_num=1,
@@ -382,17 +269,6 @@ class TestLibraryResponseMappers:
             ),
         )
 
-        summary = MediaItemSummary(
-            id=item.id,
-            media_type=item.media_type,
-            title=item.title,
-            assets=TitleAssetsSummary(
-                poster=ArtAssetSummary(status=AssetStatus.MISSING),
-                background=ArtAssetSummary(status=AssetStatus.MISSING),
-                theme=ThemeAssetSummary(status=AssetStatus.MISSING),
-            ),
-        )
-        assert MediaItemListResponse(items=[summary], total=1).total == 1
         library = LibrarySectionRead(
             id="movies",
             title="Movies",
@@ -401,7 +277,6 @@ class TestLibraryResponseMappers:
             count=5,
         )
         assert library.count == 5
-        assert folder_roots_response({"movies": ["/movies"]}).shows == []
         assert season.episode_count == 3
         assert season.poster.url == "https://images.test/s.jpg"
         # The lead server's poster is named by its version; a title without a
@@ -437,8 +312,11 @@ class TestCollectionResponseMappers:
     def test_collection_mapper_combines_server_state_provenance_and_catalog(
         self,
     ) -> None:
-        catalog = CatalogCollection(
-            tmdb_id=10, title="Star Wars Collection", youtube_id_themerrdb="a" * 11
+        catalog = entry_of(
+            "collection",
+            tmdb_id=10,
+            title="Star Wars Collection",
+            youtube_id_themerrdb="a" * 11,
         )
         row = self._row()
         settings = AppSettings()
@@ -469,31 +347,6 @@ class TestCollectionResponseMappers:
             True,
         )
         assert renamed.catalog_themerrdb is False
-
-
-class TestThemeResponseMappers:
-    @pytest.mark.parametrize(
-        ("job", "status"),
-        [
-            (("job-1", True), "enqueued"),
-            (("job-1", False), "existing"),
-            (None, "selected"),
-        ],
-    )
-    def test_save_selection_mapper_reports_the_job_or_a_bare_selection(
-        self, job: tuple[str, bool] | None, status: str
-    ) -> None:
-        assert SaveSelectionResponse.of(job) == SaveSelectionResponse.model_validate(
-            {"job_id": job[0] if job else None, "status": status}
-        )
-
-
-def _route_by_path(routes: Sequence[BaseRoute], path: str) -> APIRoute:
-    """Return a route from a router route list."""
-    for route in routes:
-        if isinstance(route, APIRoute) and route.path == path:
-            return route
-    raise AssertionError(f"Missing route: {path}")
 
 
 class TestArtRequestContract:
@@ -671,17 +524,6 @@ class TestAssetsRequestContract:
             with pytest.raises(ValidationError):
                 ThemeRunRequest.model_validate(payload)
 
-    def test_run_label_helper_covers_item_and_season_scope(self) -> None:
-        item = MediaItem(
-            id=1,
-            media_type=MediaType.SHOW,
-            title="Show",
-        )
-        season = Season(season_num=2, media_item_id=1)
-
-        assert target_label(item) == "Show"
-        assert target_label(item, season=season) == "Show S02"
-
     def test_art_runs_list_poster_before_background_then_season_posters(self) -> None:
         request = ArtRunRequest(
             art_types=[ArtType.SEASON_POSTER, ArtType.BACKGROUND, ArtType.POSTER]
@@ -703,6 +545,7 @@ class TestSyncAndThemeRequestContract:
             "download_themes": "overturedb_themerrdb",
         }
         valid_schedule = {
+            "kind": "sync",
             "name": " Hourly  poll ",
             "enabled": True,
             "cron_expression": "0 * * * *",
@@ -766,64 +609,13 @@ class TestAuditContract:
             with pytest.raises(ValidationError):
                 AuditRequest.model_validate({"art_types": [art_type]})
 
-    def test_fix_request_preserves_both_target_lists(self) -> None:
-        fix = FixAuditRequest.model_validate(
-            {
-                "targets": [{"item_id": 1, "art_type": "poster", "server_id": 1}],
-                "themes": [
-                    {
-                        "item_id": 1,
-                        "server_id": 1,
-                        "server_item_id": "s",
-                        "theme_id": "t",
-                    }
-                ],
-                "snapshot_finished_at": "2026-01-01T01:00:00Z",
-            }
-        )
-
-        assert fix.targets == [
-            AuditRefreshTarget(server_id=1, item_id=1, art_type=ArtType.POSTER)
-        ]
-        assert fix.themes == [
-            AuditThemeDeleteTarget(
-                server_id=1, item_id=1, server_item_id="s", theme_id="t"
-            )
-        ]
-        collection_fix = FixAuditRequest.model_validate(
-            {
-                "themes": [
-                    {
-                        "collection_id": 4,
-                        "server_id": 1,
-                        "server_item_id": "box",
-                    }
-                ],
-                "snapshot_finished_at": "2026-01-01T01:00:00Z",
-            }
-        )
-        assert collection_fix.themes == [
-            AuditThemeDeleteTarget(server_id=1, collection_id=4, server_item_id="box")
-        ]
-        with pytest.raises(ValidationError, match="Name an item or a collection"):
-            AuditThemeDeleteTarget.model_validate(
-                {"server_id": 1, "server_item_id": "box"}
-            )
-        with pytest.raises(ValidationError, match="Name an item or a collection"):
-            AuditThemeDeleteTarget.model_validate(
-                {
-                    "item_id": 1,
-                    "collection_id": 4,
-                    "server_id": 1,
-                    "server_item_id": "box",
-                }
-            )
-
-    def test_fix_request_needs_a_finding(self) -> None:
-        with pytest.raises(ValidationError, match="at least one finding"):
-            FixAuditRequest.model_validate(
-                {"snapshot_finished_at": "2026-01-01T01:00:00Z"}
-            )
+    @pytest.mark.parametrize("findings", [[], [-1]])
+    def test_a_selection_names_findings_by_their_places(
+        self, findings: list[int]
+    ) -> None:
+        assert FindingSelection(run_id="run", findings=[4, 4, 0]).findings == [4, 0]
+        with pytest.raises(ValidationError):
+            FindingSelection(run_id="run", findings=findings)
 
     def test_selected_root_and_target_label_helpers(self) -> None:
         item = MediaItem(
@@ -880,10 +672,10 @@ class TestAuditContract:
             seasons=seasons,
             asset_storage=AssetStorage(app_config=app_config),
         ) == [
-            AuditTarget(1, ArtType.POSTER),
-            AuditTarget(1, ArtType.BACKGROUND),
-            AuditTarget(1, ArtType.SEASON_POSTER, 7),
-            AuditTarget(1),
+            AuditTarget(ServerAsset.POSTER, 1),
+            AuditTarget(ServerAsset.BACKGROUND, 1),
+            AuditTarget(ServerAsset.SEASON_POSTER, 1, 7),
+            AuditTarget(ServerAsset.THEME, 1),
         ]
 
     def test_item_audit_work_includes_only_local_assets(
@@ -907,6 +699,6 @@ class TestAuditContract:
             seasons=[],
             asset_storage=AssetStorage(app_config=app_config),
         ) == [
-            AuditTarget(1, ArtType.POSTER),
-            AuditTarget(1),
+            AuditTarget(ServerAsset.POSTER, 1),
+            AuditTarget(ServerAsset.THEME, 1),
         ]

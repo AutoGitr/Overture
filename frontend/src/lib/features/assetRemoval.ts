@@ -1,3 +1,6 @@
+import { listOf } from "../utils/plural";
+import { createMutation } from "@tanstack/svelte-query";
+import { removeAssetsMutation } from "../../generated/rest/@tanstack/svelte-query.gen";
 import { getRemovalOptions } from "../../generated/rest/sdk.gen";
 import type {
   AssetRemoval,
@@ -5,8 +8,13 @@ import type {
   RemovalOption,
   RemovalTarget,
 } from "../../generated/rest/types.gen";
-import { selectActions, type ConfirmChoice } from "../stores/notificationState.svelte";
+import {
+  createNotifier,
+  selectActions,
+  type ConfirmChoice,
+} from "../stores/notificationState.svelte";
 import { keysOf } from "../utils/records";
+import { reportOutcome, type Named } from "./bulkOperations";
 
 type RemovalChoice = keyof AssetRemoval;
 
@@ -54,10 +62,7 @@ function hasSeveral(target: RemovalTarget): boolean {
  *
  * @param what Names the asset in the dialog, such as "the poster".
  */
-export async function askRemoval(
-  target: RemovalTarget,
-  what: string,
-): Promise<AssetRemoval | null> {
+async function askRemoval(target: RemovalTarget, what: string): Promise<AssetRemoval | null> {
   const options = await getRemovalOptions({ body: target });
   const many = hasSeveral(target);
   const choices: ConfirmChoice<RemovalChoice>[] = keysOf(CHOICES).map((value) => {
@@ -85,18 +90,48 @@ export async function askRemoval(
   };
 }
 
-const list = new Intl.ListFormat("en", { type: "conjunction" });
-
-/**
- * The notice for a removal that succeeded, naming each part it carried out.
- *
- * @param what Names what was removed, as `askRemoval` was told.
- */
-export function removedMessage(what: string, removal: AssetRemoval, many = false): string {
+/** What a removal did to *what*, naming each part it carried out. */
+function removedMessage(what: string, removal: AssetRemoval, many: boolean): string {
   const done = [
     removal.forget && "forgot the selection",
     removal.delete_file && `deleted the local ${many ? "files" : "file"}`,
     removal.delete_from_server && `deleted the media server's ${many ? "copies" : "copy"}`,
   ].filter((part): part is string => typeof part === "string");
-  return `Removed ${what}: ${list.format(done)}.`;
+  return `Removed ${what}: ${listOf(done)}.`;
+}
+
+/** Removes art and themes. Create it during component initialisation. */
+export class AssetRemover {
+  readonly #feedback = createNotifier();
+  readonly #request = createMutation(() => removeAssetsMutation());
+
+  /** The asset being removed, if any. */
+  get removing(): RemovableAsset | null {
+    return this.#request.isPending ? this.#request.variables.body.target.asset : null;
+  }
+
+  /**
+   * Ask what of an asset to remove, remove it and report; does nothing while
+   * another is being removed.
+   *
+   * @param records The records *target* names.
+   * @param what Names the asset of so many records, such as "the poster".
+   */
+  async remove(
+    records: readonly Named[],
+    target: RemovalTarget,
+    what: (count: number) => string,
+  ): Promise<void> {
+    if (this.removing) return;
+    await reportOutcome(this.#feedback, records, "Removal failed", async () => {
+      const removal = await askRemoval(target, what(records.length));
+      if (!removal) return null;
+      const { ids, errors } = await this.#request.mutateAsync({ body: { target, removal } });
+      const many =
+        records.length > 1 ||
+        target.asset === "art" ||
+        (target.asset === "season_poster" && !target.season_id);
+      return { done: removedMessage(what(ids.length), removal, many), errors };
+    });
+  }
 }

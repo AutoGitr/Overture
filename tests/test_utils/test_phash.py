@@ -6,16 +6,54 @@ lazy from pathlib import Path
 lazy import pytest
 lazy from PIL import Image, ImageDraw
 
-lazy from overture.utils.image import UnsupportedImageFormatError
 lazy from overture.utils.phash import (
+    PHASH_HEX_LENGTH,
     compute_phash,
     compute_phash_from_bytes,
     compute_phash_from_file,
+    hamming_distance,
 )
 
 
-def _hamming_distance(h1: str, h2: str) -> int:
-    return (int(h1, 16) ^ int(h2, 16)).bit_count()
+def _differing_bits(one: str, other: str) -> int:
+    return (int(one, 16) ^ int(other, 16)).bit_count()
+
+
+ZEROS = "0" * PHASH_HEX_LENGTH
+
+
+@pytest.mark.parametrize(
+    ("other", "distance"),
+    [
+        ("0", 0),
+        # Each step is eight differing bits, any part of one counting as a step.
+        ("1", 1),
+        ("ff", 1),
+        ("1ff", 2),
+        ("f" * PHASH_HEX_LENGTH, 32),
+    ],
+)
+def test_hamming_distance_counts_differing_bits(other: str, distance: int) -> None:
+    assert hamming_distance(ZEROS, other.zfill(PHASH_HEX_LENGTH)) == distance
+
+
+@pytest.mark.parametrize(
+    "fingerprint", [ZEROS[1:], "-00000000000001", "g" * len(ZEROS), f"{ZEROS[1:]} "]
+)
+def test_hamming_distance_refuses_what_is_no_fingerprint(fingerprint: str) -> None:
+    with pytest.raises(ValueError, match="Invalid pHash fingerprint"):
+        hamming_distance(fingerprint, ZEROS)
+
+
+def test_computed_fingerprint_stabilizes_zero_dct_coefficients() -> None:
+    image = Image.new("L", (64, 64))
+    ImageDraw.Draw(image).rectangle((9, 4, 38, 48), fill=255)
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+
+    assert compute_phash_from_bytes(buffer.getvalue()) == (
+        "c1b6c1b63641c1b636413641c1b63641364136413641c1b636413641c1b63641"
+    )
 
 
 def test_compute_phash_format_and_length() -> None:
@@ -32,7 +70,7 @@ def test_compute_phash_resize_invariance() -> None:
 
     h_large = compute_phash(img_large)
     h_small = compute_phash(img_small)
-    assert _hamming_distance(h_large, h_small) <= 12
+    assert _differing_bits(h_large, h_small) <= 12
 
 
 def test_compute_phash_compression_invariance() -> None:
@@ -50,7 +88,7 @@ def test_compute_phash_compression_invariance() -> None:
     img.save(buf_jpg, format="JPEG", quality=75)
     h_jpg = compute_phash_from_bytes(buf_jpg.getvalue())
 
-    assert _hamming_distance(h_png, h_jpg) <= 12
+    assert _differing_bits(h_png, h_jpg) <= 12
 
 
 def test_compute_phash_dissimilar_images() -> None:
@@ -63,7 +101,7 @@ def test_compute_phash_dissimilar_images() -> None:
 
     h1 = compute_phash(img1)
     h2 = compute_phash(img2)
-    assert _hamming_distance(h1, h2) >= 60
+    assert _differing_bits(h1, h2) >= 60
 
 
 def test_compute_phash_file_matches_bytes(tmp_path: Path) -> None:
@@ -74,15 +112,6 @@ def test_compute_phash_file_matches_bytes(tmp_path: Path) -> None:
     h_file = compute_phash_from_file(path)
     h_bytes = compute_phash_from_bytes(path.read_bytes())
     assert h_file == h_bytes
-
-
-def test_compute_phash_rejects_excessive_pixels(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    img = Image.new("RGB", (10, 10))
-    monkeypatch.setattr("overture.utils.phash.MAX_PHASH_PIXELS", 50)
-    with pytest.raises(UnsupportedImageFormatError, match="Image dimensions exceed"):
-        compute_phash(img)
 
 
 @pytest.mark.parametrize("level", [0, 1, 127, 255])
@@ -105,20 +134,5 @@ def test_compute_phash_tells_apart_posters_that_differ_only_in_detail() -> None:
     plain, detailed = compute_phash(poster(False)), compute_phash(poster(True))
     resized = compute_phash(poster(True).resize((267, 400), Image.Resampling.LANCZOS))
 
-    assert _hamming_distance(plain, detailed) > 8
-    assert _hamming_distance(detailed, resized) <= 8
-
-
-def test_compute_phash_rejects_invalid_encoding() -> None:
-    with pytest.raises(UnsupportedImageFormatError, match="Unreadable image"):
-        compute_phash_from_bytes(b"not an image")
-
-
-def test_compute_phash_translates_pillow_decompression_limit(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    buffer = io.BytesIO()
-    Image.new("L", (10, 10)).save(buffer, format="PNG")
-    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1)
-    with pytest.raises(UnsupportedImageFormatError, match="Image dimensions exceed"):
-        compute_phash_from_bytes(buffer.getvalue())
+    assert _differing_bits(plain, detailed) > 8
+    assert _differing_bits(detailed, resized) <= 8

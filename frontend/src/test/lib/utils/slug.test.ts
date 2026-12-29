@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  buildIdSlug,
-  parseCatalogSlug,
-  parseIdFromSlug,
-  parseItemSlug,
-  slugify,
-} from "../../../lib/utils/slug";
+import { buildIdSlug, parseCatalogSlug, parseItemSlug, slugify } from "../../../lib/utils/slug";
 
 describe("slugify", () => {
   it.each([
@@ -26,14 +20,6 @@ describe("id slugs", () => {
   it("leads with the id and falls back to it when the title has no URL-safe characters", () => {
     expect(buildIdSlug(42, "The Matrix")).toBe("42-the-matrix");
     expect(buildIdSlug(7, "七人の侍")).toBe("7");
-  });
-
-  it("recovers the id an id slug leads with", () => {
-    expect(parseIdFromSlug("42-the-matrix")).toBe("42");
-    expect(parseIdFromSlug("42")).toBe("42");
-    expect(parseIdFromSlug("not-an-id")).toBe("not-an-id");
-    expect(parseIdFromSlug("blade-runner-2049")).toBe("blade-runner-2049");
-    expect(parseIdFromSlug(undefined)).toBe("");
   });
 });
 

@@ -15,13 +15,11 @@ lazy from overture.schemas.catalog import CatalogSyncStats
 lazy from overture.services.schedules.store import (
     BACKUP_SCHEDULE,
     CATALOG_SCHEDULE,
-    BackupPayload,
     CatalogPayload,
     load_schedule,
     patch_payload,
     save_schedule,
 )
-lazy from overture.utils.cron import validate_cron_expression
 
 SYNCED = datetime(2026, 1, 1, tzinfo=UTC)
 PATCHED = datetime(2026, 2, 2, tzinfo=UTC)
@@ -102,25 +100,11 @@ async def test_patching_rejects_unknown_fields_and_invalid_values(
         await patch_payload(db_session, CATALOG_SCHEDULE, last_status="ok")
 
 
-async def test_out_of_range_payload_values_are_rejected_not_clamped() -> None:
-    """The declared range is the contract; silent clamping hides mistakes."""
-    with pytest.raises(ValidationError):
-        BackupPayload.model_validate({"retention": {"daily": -1}})
-
-
-def test_cron_validation_rejects_empty_and_invalid_values() -> None:
-    for value in ("", "not cron", "* * *"):
-        with pytest.raises(ValueError, match=r"cron_expression"):
-            validate_cron_expression(value)
-
-
-async def test_repository_singleton_and_enabled_read_saved_kind_without_creating(
+async def test_repository_singleton_reads_saved_kind_without_creating(
     db_session: AsyncSession,
 ) -> None:
     repo = SavedScheduleRepository(db_session)
     assert await repo.singleton(ScheduleKind.BACKUP) is None
-    assert await repo.enabled(ScheduleKind.BACKUP, default=True) is True
-    assert await repo.enabled(ScheduleKind.CATALOG, default=False) is False
 
     await save_schedule(
         db_session,
@@ -132,7 +116,6 @@ async def test_repository_singleton_and_enabled_read_saved_kind_without_creating
     row = await repo.singleton(ScheduleKind.BACKUP)
     assert row is not None
     assert row.kind is ScheduleKind.BACKUP
-    assert await repo.enabled(ScheduleKind.BACKUP, default=True) is False
     assert await repo.singleton(ScheduleKind.CATALOG) is None
 
 
@@ -176,8 +159,7 @@ async def test_repository_rename_and_move_skip_singleton_schedules(
         updated_at=SYNCED,
     )
     repo = SavedScheduleRepository(db_session)
-    for row in (assets, sync, backup, catalog):
-        repo.add(row)
+    db_session.add_all((assets, sync, backup, catalog))
     await db_session.flush()
 
     await repo.rename_group("Sci-Fi", "Science Fiction")
@@ -208,7 +190,7 @@ async def test_a_schedule_of_other_groups_keeps_them(db_session: AsyncSession) -
         updated_at=SYNCED,
     )
     repo = SavedScheduleRepository(db_session)
-    repo.add(other)
+    db_session.add(other)
     await db_session.flush()
 
     await repo.rename_group("Sci-Fi", "Science Fiction")

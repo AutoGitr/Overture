@@ -27,17 +27,18 @@ describe("CollectionMembers", () => {
       mediaSummary({ id: 1, title: "Show", media_type: "show", library_id: "s" }),
       mediaSummary({ id: 2, title: "Film", library_id: "m" }),
       mediaSummary({ id: 3, title: "Anime", library_id: "a" }),
+      mediaSummary({ id: 4, title: "Short", library_id: "gone" }),
     ];
-    // The collection names its libraries and members in another order.
+    // The collection names its libraries and members in another order,
+    // and still holds one whose library it has given up.
     const editor = {
-      memberIds: [1, 2, 3],
+      memberIds: [1, 2, 3, 4],
       collection: collectionDetail({
-        member_ids: [1, 2, 3],
+        member_ids: [1, 2, 3, 4],
         library_ids: ["s", "m", "a"],
-        child_count: 3,
+        child_count: 4,
       }),
       manualMembersAllowed: false,
-      availableMembers: () => [],
       busy: false,
     } as unknown as CollectionEditor;
 
@@ -48,7 +49,12 @@ describe("CollectionMembers", () => {
         .getAllByRole("region", { name: / members$/ })
         .map((group) => group.getAttribute("aria-label"))
         .filter((label) => label !== "Collection members"),
-    ).toEqual(["Anime Films members", "Movies members", "Series members"]);
+    ).toEqual([
+      "Anime Films members",
+      "Movies members",
+      "Series members",
+      "Other libraries members",
+    ]);
   });
 
   it("heads each server's libraries with its name when several servers are configured", async () => {
@@ -61,7 +67,6 @@ describe("CollectionMembers", () => {
       memberIds: [1, 2],
       collection: collectionDetail({ member_ids: [1, 2], library_ids: ["j", "p"], child_count: 2 }),
       manualMembersAllowed: false,
-      availableMembers: () => [],
       busy: false,
     } as unknown as CollectionEditor;
     const items = [
@@ -86,10 +91,7 @@ describe("CollectionMembers", () => {
       memberIds: [1, 2],
       collection: collectionDetail({ member_ids: [1, 2], library_ids: ["m"], child_count: 2 }),
       manualMembersAllowed: true,
-      memberSearch: "",
-      draggingMemberId: null,
       moveMember: vi.fn(),
-      availableMembers: () => [],
       busy: false,
       ...overrides,
     }) as unknown as CollectionEditor;
@@ -98,6 +100,7 @@ describe("CollectionMembers", () => {
       libraryItems: [
         mediaSummary({ id: 1, title: "First", library_id: "m", year: 1999 }),
         mediaSummary({ id: 2, title: "Second", library_id: "m", year: null }),
+        mediaSummary({ id: 3, title: "Sequel", library_id: "m", year: 2003 }),
       ],
       libraries: [{ id: "m", title: "Movies", media_type: "movie", server_id: server, count: 2 }],
     });
@@ -132,15 +135,12 @@ describe("CollectionMembers", () => {
   });
 
   it("opens a member, and names the year of each title found", async () => {
-    show({
-      memberSearch: "th",
-      availableMembers: () => [
-        mediaSummary({ id: 3, title: "Third", year: 2001 }),
-        mediaSummary({ id: 4, title: "Fourth", year: null }),
-      ],
-    });
-    expect(screen.getByRole("button", { name: "Add Third (2001)" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add Fourth" })).toBeInTheDocument();
+    show({ memberIds: [1] });
+    await fireEvent.input(screen.getByLabelText("Add item"), { target: { value: " s" } });
+    // A member is found, but held already.
+    expect(screen.getByRole("button", { name: "Add Second" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add Sequel (2003)" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Add First/ })).toBeNull();
 
     await fireEvent.click(screen.getByRole("button", { name: "First (1999)" }));
     await expect.poll(() => route.pathname).toContain("/movies/1-");

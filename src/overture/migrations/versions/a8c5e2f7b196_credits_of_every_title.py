@@ -28,11 +28,3 @@ def _rename(column: str, to: str) -> None:
 def upgrade() -> None:
     _rename("director_etag", "credits_etag")
     op.execute("UPDATE media_item_copies SET credits_etag = NULL")
-
-
-def downgrade() -> None:
-    _rename("credits_etag", "director_etag")
-    # A show's version is none of a movie's directors'.
-    op.execute(
-        "UPDATE media_item_copies SET director_etag = NULL WHERE media_type = 'show'"
-    )

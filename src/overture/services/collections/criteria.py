@@ -4,7 +4,7 @@ lazy import operator as compare
 lazy import random
 lazy import re
 lazy import unicodedata
-lazy from collections.abc import Callable, Iterable, Mapping, Sequence
+lazy from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 lazy from dataclasses import dataclass
 lazy from datetime import UTC, date, datetime, timedelta
 lazy from itertools import chain
@@ -27,8 +27,8 @@ type FieldValue = str | float | date | bool | Sequence[str] | None
 class CriteriaContext:
     """What conditions need besides an item's own metadata."""
 
-    #: The items each source holds, keyed by ``SourceCondition.key``.
-    sources: Mapping[str, frozenset[int]]
+    #: The items each source holds, in its order, keyed by ``SourceCondition.key``.
+    sources: Mapping[str, Collection[int]]
     #: The titles of the other collections each item belongs to; never the
     #: collection being evaluated, so a catch-all keeps what it caught.
     collections: Mapping[int, Sequence[str]]
@@ -171,29 +171,7 @@ def _text(candidate: str, operator: FilterOperator, target: str) -> bool:
     return _TEXT_TESTS[operator](candidate.casefold(), target.casefold())
 
 
-def _text_kind(
-    value: FieldValue, operator: FilterOperator, target: _Target, _now: datetime
-) -> bool:
-    return _text(str(value or ""), operator, str(target))
-
-
-def _tag_kind(
-    value: FieldValue, operator: FilterOperator, target: _Target, _now: datetime
-) -> bool:
-    values = value if isinstance(value, Sequence) else ()
-    found = any(_text(str(entry), FilterOperator.IS, str(target)) for entry in values)
-    return found is (operator is FilterOperator.IS)
-
-
-def _number_kind(
-    value: FieldValue, operator: FilterOperator, target: _Target, _now: datetime
-) -> bool:
-    return isinstance(value, int | float) and _NUMBER_TESTS[operator](
-        value, float(target)
-    )
-
-
-def _date_kind(
+def _date(
     value: FieldValue, operator: FilterOperator, target: _Target, now: datetime
 ) -> bool:
     """Test a date, or a time as Plex does: days back from this very moment."""
@@ -219,38 +197,41 @@ def _date_kind(
     return day < bound if operator is FilterOperator.BEFORE else day > bound
 
 
-def _boolean_kind(
-    value: FieldValue, operator: FilterOperator, target: _Target, _now: datetime
-) -> bool:
-    return (bool(value) == target) is (operator is FilterOperator.IS)
-
-
-#: How a field of each kind is tested.
-_KIND_TESTS: frozendict[
-    FieldKind, Callable[[FieldValue, FilterOperator, _Target, datetime], bool]
-] = frozendict(
-    {
-        FieldKind.TEXT: _text_kind,
-        FieldKind.TAG: _tag_kind,
-        FieldKind.NUMBER: _number_kind,
-        FieldKind.DATE: _date_kind,
-        FieldKind.BOOLEAN: _boolean_kind,
-    }
-)
+def held_values(value: FieldValue) -> set[str]:
+    """The values a text or tag field holds."""
+    if isinstance(value, str):
+        return {value}
+    return {str(entry) for entry in value} if isinstance(value, Sequence) else set()
 
 
 def _matches_field(
     item: CollectionItem, condition: FieldCondition, context: CriteriaContext
 ) -> bool:
     value = field_value(item, condition.field, context.collections.get(item.id, ()))
-    test = _KIND_TESTS[FIELDS[condition.field].kind]
-    return test(value, condition.operator, condition.value, context.now)
+    operator, target = condition.operator, condition.value
+    match FIELDS[condition.field].kind:
+        case FieldKind.TEXT:
+            return _text(str(value or ""), operator, str(target))
+        case FieldKind.TAG:
+            found = any(
+                _text(held, FilterOperator.IS, str(target))
+                for held in held_values(value)
+            )
+            return found is (operator is FilterOperator.IS)
+        case FieldKind.NUMBER:
+            return isinstance(value, int | float) and _NUMBER_TESTS[operator](
+                value, float(target)
+            )
+        case FieldKind.DATE:
+            return _date(value, operator, target, context.now)
+        case _:
+            return (bool(value) == target) is (operator is FilterOperator.IS)
 
 
 def _matches_source(
     item: CollectionItem, condition: SourceCondition, context: CriteriaContext
 ) -> bool:
-    found = item.id in context.sources.get(condition.key, ())
+    found = item.id in context.sources[condition.key]
     return found if condition.operator is FilterOperator.IS else not found
 
 
@@ -316,7 +297,7 @@ def order_items(
     items: Sequence[CollectionItem],
     order: CollectionOrder,
     *,
-    source_order: Sequence[int] = (),
+    source_order: Iterable[int] = (),
     limit: int | None = None,
 ) -> list[CollectionItem]:
     """Order members, then keep the first *limit* of them.

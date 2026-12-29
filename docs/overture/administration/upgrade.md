@@ -20,8 +20,9 @@ expect. Later releases leave them in the old `images/` folder.
 
 The database upgrades on start, after a
 [backup](backup-and-restore.md). An upgraded database opens only in that
-version or newer, so to go back, restore that backup and run the old version:
-its version tag in place of `0` in `compose.yaml` for Docker, or
+version or newer: an older one stops at start and names the backup to restore.
+So to go back, restore that backup and run the old version: its version tag in
+place of `0` in `compose.yaml` for Docker, or
 `sudo ln -sfn /opt/overture/<previous-version> /opt/overture/current && sudo systemctl restart overture`
 for the service.
 

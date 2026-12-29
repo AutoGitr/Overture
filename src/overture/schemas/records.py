@@ -3,6 +3,7 @@
 lazy from pydantic import Field
 
 lazy from overture.schemas.base import StrictBaseModel
+lazy from overture.schemas.catalog import CatalogEntry
 lazy from overture.utils.types import JsonValue
 
 
@@ -27,3 +28,5 @@ class DatabaseRecord(StrictBaseModel):
     #: The metadata values a title holds, such as its genres, by kind.
     values: dict[str, list[str]] = Field(default_factory=dict[str, list[str]])
     derived: dict[str, JsonValue]
+    #: The OvertureDB entry of the title or collection, if there is one.
+    catalog: CatalogEntry | None = None

@@ -24,7 +24,7 @@ lazy from overture.domain import (
     SyncMode,
 )
 lazy from overture.media_servers.adapters import (
-    ServerCollection,
+    PlacedCollection,
     ServerSection,
 )
 lazy from overture.media_servers.errors import MediaServerError
@@ -38,9 +38,7 @@ lazy from overture.schemas.collections import (
     CollectionRuleWrite,
 )
 lazy from overture.services.collections.rules import criteria_of
-lazy from overture.services.downloads.queue import DownloadQueue
 lazy from overture.services.servers.roster import MediaServerRoster
-lazy from overture.services.sync.reconciler import LibraryReconciler
 lazy from overture.utils.errors import InvalidRequestError
 lazy from overture.utils.time import utc_now
 lazy from tests.helpers.collection_fakes import (
@@ -83,11 +81,7 @@ lazy from tests.helpers.media_servers import (
     configure,
     served_item,
 )
-lazy from tests.helpers.runtime_helpers import (
-    make_local_assets,
-    unused,
-)
-lazy from tests.helpers.sync_helpers import RecordedReport
+lazy from tests.helpers.sync_helpers import RecordedReport, make_reconciler
 
 
 async def test_withholding_keeps_the_copy_a_server_no_longer_configured_holds(
@@ -112,6 +106,27 @@ async def test_withholding_keeps_the_copy_a_server_no_longer_configured_holds(
         "1:movies": None,
         "2:movies": "away",
     }
+
+
+async def test_a_deletion_names_every_library_the_server_collection_held(
+    manager: Manager, app_config: Settings
+) -> None:
+    jellyfin = beside(manager, app_config)
+    detail = await created(
+        jellyfin,
+        MOVIE_AND_SHOW.model_copy(update={"delete_when_inactive": True}),
+        title="Everything",
+    )
+    assert len(jellyfin.provider.created) == 1
+    await choose(
+        jellyfin, detail.id, active_start_mmdd="01-01", active_end_mmdd="01-02"
+    )
+
+    outcome = await jellyfin.service.rules.sync(detail.id)
+
+    [change] = outcome.changes
+    assert change.deleted is not None
+    assert change.library_ids == ("1:movies", "1:shows")
 
 
 async def test_a_collection_spans_a_plex_library_of_each_type_as_one_collection_each(
@@ -174,9 +189,7 @@ async def test_a_collection_a_failed_creation_left_is_found_not_made_again(
     manager: Manager, *, smart: bool
 ) -> None:
     """A server can make a collection and still fail the request that asked."""
-    manager.provider.titled["saga"] = ServerCollection(
-        "77", "Saga", ("m9",), media_type=MediaType.MOVIE, smart=smart
-    )
+    manager.provider.titled["saga"] = PlacedCollection("77", smart=smart)
     manager.provider.members["77"] = ["m9"]
 
     detail = await created(manager, chosen(manager, [manager.ids[0]]))
@@ -397,7 +410,6 @@ async def test_a_collection_takes_over_the_server_one_of_its_title(
                 server_item_id="9",
                 library_id="1:movies",
                 title="Saga",
-                last_synced_at=utc_now(),
             )
         )
 
@@ -424,7 +436,6 @@ async def test_a_collection_takes_over_the_server_one_of_its_franchise(
                 library_id="1:movies",
                 title="Saga Collection",
                 tmdb_collection_id=1565,
-                last_synced_at=utc_now(),
             )
         )
 
@@ -446,7 +457,6 @@ async def test_a_collection_takes_over_one_server_collection_per_library(
                     server_item_id=server_item_id,
                     library_id="1:movies",
                     title="Saga",
-                    last_synced_at=utc_now(),
                 )
             )
 
@@ -489,13 +499,7 @@ async def test_collections_sets_and_schedules_follow_a_moved_library(
             ],
             utc_now(),
         )
-    reconciler = LibraryReconciler(
-        publisher=manager.publisher,
-        local_assets=make_local_assets(app_config=keyed_config, database=database),
-        downloads=unused(DownloadQueue),
-        app_config=keyed_config,
-        database=database,
-    )
+    reconciler = make_reconciler(keyed_config, database, publisher=manager.publisher)
 
     followed = await reconciler.follow_moved_libraries(
         Counter(
@@ -585,6 +589,19 @@ async def test_an_append_counts_no_copy_on_a_server_no_longer_configured(
     assert outcome.held_back.startswith("2 of the 3 titles")
 
 
+async def test_a_title_two_servers_hold_counts_once(
+    manager: Manager, keyed_config: Settings
+) -> None:
+    both = await with_jellyfin(manager, keyed_config)
+    first = titles(11)
+
+    detail = await created(both, spanning_rule({"1:movies": first, "2:movies": first}))
+
+    assert manager.provider.members == {"1": ["m0"]}
+    assert both.provider.members == {"1": ["j0"]}
+    assert detail.child_count == 1
+
+
 async def test_only_the_copy_gone_from_the_server_is_made_again(
     manager: Manager, database: Database, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -618,7 +635,6 @@ async def test_only_the_copy_gone_from_the_server_is_made_again(
                 server_item_id="9",
                 library_id="1:extra",
                 title="Esses",
-                last_synced_at=utc_now(),
             )
         )
     manager.provider.members["9"] = []
@@ -643,9 +659,7 @@ async def test_a_collection_of_another_is_not_taken_for_its_own(
     """A copy is made beside one of the same title that Overture holds elsewhere."""
     held = await create(manager)
     [copy] = (await manager.service.reader.get(held)).copies
-    manager.provider.titled["twin"] = ServerCollection(
-        copy.server_item_id, "Twin", (), media_type=MediaType.MOVIE
-    )
+    manager.provider.titled["twin"] = PlacedCollection(copy.server_item_id)
 
     twin = await created(manager, title="Twin")
 
@@ -766,7 +780,6 @@ async def test_a_smart_collection_that_takes_over_a_jellyfin_one_stays_smart(
                 server_item_id="box",
                 library_id="2:movies",
                 title="Saga",
-                last_synced_at=utc_now(),
             )
         )
 
@@ -798,7 +811,6 @@ async def test_a_collection_of_the_other_kind_taken_over_on_plex_is_replaced(
             MediaCollection(
                 title="Saga",
                 kind=CollectionKind.REGULAR,
-                last_synced_at=utc_now(),
                 libraries=[
                     CollectionLibrary(
                         library_id="1:movies",

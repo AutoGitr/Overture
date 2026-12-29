@@ -6,19 +6,11 @@ import type { DatabaseRecord, MediaItemRead } from "../../../generated/rest/type
 import DbRecordPopup from "../../../lib/popups/DbRecordPopup.svelte";
 import { queryClient } from "../../../lib/rest/queryClient";
 import { goToCatalogEntry, goToItem, navigate, route } from "../../../lib/router/routes";
-import { mockFetchRoutes, mockOutage } from "../../helpers/fetch";
-import {
-  catalogDetail,
-  catalogEntry,
-  mediaItem,
-  catalogRecord,
-  catalogRecordItem,
-  catalogRecordSeason,
-} from "../../helpers/fixtures";
-import { renderWithQueryClient, retryEach } from "../../helpers/render";
+import { mockFetchRoutes } from "../../helpers/fetch";
+import { catalogDetail, catalogEntry, mediaItem } from "../../helpers/fixtures";
+import { renderWithQueryClient } from "../../helpers/render";
 
 const alien = mediaItem({ id: 7, title: "Alien", tmdb_id: 348 });
-const notFound = { found: false, item: null, seasons: [] };
 const alienRecord: DatabaseRecord = {
   stored: [
     {
@@ -34,6 +26,7 @@ const alienRecord: DatabaseRecord = {
   ],
   values: { genre: ["Horror", "Sci-Fi"] },
   derived: { art_status: "missing" },
+  catalog: null,
 };
 
 function stubClipboard(writeText?: (value: string) => Promise<void>) {
@@ -70,7 +63,6 @@ describe("DbRecordPopup", () => {
   it("groups what the database stores apart from what the API derives", async () => {
     const { calls } = mockFetchRoutes({
       "/api/library/items/7/record": alienRecord,
-      "/api/catalog/items/7/record": notFound,
     });
 
     await renderPopup();
@@ -88,13 +80,12 @@ describe("DbRecordPopup", () => {
     expect(screen.getByRole("heading", { name: "Derived by the API" })).toBeInTheDocument();
     expect(field("art_status")).toHaveTextContent("missing");
     expect(calls.map((call) => call.url)).toContain("/api/library/items/7/record");
-    expect(screen.queryByRole("heading", { name: "OvertureDB Item" })).not.toBeInTheDocument();
+    expect(screen.getByText("OvertureDB has no entry for this.")).toBeInTheDocument();
   });
 
   it("copies a value and marks only the field copied last", async () => {
     mockFetchRoutes({
       "/api/library/items/7/record": alienRecord,
-      "/api/catalog/items/7/record": notFound,
     });
     const writeText = vi.fn().mockResolvedValue(undefined);
     stubClipboard(writeText);
@@ -112,7 +103,6 @@ describe("DbRecordPopup", () => {
   it("asks for a manual copy when the clipboard is unavailable", async () => {
     mockFetchRoutes({
       "/api/library/items/7/record": alienRecord,
-      "/api/catalog/items/7/record": notFound,
     });
     stubClipboard();
     await renderPopup();
@@ -131,7 +121,6 @@ describe("DbRecordPopup", () => {
     mockFetchRoutes({
       "/api/library/items/7/record": () =>
         available ? Response.json(alienRecord) : Response.json({ detail: "Down" }, { status: 404 }),
-      "/api/catalog/items/7/record": notFound,
     });
     await renderPopup();
 
@@ -144,23 +133,21 @@ describe("DbRecordPopup", () => {
     expect(await screen.findByRole("button", { name: /^title / })).toHaveTextContent("Alien");
   });
 
-  it("shows the matching OvertureDB record and its seasons", async () => {
+  it("shows the matching OvertureDB entry", async () => {
     mockFetchRoutes({
-      "/api/library/items/7/record": alienRecord,
-      "/api/catalog/items/7/record": catalogRecord({
-        item: catalogRecordItem({ title: "Alien", tmdb_id: 348 }),
-        seasons: [catalogRecordSeason({ season_num: 2 })],
-      }),
+      "/api/library/items/7/record": {
+        ...alienRecord,
+        catalog: catalogEntry({ title: "Alien (OvertureDB)", tmdb_id: 348 }),
+      },
     });
 
     await renderPopup();
 
-    expect(await screen.findByRole("heading", { name: "OvertureDB Item" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "OvertureDB Seasons" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Season 2", expanded: false })).toBeInTheDocument();
+    const entry = await screen.findByRole("heading", { name: "OvertureDB entry" });
+    expect(entry.closest("section")).toHaveTextContent("Alien (OvertureDB)");
   });
 
-  it("shows the selected collection and its OvertureDB record, never an item's", async () => {
+  it("shows the selected collection, never an item", async () => {
     await navigate("/collections/:collectionSlug", {
       params: { collectionSlug: "12-action" },
     });
@@ -176,12 +163,6 @@ describe("DbRecordPopup", () => {
         values: {},
         derived: {},
       },
-      "/api/catalog/collections/12/record": {
-        found: true,
-        item: null,
-        seasons: [],
-        collection: { id: 1, tmdb_id: 10, title: "Action Collection" },
-      },
     });
 
     await renderPopup();
@@ -190,20 +171,13 @@ describe("DbRecordPopup", () => {
       await screen.findByRole("heading", { name: "Stored in media_collections" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("dialog", { name: "Database record - Action" })).toBeVisible();
-    expect(
-      await screen.findByRole("heading", { name: "OvertureDB Collection" }),
-    ).toBeInTheDocument();
-    expect(calls.map((call) => call.url).toSorted()).toEqual([
-      "/api/catalog/collections/12/record",
-      "/api/collections/12/record",
-    ]);
+    expect(calls.map((call) => call.url)).toEqual(["/api/collections/12/record"]);
   });
 
-  it("shows a catalog entry's OvertureDB record", async () => {
+  it("shows a catalog entry beside its draft", async () => {
     goToCatalogEntry({ media_type: "movie", entry_key: "tmdb-348" });
     await waitFor(() => expect(route.params.entrySlug).toBe("tmdb-348"));
     mockFetchRoutes({
-      "/api/catalog/catalog/movie/tmdb-348/record": catalogRecord(),
       "/api/catalog/catalog/movie/tmdb-348": catalogDetail({
         draft: catalogEntry({ poster_url: "https://image.test/draft.jpg" }),
       }),
@@ -211,9 +185,9 @@ describe("DbRecordPopup", () => {
 
     await renderPopup();
 
-    expect(await screen.findByRole("heading", { name: "OvertureDB Item" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "OvertureDB entry" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /^Stored in/ })).not.toBeInTheDocument();
-    // A local draft is inspectable beside the synced catalog row.
+    // A local draft is inspectable beside the synced entry.
     const draft = await screen.findByRole("heading", { name: "Local draft" });
     expect(draft.closest("section")).toHaveTextContent("https://image.test/draft.jpg");
   });
@@ -221,7 +195,6 @@ describe("DbRecordPopup", () => {
   it("marks a copied field only for a moment", async () => {
     mockFetchRoutes({
       "/api/library/items/7/record": alienRecord,
-      "/api/catalog/items/7/record": notFound,
     });
     stubClipboard(vi.fn().mockResolvedValue(undefined));
     await renderPopup();
@@ -231,21 +204,6 @@ describe("DbRecordPopup", () => {
     await vi.waitFor(() => expect(title.querySelector(".text-success")).not.toBeNull());
     vi.advanceTimersByTime(1500);
     await vi.waitFor(() => expect(title.querySelector(".text-success")).toBeNull());
-  });
-
-  it("retries an OvertureDB record that cannot be read beside a stored one", async () => {
-    const outage = mockOutage({ "/api/catalog/items/7/record": notFound });
-    const down = fetch;
-    mockFetchRoutes({
-      "/api/library/items/7/record": { stored: [], values: {}, derived: { art_status: "missing" } },
-      "/api/catalog/items/7/record": async () => down("/api/catalog/items/7/record"),
-    });
-    await renderPopup();
-    expect(await screen.findByRole("heading", { name: "Derived by the API" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: /^Stored in/ })).toBeNull();
-    outage.restore();
-    await retryEach("OvertureDB record");
-    expect(await screen.findByText("OvertureDB has no entry for this.")).toBeInTheDocument();
   });
 
   it.each(["Close popup", "Close"])("closes with %s", async (name) => {

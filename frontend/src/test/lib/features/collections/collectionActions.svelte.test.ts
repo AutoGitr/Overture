@@ -1,20 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { listCollectionsOptions } from "../../../../generated/rest/@tanstack/svelte-query.gen";
+import { getCollectionOptions } from "../../../../generated/rest/@tanstack/svelte-query.gen";
 import { CollectionActions } from "../../../../lib/features/collections/collectionActions.svelte";
-import { findCachedCollection } from "../../../../lib/rest/cache";
 import { queryClient } from "../../../../lib/rest/queryClient";
+import { downloadState } from "../../../../lib/stores/downloadState.svelte";
 import { notificationState } from "../../../../lib/stores/notificationState.svelte";
-import { asset, collection } from "../../../helpers/fixtures";
+import { collectionDetail } from "../../../helpers/fixtures";
 import { heldRoute, mockFetchRoutes } from "../../../helpers/fetch";
 import { settleConfirmation, toastMessages } from "../../../helpers/notifications";
 import { construct } from "../../../helpers/render";
 
-const saga = collection({ id: 12, title: "Saga" });
+const saga = collectionDetail({ id: 12, title: "Saga" });
 const options = {
   forget: { count: 1, unavailable: null },
   delete_file: { count: 0, unavailable: "Overture keeps no file" },
   delete_from_server: { count: 1, unavailable: null },
 };
+const detailKey = getCollectionOptions({ path: { collection_id: saga.id } }).queryKey;
 const refused = () => Response.json({ detail: "Refused" }, { status: 400 });
 
 function actionsFor() {
@@ -24,7 +25,7 @@ function actionsFor() {
 beforeEach(() => {
   queryClient.clear();
   notificationState.toasts = [];
-  queryClient.setQueryData(listCollectionsOptions().queryKey, [saga]);
+  queryClient.setQueryData(detailKey, saga);
 });
 
 afterEach(() => queryClient.clear());
@@ -32,23 +33,26 @@ afterEach(() => queryClient.clear());
 describe("collection art", () => {
   it("removes all of it at once, as chosen", async () => {
     const { calls } = mockFetchRoutes({
-      "/api/art/removal-options": options,
-      "/api/collections/12/art": {},
+      "/api/assets/removal-options": options,
+      "/api/assets/removal": { ids: [12], errors: {} },
     });
     const actions = actionsFor();
-    const clearing = actions.clearArt("all");
+    const clearing = actions.clearArt("art");
     const asked = await settleConfirmation(["forget", "delete_from_server"]);
     await clearing;
     expect(asked.title).toBe("Remove its art?");
     expect(calls[0]?.init.body).toBe(JSON.stringify({ asset: "art", collection_ids: [12] }));
-    expect(calls[1]?.url).toContain("/api/collections/12/art?");
+    expect(JSON.parse(String(calls[1]?.init.body))).toEqual({
+      target: { asset: "art", collection_ids: [12] },
+      removal: { forget: true, delete_file: false, delete_from_server: true },
+    });
     expect(toastMessages()).toEqual([
       "Removed its art: forgot the selection and deleted the media server's copies.",
     ]);
   });
 
   it("changes nothing when the removal is cancelled", async () => {
-    const { calls } = mockFetchRoutes({ "/api/art/removal-options": options });
+    const { calls } = mockFetchRoutes({ "/api/assets/removal-options": options });
     const clearing = actionsFor().clearArt("poster");
     await settleConfirmation(null);
     await clearing;
@@ -59,8 +63,8 @@ describe("collection art", () => {
   it("reports a refused removal and ignores a second one while it runs", async () => {
     const removal = heldRoute();
     const { calls } = mockFetchRoutes({
-      "/api/art/removal-options": options,
-      "/api/collections/12/art/poster": removal.route,
+      "/api/assets/removal-options": options,
+      "/api/assets/removal": removal.route,
     });
     const actions = actionsFor();
     const clearing = actions.clearArt("poster");
@@ -76,10 +80,9 @@ describe("collection art", () => {
 
 describe("a collection theme", () => {
   it("keeps the choice of an inactive collection, which downloads nothing yet", async () => {
-    const theme = asset("theme", { youtube_id: "abc123_DEF0", status: "partial" });
-    mockFetchRoutes({ "/api/collections/12/theme": { job_id: null, theme } });
+    mockFetchRoutes({ "/api/collections/12/theme": { job_id: null } });
     await expect(actionsFor().selectTheme("abc123_DEF0")).resolves.toBe(true);
-    expect(findCachedCollection(12)?.assets.theme.youtube_id).toBe("abc123_DEF0");
+    expect(downloadState.isDownloadingCollection(12)).toBe(false);
   });
 
   it("holds other theme changes and names the video while one is sent", async () => {
@@ -99,8 +102,8 @@ describe("a collection theme", () => {
 
   it("stays when the removal is cancelled or refused", async () => {
     mockFetchRoutes({
-      "/api/art/removal-options": options,
-      "/api/collections/12/theme": refused,
+      "/api/assets/removal-options": options,
+      "/api/assets/removal": refused,
     });
     const actions = actionsFor();
     let clearing = actions.clearTheme();
@@ -125,5 +128,5 @@ it("sends one monitoring change at a time", async () => {
   change.answer({ monitored: true });
   await toggling;
   expect(calls).toHaveLength(1);
-  expect(findCachedCollection(12)?.monitored).toBe(true);
+  expect(queryClient.getQueryData(detailKey)?.monitored).toBe(true);
 });

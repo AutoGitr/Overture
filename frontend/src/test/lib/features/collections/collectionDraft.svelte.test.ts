@@ -20,7 +20,7 @@ import {
   collectionDetail,
   mediaServers,
 } from "../../../helpers/fixtures";
-import { heldRoute, mockFetchRoutes } from "../../../helpers/fetch";
+import { heldRoute, mockFetchRoutes, type FetchCall } from "../../../helpers/fetch";
 import { toastMessages } from "../../../helpers/notifications";
 import { construct } from "../../../helpers/render";
 
@@ -90,9 +90,7 @@ async function setDraft() {
 beforeEach(async () => {
   queryClient.clear();
   notificationState.toasts = [];
-  settingsState.load(
-    appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
-  );
+  settingsState.load(appSettings());
   await navigate("/collections/new");
 });
 
@@ -107,6 +105,33 @@ describe("a new collection", () => {
     draft.setLibrary("shows", true);
     expect(draft.rule.libraries[1]?.criteria.conditions).toEqual([]);
     expect(draft.typeOf("gone")).toBe("movie");
+  });
+
+  it("can be smart with movies on Jellyfin and shows on Plex", async () => {
+    settingsState.load(appSettings({ media_servers: mediaServers("plex", "jellyfin") }));
+    mockFetchRoutes({
+      ...basics,
+      "/api/collections/capabilities": ({ url }: FetchCall) =>
+        Response.json(
+          url.includes("media_type=movie")
+            ? collectionCapabilities({ server_types: ["jellyfin"], smart_orders: ["title.asc"] })
+            : collectionCapabilities(),
+        ),
+    });
+    const draft = draftOver([{ ...movies, server_id: 2 }, shows]);
+    draft.setLibrary("movies", true);
+    await expect.poll(() => draft.orders).toContain("title.asc");
+    expect(draft.plex).toBe(false);
+    draft.setLibrary("shows", true);
+    await expect.poll(() => draft.plex).toBe(true);
+    expect(draft.mixedServers).toBe(true);
+    draft.rule.order_type = "custom";
+
+    draft.switchKind(true);
+
+    expect(draft.smart).toBe(true);
+    expect(draft.orders).toEqual(["title.asc"]);
+    expect(draft.rule.order_type).toBeNull();
   });
 
   it("says when the group it joins is a set", async () => {
@@ -145,6 +170,20 @@ describe("a new collection", () => {
     await expect.poll(() => route.pathname).toContain("/collections/12-loose");
     expect(toastMessages()).toEqual(['"Loose" was saved, but not its art: Refused']);
   });
+
+  it("stays saved when following its preset fails, and says so", async () => {
+    mockFetchRoutes({
+      ...basics,
+      "/api/collections": () => Response.json(collectionDetail({ id: 12, title: "Loose" })),
+      "/api/collections/12/art/background": {},
+      "/api/collections/presets/uses": refused,
+    });
+    const draft = draftOver();
+    const published = { ...listing, preset: {} } as PresetListing;
+    draft.applyPreset({ ...item("Loose"), listing: published });
+    await expect(draft.save()).resolves.toBe(true);
+    expect(toastMessages()).toEqual(["Refused"]);
+  });
 });
 
 describe("a new set", () => {
@@ -155,7 +194,9 @@ describe("a new set", () => {
     draft.collectionGroup = "";
     expect(draft.setGroup).toBe("Decades");
     draft.collectionGroup = "By kind";
+    draft.title = "Kept";
     draft.selectKind("collection");
+    expect(draft.title).toBe("Kept");
     draft.selectKind("set");
     const genres = draft.set.dimensions.find((entry) => entry.dimension === "genre")!;
     draft.chooseDimension(genres);
@@ -181,13 +222,13 @@ describe("a new set", () => {
   it("names the libraries and the split of the set its group already is", async () => {
     mockFetchRoutes({
       ...basics,
-      "/api/collection-groups": [{ name: "Mine", set: { ...set, dimension: "mood" } }],
+      "/api/collection-groups": [{ name: "Mine", set }],
     });
     const draft = await setDraft();
     draft.collectionGroup = "Mine";
     await expect
       .poll(() => draft.setNotices[0]?.message)
-      .toContain("It splits Movies, gone by mood.");
+      .toContain("It splits Movies, gone by decades.");
   });
 
   it("says how many collections its group already holds", async () => {
@@ -233,8 +274,6 @@ describe("presets", () => {
   it("fill the form only with what their file holds", () => {
     mockFetchRoutes(basics);
     const draft = draftOver([movies, shows]);
-    draft.applyPreset({ ...item("Loose"), listing: { ...listing, file: null } });
-    expect(draft.preset).toBeNull();
     draft.applyPreset(item("Gone"));
     draft.applyPreset(item("Gone", "set"));
     expect(draft.title).toBe("");

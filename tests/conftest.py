@@ -6,17 +6,16 @@ tests never depend on a local .env, real media-server credentials, or /config.
 
 lazy import asyncio
 lazy import errno
-lazy import itertools
 lazy import os
 lazy import shutil
 lazy import socket
 lazy import traceback
-lazy from collections import deque
 lazy from concurrent.futures import ThreadPoolExecutor
 lazy from contextlib import asynccontextmanager
 lazy from contextvars import ContextVar
-lazy from datetime import UTC, datetime
 lazy from typing import Any, cast
+
+lazy from overture.media_servers.registry import ProviderRegistry
 
 os.environ.setdefault(
     "APP_PASSWORD_HASH",
@@ -47,41 +46,25 @@ lazy from sqlmodel.ext.asyncio.session import AsyncSession
 lazy from overture.catalog_contract.contract import ART_HOSTS
 lazy from overture.config import Settings
 lazy from overture.db import metadata
-lazy from overture.db.models.catalog import CatalogItem
-lazy from overture.db.models.download_job import DownloadJob
-lazy from overture.db.models.media_item import MediaItem
-lazy from overture.db.models.season import Season
-lazy from overture.db.models.settings import AppSettings
 lazy from overture.db.session import (
     Database,
     alembic_config,
     as_writer,
     configure_sqlite,
 )
-lazy from overture.domain import ArtType, MediaType, ServerType
-lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.main import create_app
-lazy from overture.runtime import build_runtime
+lazy from overture.runtime import RuntimeServices
 lazy from overture.runtime_paths import database_path
 lazy from overture.services.auth.credentials import CSRF_COOKIE, CSRF_HEADER
 lazy from overture.services.auth.service import AuthService
 lazy from overture.services.image_workers import ImageWorkers
+lazy from overture.services.servers.images import RemoteImages
 lazy from overture.utils import image_fetch, rate_limit
 lazy from overture.utils.locks import KeyedLock
 lazy from overture.utils.rate_limit import RateLimitPause
-lazy from tests.helpers.factories import (
-    AppSettingsFactory,
-    ArtSpec,
-    CatalogItemFactory,
-    DownloadJobFactory,
-    MediaItemFactory,
-    SeasonFactory,
-    seed_asset,
-)
 lazy from tests.helpers.media_servers import (
     attach_servers,
     seed_test_server,
-    served_item,
 )
 lazy from tests.helpers.pause_clock import PauseClock
 lazy from tests.helpers.runtime_helpers import TEMP_IMAGE_CACHES
@@ -241,7 +224,7 @@ def _sessions_stay_short(
 def _offline_dns(monkeypatch: pytest.MonkeyPatch) -> None:
     """Resolve host names without the network, the same way in every run.
 
-    The catalog's art hosts and ``.test`` names are public, ``private.`` and
+    The catalog's art hosts, Amazon's and ``.test`` names are public, ``private.`` and
     ``internal.`` names are private, and anything else does not resolve.
     """
 
@@ -252,7 +235,7 @@ def _offline_dns(monkeypatch: pytest.MonkeyPatch) -> None:
         name = (host.decode() if isinstance(host, bytes) else host or "").lower()
         if name.startswith(("private.", "internal.")):
             address = "192.168.1.2"
-        elif name in ART_HOSTS or name.endswith(".test"):
+        elif name in {*ART_HOSTS, "m.media-amazon.com"} or name.endswith(".test"):
             address = "93.184.216.34"
         else:
             raise socket.gaierror(socket.EAI_NONAME, "Name or service not known")
@@ -290,9 +273,7 @@ async def session_token(auth_service: AuthService) -> str:
 
 @pytest.fixture
 def test_app(app_config: Settings, database: Database, tmp_path: Path) -> FastAPI:
-    runtime = build_runtime(
-        app_settings=app_config, database=database, config_dir=tmp_path
-    )
+    runtime = RuntimeServices(app_config, database=database, config_dir=tmp_path)
     attach_servers(runtime.provider_registry, app_config)
     return create_app(runtime)
 
@@ -332,13 +313,6 @@ def authenticated_client(
 def auth_headers(csrf_pair: tuple[str, str]) -> dict[str, str]:
     header, token = csrf_pair
     return {header: token}
-
-
-@pytest.fixture
-def media_root(tmp_path: Path) -> Path:
-    root = tmp_path / "media"
-    root.mkdir()
-    return root
 
 
 #: Library keys of both types that a sync of the test server once recorded,
@@ -453,11 +427,11 @@ def isolated_session_factory(
 
 
 @pytest.fixture
-async def image_clients(
+async def images(
     app_config: Settings,
-) -> AsyncGenerator[ProxyClientManager]:
-    """Share and close the same bounded image-client pool production uses."""
-    clients = ProxyClientManager(app_config=app_config)
+) -> AsyncGenerator[RemoteImages]:
+    """Fetch images over the clients production uses."""
+    clients = RemoteImages(ProviderRegistry(app_config=app_config))
     try:
         yield clients
     finally:
@@ -472,151 +446,3 @@ async def db_session(
         as_writer(isolated_engine), expire_on_commit=False
     ) as session:
         yield session
-
-
-def _apply_art[OwnerT: MediaItem | Season](
-    owner: OwnerT, art: ArtSpec | None
-) -> OwnerT:
-    """Populate artwork slots on a freshly built model.
-
-    Artwork lives in ``media_item_art`` / ``season_art`` rather than in
-    prefixed columns, so tests declare it as
-    ``art={"poster": {"url": ..., "width": ...}}`` using the slot field names
-    (``url``, ``file_hash``, ``phash``, ``width``, ``height``,
-    ``file_mtime_ns``, ``file_size``); a ``file_hash`` records a local file.
-    """
-    for art_type, fields in (art or {}).items():
-        seed_asset(owner, ArtType(art_type), **fields)
-    return owner
-
-
-#: Numbers the server items of titles a test builds without an ID.
-_unsaved_items = itertools.count(1)
-
-
-@pytest.fixture
-def media_item_factory() -> MediaItemFactory:
-    def factory(
-        art: ArtSpec | None = None,
-        **overrides: Any,
-    ) -> MediaItem:
-        values: dict[str, Any] = {
-            "id": 1,
-            "media_type": MediaType.MOVIE,
-            "title": "Test Movie",
-            "year": 2024,
-            "folder_path": "/media/Test Movie",
-            "library_id": "1:1",
-        }
-        values.update(overrides)
-        # Each title is its own item on the test server.
-        values.setdefault(
-            "server_item_id",
-            str(99 + values["id"]) if values["id"] else f"new-{next(_unsaved_items)}",
-        )
-        values["media_type"] = MediaType(values["media_type"])
-        return _apply_art(served_item(**values), art)
-
-    return factory
-
-
-@pytest.fixture
-def season_factory() -> SeasonFactory:
-    def factory(
-        art: ArtSpec | None = None,
-        **overrides: Any,
-    ) -> Season:
-        values: dict[str, Any] = {
-            "id": 10,
-            "media_item_id": 1,
-            "season_num": 1,
-            "title": "Season 1",
-        }
-        values.update(overrides)
-        return _apply_art(Season(**values), art)
-
-    return factory
-
-
-@pytest.fixture
-def app_settings_factory() -> AppSettingsFactory:
-    def factory(**overrides: Any) -> AppSettings:
-        values: dict[str, Any] = {"id": 1}
-        values.update(overrides)
-        return AppSettings(**values)
-
-    return factory
-
-
-@pytest.fixture
-def download_job_factory() -> DownloadJobFactory:
-    def factory(**overrides: Any) -> DownloadJob:
-        values: dict[str, Any] = {
-            "media_item_id": 1,
-            "job_type": "art",
-            "target_url": "https://images.test/poster.jpg",
-            "created_at": datetime(2026, 1, 1, tzinfo=UTC),
-        }
-        values.update(overrides)
-        return DownloadJob(**values)
-
-    return factory
-
-
-@pytest.fixture
-def catalog_item_factory() -> CatalogItemFactory:
-    def factory(**overrides: Any) -> CatalogItem:
-        values: dict[str, Any] = {
-            "id": 1,
-            "media_type": MediaType.MOVIE,
-            "tmdb_id": 123,
-            "title": "Catalog Movie",
-            "poster_url": "https://images.test/poster.jpg",
-        }
-        values.update(overrides)
-        values["media_type"] = MediaType(values["media_type"])
-        return CatalogItem(**values)
-
-    return factory
-
-
-class FakeWebSocket:
-    def __init__(self, incoming: list[dict[str, Any]] | None = None) -> None:
-        self.accepted = False
-        self.closed: tuple[int | None, str | None] | None = None
-        self.sent_text: list[str] = []
-        self._incoming = deque(incoming or [])
-
-    async def accept(self) -> None:
-        self.accepted = True
-
-    async def close(self, code: int | None = None, reason: str | None = None) -> None:
-        self.closed = (code, reason)
-
-    async def send_text(self, payload: str) -> None:
-        self.sent_text.append(payload)
-
-    async def receive_json(self) -> dict[str, Any]:
-        if self._incoming:
-            return self._incoming.popleft()
-        await asyncio.Future()
-        return {}
-
-
-class FakeMediaServerProvider:
-    """A reachable Jellyfin server that holds nothing."""
-
-    server_type = ServerType.JELLYFIN
-
-    async def test_connection(self) -> bool:
-        return True
-
-
-@pytest.fixture
-def fake_websocket_factory() -> type[FakeWebSocket]:
-    return FakeWebSocket
-
-
-@pytest.fixture
-def fake_media_provider() -> FakeMediaServerProvider:
-    return FakeMediaServerProvider()

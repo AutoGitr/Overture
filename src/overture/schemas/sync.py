@@ -5,18 +5,21 @@ lazy from typing import Literal, Self
 
 lazy from pydantic import Field, model_validator
 
-lazy from overture.domain import IncrementalThemeOrder, ScheduleKind
+lazy from overture.domain import IncrementalThemeOrder
 lazy from overture.schemas.base import StrictBaseModel
-lazy from overture.schemas.schedules import ScheduleResponseBase, ScheduleWrite
 lazy from overture.schemas.validators import CollectionIds, GroupNames, LibraryIds
 
 #: ``full`` reconciles whole libraries; ``incremental`` polls for new media.
 type SyncScheduleMode = Literal["full", "incremental"]
 
 
-class _SyncCollections(StrictBaseModel):
-    """Which collections a full sync covers: every one, a choice of them, or none."""
+class SyncRunRequest(StrictBaseModel):
+    """What a full sync covers: libraries, and every collection or a choice of them."""
 
+    library_ids: LibraryIds = Field(
+        default_factory=list[str],
+        description="Libraries to sync; empty means every library.",
+    )
     include_collections: bool = Field(
         default=True, description="Refresh every collection from the media server."
     )
@@ -48,20 +51,10 @@ class _SyncCollections(StrictBaseModel):
         return self
 
 
-class SyncRunRequest(_SyncCollections):
-    """Validate the sync run request payload."""
-
-    library_ids: LibraryIds | None = None
-
-
-class SyncScheduleConfig(_SyncCollections):
+class SyncScheduleConfig(SyncRunRequest):
     """What one saved sync schedule runs."""
 
     mode: SyncScheduleMode = "full"
-    library_ids: LibraryIds = Field(
-        default_factory=list[str],
-        description="Libraries to sync; empty means every library.",
-    )
     download_overturedb_art: bool = Field(
         default=False,
         description="Incremental only: queue OvertureDB art for new items.",
@@ -84,27 +77,9 @@ class SyncScheduleConfig(_SyncCollections):
         return self
 
 
-class SyncScheduleWrite(ScheduleWrite[SyncScheduleConfig]):
-    """Create or update a saved sync schedule."""
-
-
 class IncrementalSyncState(StrictBaseModel):
     """Where an incremental schedule polls each server from."""
 
     #: The time each server was last polled up to, by the database's number of
     #: the server; a server without one starts from its first poll.
     checkpoints: dict[int, datetime] = Field(default_factory=dict[int, datetime])
-
-
-class SyncScheduleResponse(ScheduleResponseBase):
-    """Saved sync schedule response."""
-
-    kind: Literal[ScheduleKind.SYNC] = ScheduleKind.SYNC
-    config: SyncScheduleConfig
-    state: IncrementalSyncState
-
-
-class SyncStatusResponse(StrictBaseModel):
-    """Sync status response."""
-
-    running: bool

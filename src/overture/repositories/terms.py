@@ -1,14 +1,14 @@
 """The metadata values titles hold, such as genres and people."""
 
 lazy from collections.abc import Collection, Iterable, Mapping
-lazy from itertools import batched
 
 lazy from sqlmodel import col, delete, exists, insert, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.db.models.term import MediaItemTerm, Term
-lazy from overture.db.session import CHUNK_SIZE
+lazy from overture.db.session import id_in
 lazy from overture.domain import TermKind
+lazy from overture.utils.present import present
 
 
 class TermRepository:
@@ -35,9 +35,11 @@ class TermRepository:
             for item_id, kinds in values.items()
             for kind, names in kinds.items()
         }
-        held = await self._held(values.keys(), {kind for _, kind in wanted})
+        held = await self.held(values, {kind for _, kind in wanted})
         stale = {
-            key: names for key, names in wanted.items() if held.get(key, []) != names
+            (item_id, kind): names
+            for (item_id, kind), names in wanted.items()
+            if held.get(item_id, {}).get(kind, []) != names
         }
         if stale:
             await self._replace(stale)
@@ -47,25 +49,30 @@ class TermRepository:
             changed.setdefault(item_id, set()).add(kind)
         return {item_id: frozenset(kinds) for item_id, kinds in changed.items()}
 
-    async def _held(
-        self, item_ids: Collection[int], kinds: Collection[TermKind]
-    ) -> dict[tuple[int, TermKind], list[str]]:
-        rows = await self.session.exec(
+    async def held(
+        self, item_ids: Collection[int], kinds: Collection[TermKind] | None = None
+    ) -> dict[int, dict[TermKind, list[str]]]:
+        """Return the values each title holds, by kind, in order.
+
+        Args:
+            item_ids: The titles to read; one that holds nothing is left out.
+            kinds: The kinds to read; None reads them all.
+        """
+        query = (
             select(col(MediaItemTerm.media_item_id), col(MediaItemTerm.kind), Term.name)
             .join(Term, col(Term.id) == col(MediaItemTerm.term_id))
-            .where(
-                col(MediaItemTerm.media_item_id).in_(item_ids),
-                col(MediaItemTerm.kind).in_(kinds),
-            )
+            .where(id_in(MediaItemTerm.media_item_id, item_ids))
             .order_by(
                 col(MediaItemTerm.media_item_id),
                 col(MediaItemTerm.kind),
                 col(MediaItemTerm.position),
             )
         )
-        held: dict[tuple[int, TermKind], list[str]] = {}
-        for item_id, kind, name in rows.all():
-            held.setdefault((item_id, kind), []).append(name)
+        if kinds is not None:
+            query = query.where(col(MediaItemTerm.kind).in_(kinds))
+        held: dict[int, dict[TermKind, list[str]]] = {}
+        for item_id, kind, name in (await self.session.exec(query)).all():
+            held.setdefault(item_id, {}).setdefault(kind, []).append(name)
         return held
 
     async def _replace(self, stale: Mapping[tuple[int, TermKind], list[str]]) -> None:
@@ -120,47 +127,15 @@ class TermRepository:
             names.setdefault(kind, []).append(name)
         found: dict[tuple[TermKind, str], int] = {}
         for kind, kind_names in names.items():
-            for batch in batched(kind_names, CHUNK_SIZE, strict=False):
-                rows = await self.session.exec(
-                    select(Term.id, Term.name).where(
-                        col(Term.kind) == kind, col(Term.name).in_(batch)
-                    )
-                )
-                found.update(
-                    {(kind, name): term_id or 0 for term_id, name in rows.all()}
-                )
-        return found
-
-    async def values_by_item(
-        self, item_ids: Collection[int], kind: TermKind
-    ) -> dict[int, list[str]]:
-        """Return the values of *kind* each of *item_ids* holds, in order."""
-        found: dict[int, list[str]] = {}
-        for batch in batched(item_ids, CHUNK_SIZE, strict=False):
             rows = await self.session.exec(
-                select(MediaItemTerm.media_item_id, Term.name)
-                .join(Term, col(Term.id) == col(MediaItemTerm.term_id))
-                .where(
-                    col(MediaItemTerm.media_item_id).in_(batch),
-                    col(MediaItemTerm.kind) == kind,
+                select(Term.id, Term.name).where(
+                    col(Term.kind) == kind, id_in(Term.name, kind_names)
                 )
-                .order_by(col(MediaItemTerm.media_item_id), col(MediaItemTerm.position))
             )
-            for item_id, name in rows.all():
-                found.setdefault(item_id, []).append(name)
-        return found
-
-    async def values_of(self, item_id: int) -> dict[TermKind, list[str]]:
-        """Return every value *item_id* holds, by kind, in order."""
-        rows = await self.session.exec(
-            select(col(MediaItemTerm.kind), Term.name)
-            .join(Term, col(Term.id) == col(MediaItemTerm.term_id))
-            .where(col(MediaItemTerm.media_item_id) == item_id)
-            .order_by(col(MediaItemTerm.kind), col(MediaItemTerm.position))
-        )
-        found: dict[TermKind, list[str]] = {}
-        for kind, name in rows.all():
-            found.setdefault(kind, []).append(name)
+            found |= {
+                (kind, name): present(term_id, "A stored term's ID")
+                for term_id, name in rows.all()
+            }
         return found
 
     async def prune(self) -> int:

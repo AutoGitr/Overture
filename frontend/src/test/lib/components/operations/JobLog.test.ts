@@ -16,7 +16,7 @@ describe("JobLog", () => {
     await tick();
 
     const outcome = within(screen.getByRole("log")).getByText("Error");
-    expect(outcome).toHaveClass("log-outcome", "danger");
+    expect(outcome).toHaveAttribute("data-tone", "danger");
     expect(screen.getByText("Alien (poster)")).toHaveClass("log-target");
     expect(screen.getByText("lookup failed")).toHaveClass("log-reason");
     const row = outcome.closest(".job-log-row");

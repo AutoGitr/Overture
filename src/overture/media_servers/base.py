@@ -6,7 +6,7 @@ lazy from dataclasses import replace
 lazy from datetime import datetime
 lazy from typing import ClassVar
 
-lazy from overture.config import MediaServerConfig, Settings
+lazy from overture.config import MediaServerConfig
 lazy from overture.domain import (
     ArtType,
     ImageSize,
@@ -18,55 +18,48 @@ lazy from overture.domain import (
     media_sort_key,
 )
 lazy from overture.media_servers.adapters import (
-    ItemIdentity,
-    ProviderImageRequest,
     ServerItem,
     ServerSection,
     ServerTheme,
     ServerWebLinks,
 )
 lazy from overture.media_servers.collections import ServerCollections
+lazy from overture.media_servers.connection import MediaServerConnection
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.media_servers.health import MediaServerHealthTracker
-lazy from overture.media_servers.http_client import MediaServerHttpClient
 lazy from overture.schemas.art import ArtCandidate
 
 
-class BaseMediaServerProvider[C: MediaServerHttpClient](ABC):
+class BaseMediaServerProvider[C: MediaServerConnection](ABC):
     """Adapt one media server's API to the operations Overture relies on.
 
-    The provider owns its HTTP client; everything the client already answers
-    the same way on every server is implemented once here. It is the boundary
-    between the server's terms and Overture's: libraries leave it with IDs that
-    name the server (:func:`~overture.domain.library_id`), and folders with the
-    paths Overture sees them at (the server's ``PATH_MAP``).
+    The provider owns the connection to its server. It is the boundary between
+    the server's terms and Overture's: libraries leave it with IDs that name the
+    server (:func:`~overture.domain.library_id`), and folders with the paths
+    Overture sees them at (the server's ``PATH_MAP``).
     """
 
     server_type: ClassVar[ServerType]
-    #: The server keeps collections, so its provider offers ``collections``;
-    #: known before any provider is built.
-    keeps_collections: ClassVar[bool] = False
     #: The server keeps collections outside its libraries, so one can hold
     #: movies and shows from several; otherwise a library holds its own.
     collections_span_libraries: ClassVar[bool] = False
+    #: The server's collections, which each kind of server sets.
+    collections: ServerCollections
 
-    def __init__(self, *, client: C, server_id: int, app_config: Settings) -> None:
-        self.client = client
+    def __init__(self, api: C, *, server_id: int) -> None:
+        self.api = api
         #: The database's ID of the server, which its library IDs carry.
         self.server_id = server_id
-        self._app_config = app_config
-        #: The server's collections, or ``None`` when it keeps none.
-        self.collections: ServerCollections | None = None
 
     @property
     def server(self) -> MediaServerConfig:
         """The configuration of the server this provider talks to."""
-        return self.client.server
+        return self.api.server
 
     @property
     def health(self) -> MediaServerHealthTracker:
         """Whether this server answered its last request."""
-        return self.client.health
+        return self.api.health
 
     def library_id(self, key: str) -> str:
         """Return Overture's ID of the server's library *key*."""
@@ -157,17 +150,28 @@ class BaseMediaServerProvider[C: MediaServerHttpClient](ABC):
     ) -> dict[str, dict[TermKind, tuple[str, ...]]]:
         """Return the credits of titles listed with a ``credits_etag``."""
 
-    async def find_item_id(self, item: ItemIdentity) -> str | None:
-        """Find a media-server item ID for a local DB item."""
-        return await self.client.find_item_id(item)
-
+    @abstractmethod
     async def find_season_id(self, server_item_id: str, season_num: int) -> str | None:
-        """Find a media-server season ID."""
-        return await self.client.find_season_id(server_item_id, season_num)
+        """Find the server's ID of one season of a show."""
 
     async def test_connection(self) -> bool:
-        """Return whether the media server is reachable."""
-        return await self.client.test_connection()
+        """Return whether the media server answers with its identity."""
+        try:
+            await self.api.identify()
+        except MediaServerError:
+            return False
+        return True
+
+    async def require_reachable(self) -> None:
+        """Probe a server last seen down, so a run fails once instead of per item.
+
+        Raises:
+            MediaServerError: When the server still does not answer.
+        """
+        if self.health.current.down and not await self.test_connection():
+            raise MediaServerError(
+                self.health.current.message or f"{self.server.title} is unreachable"
+            )
 
     @abstractmethod
     async def refresh_item(
@@ -184,21 +188,21 @@ class BaseMediaServerProvider[C: MediaServerHttpClient](ABC):
         """Return where the server's web app opens items and collections."""
 
     @abstractmethod
-    async def build_provider_art_request(
+    async def item_image_url(
         self, server_item_id: str, art_type: ArtType, size: ImageSize | None
-    ) -> ProviderImageRequest:
-        """Return an authenticated request for an item's art, scaled to *size*."""
+    ) -> str:
+        """Return where the server serves an item's art, scaled to *size*."""
 
     @abstractmethod
-    async def build_collection_image_request(
+    async def collection_image_url(
         self,
         server_item_id: str,
         art_type: ArtType,
         size: ImageSize | None,
         *,
         current_url: str,
-    ) -> ProviderImageRequest:
-        """Return request details for a collection image, scaled to *size* if given.
+    ) -> str:
+        """Return where the server serves a collection's image, scaled to *size*.
 
         *current_url* is the image sync saw, for servers that address a
         collection's images by path rather than by item.
@@ -207,24 +211,35 @@ class BaseMediaServerProvider[C: MediaServerHttpClient](ABC):
     def get_download_headers(self, url: str) -> dict[str, str]:
         """Return the server's credentials, for its own trusted URLs only."""
         if self.server.is_trusted_url(url):
-            return self.client.auth_headers
+            return self.api.auth_headers
         return {}
 
     @abstractmethod
-    async def get_active_art_url(self, server_id: str, art_type: ArtType) -> str | None:
-        """Return the currently selected provider artwork URL."""
-
-    @abstractmethod
-    async def get_collection_image_url(
-        self, server_collection_id: str, art_type: ArtType
+    async def current_image_url(
+        self, server_item_id: str, art_type: ArtType
     ) -> str | None:
-        """Return a collection's image URL as ``collections.list_all`` reports it."""
+        """Return the image an item, season or collection shows, ``None`` without one.
+
+        The link changes with the image. A collection's is the one
+        ``collections.list_all`` reports.
+        """
 
     async def get_art_candidates(
-        self, server_id: str, art_type: ArtType
+        self, server_item_id: str, art_type: ArtType
     ) -> list[ArtCandidate]:
-        """Return provider artwork candidates."""
-        return await self.client.get_art_candidates(server_id, art_type)
+        """Return the artwork the server offers for one slot."""
+        return await self.api.cache.get_or_compute(
+            ("art", server_item_id, art_type),
+            self._list_art,
+            server_item_id,
+            art_type,
+        )
+
+    @abstractmethod
+    async def _list_art(
+        self, server_item_id: str, art_type: ArtType
+    ) -> list[ArtCandidate]:
+        """Ask the server for the artwork it offers for one slot."""
 
     async def get_theme_songs(self, server_item_id: str) -> list[ServerTheme]:
         """Return the item's theme songs, with the paths Overture sees them at."""
@@ -232,8 +247,12 @@ class BaseMediaServerProvider[C: MediaServerHttpClient](ABC):
             replace(theme, path=self.server.local_path(theme.path))
             if theme.path
             else theme
-            for theme in await self.client.get_theme_songs(server_item_id)
+            for theme in await self._list_themes(server_item_id)
         ]
+
+    @abstractmethod
+    async def _list_themes(self, server_item_id: str) -> list[ServerTheme]:
+        """Return the item's theme songs with the file each one plays."""
 
     @abstractmethod
     async def delete_art(self, server_id: str, art_type: ArtType) -> None:
@@ -244,5 +263,5 @@ class BaseMediaServerProvider[C: MediaServerHttpClient](ABC):
         """Delete an item's theme song."""
 
     async def close(self) -> None:
-        """Close the owned HTTP client."""
-        await self.client.close()
+        """Close the connection."""
+        await self.api.close()

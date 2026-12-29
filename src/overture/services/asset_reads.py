@@ -1,18 +1,21 @@
 """How a title's asset rows read as responses, in full and in list views."""
 
 lazy from overture.db.ledger import (
-    AssetFacts,
     FileFacts,
     HoldsAssets,
     art_source,
     dimensions,
-    holds_content,
     local_file,
     read_asset,
     selection,
+)
+lazy from overture.db.models.asset import (
+    Asset,
+    AssetDelivery,
+    AssetFacts,
+    holds_content,
     shows_something,
 )
-lazy from overture.db.models.asset import Asset, AssetDelivery
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.domain import ServerAsset
@@ -20,6 +23,7 @@ lazy from overture.schemas.assets import (
     ArtAssetSummary,
     AssetDeliveryRead,
     AssetFileRead,
+    AssetFileSummary,
     AssetRead,
     ThemeAssetSummary,
     TitleAssets,
@@ -32,10 +36,8 @@ def _delivery_read(row: AssetDelivery, asset: Asset) -> AssetDeliveryRead:
     return AssetDeliveryRead(
         server_id=row.server_id,
         channel=row.channel,
-        required=row.required,
         delivered=holds_content(row, asset),
         present=shows_something(row),
-        checked_at=row.checked_at,
     )
 
 
@@ -109,7 +111,7 @@ def art_asset_summary(asset: AssetFacts) -> ArtAssetSummary:
         source=art_source(asset),
         width=width,
         height=height,
-        file_hash=file.file_hash if file else None,
+        file=AssetFileSummary(hash=file.file_hash) if file else None,
         url=asset.url,
         preview_url=_preview_url(asset),
     )

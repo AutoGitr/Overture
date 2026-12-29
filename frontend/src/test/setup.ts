@@ -47,6 +47,15 @@ HTMLDialogElement.prototype.close = function () {
   this.removeAttribute("open");
 };
 
+// jsdom hides popovers without a way to show them. Browser tests cover the
+// button that opens one, its placement and what closes it.
+HTMLElement.prototype.showPopover = function () {
+  this.style.display = "block";
+};
+HTMLElement.prototype.hidePopover = function () {
+  this.style.display = "";
+};
+
 // The app's zone, as the first realtime snapshot names it.
 beforeEach(() => {
   serverZone.current = "UTC";

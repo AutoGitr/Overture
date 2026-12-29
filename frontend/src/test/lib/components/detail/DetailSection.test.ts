@@ -9,7 +9,6 @@ const children = createRawSnippet(() => ({ render: () => "<p>Body</p>" }));
 const props = {
   title: "Settings",
   description: "Defaults.",
-  collapsible: true,
   children,
 };
 

@@ -162,23 +162,3 @@ def _swap_drawing_flag(old: str, new: str) -> None:
         )
     with op.batch_alter_table("art_slots") as batch:
         batch.alter_column(new, server_default=None)
-
-
-def downgrade() -> None:
-    """Drop the rules and the setting; a source order becomes Match.
-
-    Restored separators stay separators, which the older schema also knows.
-
-    A choice of one source, or of TMDB first, has no older equivalent but
-    Match, which tries every source.
-    """
-    downgraded = {
-        value: ("match_or_draw" if value.endswith("draw") else "match")
-        for value in _AUTO_ART
-        if value not in {"off", "draw"}
-    }
-    _swap_drawing_flag("generated_title_only", "generated_textless")
-    _retype_auto_art(_OLD_AUTO_ART, downgraded, _AUTO_ART)
-    with op.batch_alter_table("app_settings") as batch:
-        batch.drop_column("auto_search_themes")
-    op.drop_table("notification_rules")

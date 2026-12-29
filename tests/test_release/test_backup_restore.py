@@ -10,10 +10,10 @@ lazy from sqlmodel.ext.asyncio.session import AsyncSession
 lazy from overture.db.models.settings import AppSettings
 lazy from overture.db.session import as_writer, configure_sqlite, run_migrations
 lazy from overture.domain import MediaType, Workflow
-lazy from overture.migrations.head import versions_at_head
 lazy from overture.schemas.backup import BackupRetention
 lazy from overture.services.backup.files import BackupStore
 lazy from tests.helpers.media_servers import seed_test_server, served_item
+lazy from tests.helpers.schema import head_revision
 
 
 async def test_a_live_backup_restores_data_and_starts_at_schema_head(
@@ -77,7 +77,7 @@ async def test_a_live_backup_restores_data_and_starts_at_schema_head(
             ).scalar_one()
 
         assert integrity == "ok"
-        assert revision == versions_at_head()
+        assert revision == head_revision()
         assert title == "Arrival"
         assert workflow == "themes"
     finally:

@@ -13,7 +13,6 @@ import { storeCatalogDetail } from "../rest/cache";
 import type { CatalogTarget } from "../rest/cache";
 import { createNotifier } from "../stores/notificationState.svelte";
 import type { collectionPosterField } from "../utils/collections/collectionPosters";
-import { errorMessage } from "../utils/errors";
 
 /** The entry field a catalog poster tab shows and edits. */
 type CatalogPosterField = "poster_url" | ReturnType<typeof collectionPosterField>;
@@ -47,28 +46,20 @@ export class CatalogDraft {
   async save(body: CatalogDraftUpdate): Promise<boolean> {
     const target = this.target();
     if (!target || this.busy) return false;
-    this.feedback.clear();
-    try {
+    return this.feedback.attempt("Draft could not be saved", async () => {
       const detail = await this.saveRequest.mutateAsync({ path: target, body });
       storeCatalogDetail(target, detail);
       this.feedback.success("Saved to the OvertureDB draft.");
-      return true;
-    } catch (error) {
-      this.feedback.error(errorMessage(error, "Draft could not be saved"));
-      return false;
-    }
+    });
   }
 
   async discard(): Promise<void> {
     const target = this.target();
     if (!target || this.busy) return;
-    this.feedback.clear();
-    try {
+    await this.feedback.attempt("Draft could not be discarded", async () => {
       const detail = await this.discardRequest.mutateAsync({ path: target });
       storeCatalogDetail(target, detail);
       this.feedback.success("Discarded the OvertureDB draft.");
-    } catch (error) {
-      this.feedback.error(errorMessage(error, "Draft could not be discarded"));
-    }
+    });
   }
 }

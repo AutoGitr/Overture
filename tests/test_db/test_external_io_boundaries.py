@@ -21,19 +21,17 @@ lazy from overture.domain import (
     MediaType,
     ServerType,
 )
-lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.repositories.copies import CopyRepository
 lazy from overture.services.art.candidates import ArtCandidates
 lazy from overture.services.art.matcher import ArtMatcher
 lazy from overture.services.downloads.queue import DownloadQueue
-lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.removal import AssetRemover
-lazy from overture.services.servers.identity import resolve_art_owners
+lazy from overture.services.servers.identity import resolve_owners
+lazy from overture.services.servers.images import RemoteImages
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.services.storage.image_cache import ImageCache
 lazy from tests.helpers.media_servers import (
     TEST_SERVER_ID,
-    copy_ids,
     seed_test_server,
     served_item,
 )
@@ -47,8 +45,14 @@ lazy from tests.helpers.runtime_helpers import (
 )
 
 
-@pytest.mark.parametrize("art_type", [ArtType.POSTER, ArtType.SEASON_POSTER])
-@pytest.mark.parametrize("discover", [False, True])
+@pytest.mark.parametrize(
+    ("art_type", "discover"),
+    [
+        (ArtType.POSTER, False),
+        (ArtType.SEASON_POSTER, False),
+        (ArtType.SEASON_POSTER, True),
+    ],
+)
 async def test_art_sources_release_connection_during_discovery_and_candidates(
     tmp_path: Path,
     app_config: Settings,
@@ -78,14 +82,10 @@ async def test_art_sources_release_connection_during_discovery_and_candidates(
     class Provider:
         server_type = ServerType.PLEX
 
-        async def find_item_id(self, item: MediaItem) -> str:
-            assert item.tmdb_id == 42
-            discovery_started.set()
-            await discovery_release.wait()
-            return "parent"
-
         async def find_season_id(self, server_item_id: str, season_num: int) -> str:
             assert (server_item_id, season_num) == ("parent", 0)
+            discovery_started.set()
+            await discovery_release.wait()
             return "season"
 
         async def get_art_candidates(
@@ -122,7 +122,7 @@ async def test_art_sources_release_connection_during_discovery_and_candidates(
                 if art_type.owned_by_season
                 else MediaType.MOVIE,
                 tmdb_id=42,
-                server_item_id=None if discover else "parent",
+                server_item_id="parent",
             )
         )
         if art_type.owned_by_season:
@@ -140,10 +140,8 @@ async def test_art_sources_release_connection_during_discovery_and_candidates(
         database=database,
         asset_storage=AssetStorage(app_config=app_config),
         matcher=unused(ArtMatcher),
-        image_workers=unused(ImageWorkers),
         downloads=unused(DownloadQueue),
         publisher=RecordingPublisher(),
-        provider_registry=registry,
         candidates=ArtCandidates(
             database=database,
             provider_registry=registry,
@@ -151,7 +149,7 @@ async def test_art_sources_release_connection_during_discovery_and_candidates(
             mediux=no_mediux(),
             app_config=app_config,
         ),
-        image_clients=unused(ProxyClientManager),
+        images=unused(RemoteImages),
         image_cache=unused(ImageCache),
         remover=AssetRemover(
             asset_storage=AssetStorage(app_config=app_config),
@@ -184,12 +182,9 @@ async def test_art_sources_release_connection_during_discovery_and_candidates(
             item = await session.get(MediaItem, 1)
             assert item is not None
             assert item.monitored is False
-            # What a lookup finds is kept for a season of a title a server
-            # holds; a title no sync found waits for one to record it.
-            assert await copy_ids(session) == ({} if discover else {1: "parent"})
             if art_type.owned_by_season:
                 copies = await CopyRepository(session).season_copies(2)
-                assert copies == ({} if discover else {TEST_SERVER_ID: "season"})
+                assert copies == {TEST_SERVER_ID: "season"}
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
@@ -234,9 +229,8 @@ async def test_a_season_id_found_by_asking_is_reread_before_it_is_kept(
             return "discovered"
 
     owners = await asyncio.wait_for(
-        resolve_art_owners(
+        resolve_owners(
             1,
-            ArtType.SEASON_POSTER,
             2,
             database=database,
             provider_registry=NoopProviderRegistry(Provider()),

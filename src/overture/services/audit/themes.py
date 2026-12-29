@@ -6,6 +6,7 @@ lazy from pathlib import Path
 
 lazy from overture.db.ledger import FileFacts, local_file, read_asset
 lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import ServerAsset
 lazy from overture.media_servers.adapters import ServerTheme
 lazy from overture.media_servers.registry import Provider
@@ -14,10 +15,8 @@ lazy from overture.services.audit.context import (
     NO_SERVER_COPY,
     AuditContext,
     finding,
-    for_server,
-    on_server,
+    on_servers,
 )
-lazy from overture.services.audit.work import AuditTarget
 lazy from overture.services.servers.identity import ServerCopy
 lazy from overture.utils.audio import audio_hash, ffprobe_duration
 lazy from overture.utils.failures import EXPECTED_ERRORS
@@ -29,130 +28,75 @@ logger = logging.getLogger(__name__)
 THEME_AUDIO_DURATION_TOLERANCE_SECONDS = 3
 
 
+@dataclass(slots=True)
+class _LocalTheme:
+    """A title's theme file, read only as far as a comparison needs it."""
+
+    path: Path
+    #: The hash of its audio and its length, once recorded or read.
+    fingerprint: str | None = None
+    seconds: float | None = None
+
+    @classmethod
+    async def at(cls, path: Path, recorded: FileFacts | None) -> _LocalTheme:
+        """Read the file at *path*, starting with what is recorded about it."""
+        stat = await owned_thread(path.stat)
+        if recorded is None or (stat.st_mtime_ns, stat.st_size) != (
+            recorded.file_mtime_ns,
+            recorded.file_size,
+        ):
+            return cls(path)
+        return cls(path, recorded.fingerprint, recorded.duration)
+
+    async def audio_hash(self) -> str | None:
+        """Return the hash of the file's audio."""
+        if self.fingerprint is None:
+            self.fingerprint = await audio_hash(self.path)
+        return self.fingerprint
+
+    async def duration(self) -> float | None:
+        """Return the file's length."""
+        if self.seconds is None:
+            self.seconds = await ffprobe_duration(self.path)
+        return self.seconds
+
+
 async def audit_item_theme(
-    target: AuditTarget, *, context: AuditContext
+    result: AuditResult, item: MediaItem, context: AuditContext
 ) -> list[AuditResult]:
-    """Audit one local theme file against each theme the media server plays."""
-    result = AuditResult(
-        kind="theme",
-        item_id=target.item_id,
-        art_type=ServerAsset.THEME,
-        status=AuditStatus.ERROR,
-        title="",
-    )
-
-    async with context.database.read_session() as session:
-        item = await session.get(MediaItem, target.item_id)
-
-    if not item:
-        return [result.model_copy(update={"reason": "Item not found"})]
-    result.title = item.title
-    result.media_type = item.media_type
-    local_path = await owned_thread(context.asset_storage.local_theme_path, item)
-    if local_path is None:
+    """Audit one local theme file against each theme the media servers play."""
+    path = await owned_thread(context.local_assets.asset_storage.local_theme_path, item)
+    if path is None:
         return [
             finding(result, AuditStatus.LOCAL_MISSING, "Local theme file is missing")
         ]
-    result.local_path = str(local_path)
-    local = _LocalTheme(local_path, local_file(read_asset(item, ServerAsset.THEME)))
-
-    owners = await context.owners(target.item_id, None)
+    result.local_path = str(path)
+    local = await _LocalTheme.at(path, local_file(read_asset(item, ServerAsset.THEME)))
+    owners = await context.owners(stored_id(item), None)
     if not owners:
-        return [
-            finding(
-                result,
-                AuditStatus.UNRESOLVED_SERVER_ID,
-                NO_SERVER_COPY,
-                local_duration=await local.duration(),
-            )
-        ]
-    results: list[AuditResult] = []
-    for server_copy in owners:
-        played = for_server(result, server_copy.provider)
-        results += await on_server(
-            played, _compare_server_themes(played, server_copy, local, context=context)
-        )
-    return results
+        result.local_duration = await local.duration()
+        return [finding(result, AuditStatus.UNRESOLVED_SERVER_ID, NO_SERVER_COPY)]
 
+    async def compare(played: AuditResult, copy: ServerCopy) -> list[AuditResult]:
+        themes = await copy.provider.get_theme_songs(copy.server_item_id)
+        if not themes:
+            played.local_duration = await local.duration()
+            return [
+                finding(
+                    played,
+                    AuditStatus.THEME_SERVER_MISSING,
+                    "Media server has no theme; refresh can pick up local theme.mp3",
+                )
+            ]
+        results: list[AuditResult] = []
+        for theme in themes:
+            found = await _compare_theme(played, theme, local, copy.provider, context)
+            if not found.status.matched:
+                found = with_local_duration(found, await local.duration())
+            results.append(found)
+        return results
 
-async def _compare_server_themes(
-    result: AuditResult,
-    server_copy: ServerCopy,
-    local: _LocalTheme,
-    *,
-    context: AuditContext,
-) -> list[AuditResult]:
-    """Compare every theme one server has for an item with the local file."""
-    result.server_item_id = server_copy.server_item_id
-    provider = server_copy.provider
-    server_themes = await provider.get_theme_songs(server_copy.server_item_id)
-    if not server_themes:
-        return [
-            finding(
-                result,
-                AuditStatus.THEME_SERVER_MISSING,
-                "Media server has no theme; refresh can pick up local theme.mp3",
-                local_duration=await local.duration(),
-            )
-        ]
-    results: list[AuditResult] = []
-    for theme in server_themes:
-        found = await _compare_theme(result, theme, local, provider, context=context)
-        if not found.status.matched:
-            found = with_local_duration(found, await local.duration())
-        results.append(found)
-    return results
-
-
-@dataclass(slots=True)
-class _LocalTheme:
-    """The local theme file, read only as far as a comparison needs it."""
-
-    path: Path
-    #: What was recorded about the file, reused while it is the same revision.
-    known: FileFacts | None
-    _audio_hash: str | None = None
-    _hashed: bool = False
-    _duration: float | None = None
-    _probed: bool = False
-
-    async def _current_known(self) -> FileFacts | None:
-        """Return *known* when the file on disk still has the same size and mtime."""
-        known = self.known
-        if known is None:
-            return None
-        try:
-            stat = await owned_thread(self.path.stat)
-        except OSError:
-            return None
-        if (stat.st_mtime_ns, stat.st_size) == (
-            known.file_mtime_ns,
-            known.file_size,
-        ):
-            return known
-        return None
-
-    async def audio_hash(self) -> str | None:
-        """Return the hash of the file's audio, reusing a current fingerprint."""
-        if not self._hashed:
-            self._hashed = True
-            known = await self._current_known()
-            if known is not None and known.fingerprint is not None:
-                self._audio_hash = known.fingerprint
-            else:
-                self._audio_hash = await audio_hash(self.path)
-        return self._audio_hash
-
-    async def duration(self) -> float | None:
-        """Return the file's duration: the recorded one if current, else probed once."""
-        if not self._probed:
-            self._probed = True
-            known = await self._current_known()
-            if known is not None and known.duration is not None:
-                self._duration = known.duration
-            else:
-                self._duration = await ffprobe_duration(self.path)
-        return self._duration
+    return await on_servers(result, owners, compare)
 
 
 async def _compare_theme(
@@ -160,7 +104,6 @@ async def _compare_theme(
     theme: ServerTheme,
     local: _LocalTheme,
     provider: Provider,
-    *,
     context: AuditContext,
 ) -> AuditResult:
     """Compare one server theme with the local file by what the server plays.
@@ -186,7 +129,7 @@ async def _compare_theme(
                 "Could not read the local theme audio",
             )
         return await compare_served_theme(
-            result, theme.url, local_hash, provider, context=context
+            result, theme.url, local_hash, provider, context
         )
     if theme.path is None:
         return finding(
@@ -206,7 +149,6 @@ async def compare_served_theme(
     url: str,
     fingerprint: str,
     provider: Provider,
-    *,
     context: AuditContext,
 ) -> AuditResult:
     """Compare the audio a server serves for a theme with that of *fingerprint*."""

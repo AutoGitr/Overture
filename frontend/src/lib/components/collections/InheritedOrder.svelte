@@ -28,7 +28,6 @@
     hint?: string;
   } = $props();
 
-  const id = $props.id();
   let ticked = $derived<readonly T[]>(value ?? inherited ?? []);
   let order = $derived([...ticked, ...keysOf(labels).filter((entry) => !ticked.includes(entry))]);
 
@@ -55,7 +54,6 @@
         sourceOrder={order}
         selectedSources={ticked}
         {labels}
-        storageKey={id}
         ontoggle={(entry) =>
           onchange(
             order.filter((other) =>

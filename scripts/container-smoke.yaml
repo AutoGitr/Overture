@@ -1,0 +1,23 @@
+# What scripts/container-smoke.sh changes in compose.yaml: the image, no host
+# files or settings, and a network without a way out.
+services:
+  overture:
+    image: "${SMOKE_IMAGE:?}"
+    container_name: !reset null
+    restart: "no"
+    env_file: !reset []
+    environment:
+      APP_PASSWORD_HASH: "$$argon2id$$v=19$$m=19456,t=2,p=1$$5PshSM2LkBARR0U/VapWcQ$$Cyx+v2jMhbD55bxzEKRR07qFy3RE6MU1+PXxS/nJfK4"
+      MEDIA_SERVERS: "none"
+    ports: !reset []
+    volumes: !override
+      - "config:/config"
+    networks: ["isolated"]
+    healthcheck:
+      start_period: "180s"
+      start_interval: "1s"
+volumes:
+  config:
+networks:
+  isolated:
+    internal: true

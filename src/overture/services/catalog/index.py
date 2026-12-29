@@ -1,40 +1,35 @@
 """OvertureDB resolution for a batch of media items, done once."""
 
-lazy from collections.abc import Iterable, Mapping, Sequence
+lazy from collections.abc import Iterable, Sequence
 lazy from dataclasses import dataclass, field
 lazy from typing import Self
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from overture.db.models.catalog import CatalogCollection, CatalogItem
+lazy from overture.catalog_contract.contract import Entry
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
 lazy from overture.db.models.settings import get_app_settings
 lazy from overture.db.stored import stored_id
-lazy from overture.domain import ArtType, CollectionPosterStyle, ThemeRunSource
+lazy from overture.domain import (
+    ArtType,
+    CatalogMediaType,
+    CollectionPosterStyle,
+    ThemeRunSource,
+)
 lazy from overture.repositories.catalog import CatalogRepository
-lazy from overture.services.catalog.entries import CatalogArt, catalog_collection_poster
+lazy from overture.services.catalog.entries import (
+    CatalogArt,
+    catalog_collection_poster,
+    catalog_title_art,
+)
 lazy from overture.services.collection_policy.effective import resolve_policy
 lazy from overture.services.schedules.store import catalog_enabled
 
 
-def catalog_art_url(
-    public_item: CatalogItem,
-    season_posters: Mapping[int, str],
-    art_type: ArtType,
-    season_num: int | None,
-) -> str | None:
-    """Return the entry's URL for one art slot; *season_posters* by number."""
-    if art_type is ArtType.POSTER:
-        return public_item.poster_url
-    if art_type is ArtType.BACKGROUND:
-        return public_item.background_url
-    return None if season_num is None else season_posters.get(season_num)
-
-
 def catalog_collection_art(
-    entry: CatalogCollection,
+    entry: Entry,
     art_type: ArtType,
     posters: Sequence[CollectionPosterStyle],
 ) -> CatalogArt | None:
@@ -44,8 +39,8 @@ def catalog_collection_art(
     """
     if art_type is ArtType.POSTER:
         return catalog_collection_poster(entry, posters)
-    if art_type is ArtType.BACKGROUND and entry.background_url:
-        return CatalogArt(entry.background_url, None)
+    if art_type is ArtType.BACKGROUND and (url := entry["background_url"]):
+        return CatalogArt(url, None)
     return None
 
 
@@ -62,6 +57,8 @@ class CatalogPick:
     value: str | None
     #: What *value* is, as named in a log line ("OvertureDB artwork").
     label: str = ""
+    #: Which of a collection entry's posters *value* is.
+    poster_style: CollectionPosterStyle | None = None
     #: Why each catalog asked had nothing, in the order they were asked.
     notes: tuple[str, ...] = ()
     #: False when OvertureDB is disabled, so no catalog was read at all.
@@ -90,7 +87,7 @@ CATALOG_DISABLED = "OvertureDB is disabled"
 class CatalogIndex:
     """What OvertureDB holds for a known set of local media items.
 
-    :func:`build` resolves a batch in two queries; each per-target artwork
+    :func:`build` resolves a batch in one query; each per-target artwork
     lookup then reads this index without further database access.
 
     An index built while the catalog is disabled is empty, so a caller that
@@ -98,13 +95,12 @@ class CatalogIndex:
     first: nothing on offer.
     """
 
-    items: dict[int, CatalogItem]
-    season_posters: dict[int, dict[int, str]]
+    #: Each title's own entry, by media item ID.
+    items: dict[int, Entry]
     #: Whether OvertureDB is enabled; a disabled index holds nothing.
     enabled: bool = True
-    collections: dict[int, CatalogCollection] = field(
-        default_factory=dict[int, CatalogCollection]
-    )
+    #: Each collection's entry, by TMDB collection ID.
+    collections: dict[int, Entry] = field(default_factory=dict[int, Entry])
     #: The OvertureDB poster styles each collection takes, by collection ID.
     collection_posters: dict[int, tuple[CollectionPosterStyle, ...]] = field(
         default_factory=dict[int, tuple[CollectionPosterStyle, ...]]
@@ -119,21 +115,20 @@ class CatalogIndex:
         """Resolve catalog themes for a bounded batch of collections."""
         if not await catalog_enabled(session):
             return cls.empty(enabled=False)
-        entries = await CatalogRepository(session).collections_by_tmdb_id(
+        entries = await CatalogRepository(session).by_tmdb_id(
+            CatalogMediaType.COLLECTION,
             {
                 row.tmdb_collection_id
                 for row in collections
                 if row.tmdb_collection_id is not None
-            }
+            },
         )
         settings = await get_app_settings(session)
         policies = {
-            row.id: resolve_policy(settings, row.group, row.rule)
+            stored_id(row): resolve_policy(settings, row.group, row.rule)
             for row in collections
-            if row.id is not None
         }
         return cls(
-            {},
             {},
             collections=entries,
             collection_posters={
@@ -144,58 +139,34 @@ class CatalogIndex:
     @classmethod
     def empty(cls, *, enabled: bool = True) -> Self:
         """Return an index that holds nothing, for disabled or skipped runs."""
-        return cls({}, {}, enabled)
+        return cls({}, enabled)
 
     @classmethod
     async def build(cls, session: AsyncSession, items: Sequence[MediaItem]) -> Self:
-        """Resolve the catalog's rows for *items*, or nothing when disabled."""
+        """Resolve the catalog's entries for *items*, or nothing when disabled."""
         enabled = await catalog_enabled(session)
         if not enabled or not items:
             return cls.empty(enabled=enabled)
 
-        repository = CatalogRepository(session)
-        matched = {
-            item.id: public_item
-            for item, public_item in zip(
-                items, await repository.own_items(items), strict=True
-            )
-            if item.id is not None and public_item is not None
-        }
-        season_posters = await repository.season_posters_by_item_ids(
-            {
-                public_item.id
-                for public_item in matched.values()
-                if public_item.id is not None
-            }
-        )
+        own = await CatalogRepository(session).own_items(items)
         return cls(
-            matched,
-            season_posters,
-        )
-
-    def art_url(
-        self,
-        item: MediaItem,
-        art_type: ArtType,
-        *,
-        season: Season | None,
-    ) -> str | None:
-        """Return the catalog's URL for one art slot, if it has one."""
-        public_item = self.items.get(stored_id(item))
-        if public_item is None:
-            return None
-        return catalog_art_url(
-            public_item,
-            self.season_posters.get(stored_id(public_item), {}),
-            art_type,
-            season.season_num if season else None,
+            {
+                stored_id(item): entry
+                for item, entry in zip(items, own, strict=True)
+                if entry is not None
+            }
         )
 
     def art(
         self, item: MediaItem, art_type: ArtType, *, season: Season | None
     ) -> CatalogPick:
         """Return OvertureDB's artwork for one slot, or why it has none."""
-        if url := self.art_url(item, art_type, season=season):
+        entry = self.items.get(stored_id(item))
+        if entry is not None and (
+            url := catalog_title_art(
+                entry, art_type, season.season_num if season else None
+            )
+        ):
             return CatalogPick(url, "OvertureDB artwork")
         return CatalogPick(
             None,
@@ -205,29 +176,17 @@ class CatalogIndex:
 
     def collection_art(self, row: MediaCollection, art_type: ArtType) -> CatalogPick:
         """Return OvertureDB's artwork for one collection slot, or why it has none."""
-        if art := self._collection_art(row, art_type):
-            return CatalogPick(art.url, "OvertureDB artwork")
+        entry = self.collections.get(row.tmdb_collection_id or 0)
+        if entry is not None and (
+            art := catalog_collection_art(
+                entry, art_type, self.collection_posters[stored_id(row)]
+            )
+        ):
+            return CatalogPick(art.url, "OvertureDB artwork", art.style)
         return CatalogPick(
             None,
             notes=(self._missing(row, f"no {art_type.label}"),),
             enabled=self.enabled,
-        )
-
-    def collection_poster_style(
-        self, row: MediaCollection, art_type: ArtType
-    ) -> CollectionPosterStyle | None:
-        """The style of the poster :meth:`collection_art` offers for a slot."""
-        art = self._collection_art(row, art_type)
-        return art.style if art else None
-
-    def _collection_art(
-        self, row: MediaCollection, art_type: ArtType
-    ) -> CatalogArt | None:
-        entry = self.collections.get(row.tmdb_collection_id or 0)
-        if entry is None:
-            return None
-        return catalog_collection_art(
-            entry, art_type, self.collection_posters[stored_id(row)]
         )
 
     def theme(
@@ -241,7 +200,7 @@ class CatalogIndex:
         download is offered again, so a failure caused by YouTube at the time
         is tried again by the next run.
         """
-        public_item = (
+        entry = (
             self.collections.get(item.tmdb_collection_id or 0)
             if isinstance(item, MediaCollection)
             else self.items.get(stored_id(item))
@@ -250,9 +209,7 @@ class CatalogIndex:
         for source in sources:
             if not source.catalog:
                 continue
-            youtube_id = (
-                _catalog_youtube_id(public_item, source) if public_item else None
-            )
+            youtube_id = _catalog_youtube_id(entry, source) if entry else None
             if not youtube_id:
                 notes.append(self._theme_missing(item, source))
             else:
@@ -288,10 +245,8 @@ class CatalogIndex:
         return "ThemerrDB has no theme"
 
 
-def _catalog_youtube_id(
-    public_item: CatalogItem | CatalogCollection, source: ThemeRunSource
-) -> str | None:
+def _catalog_youtube_id(entry: Entry, source: ThemeRunSource) -> str | None:
     """Return one catalog's theme video ID for an entry."""
     if source is ThemeRunSource.OVERTUREDB:
-        return public_item.youtube_id_overturedb
-    return public_item.youtube_id_themerrdb
+        return entry["youtube_id_overturedb"]
+    return entry["youtube_id_themerrdb"]

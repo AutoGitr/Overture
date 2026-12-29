@@ -5,19 +5,22 @@ lazy import http.client
 lazy import io
 lazy import os
 lazy import runpy
+lazy import sqlite3
 lazy import subprocess
 lazy import sys
 lazy import time
 lazy import warnings
 lazy from collections.abc import Iterator
+lazy from contextlib import closing
 lazy from importlib.machinery import ModuleSpec
 lazy from ipaddress import ip_address
 lazy from pathlib import Path
 lazy from types import SimpleNamespace
-lazy from unittest.mock import Mock
+lazy from unittest.mock import ANY, Mock
 
 lazy import pytest
 lazy from alembic.config import Config
+lazy from pydantic import SecretStr
 
 lazy from overture import cli
 lazy from overture.config import (
@@ -28,6 +31,7 @@ lazy from overture.config import (
     write_configuration,
 )
 lazy from overture.db.session import Database
+lazy from overture.runtime_paths import database_path
 lazy from overture.services.downloads.youtube import THEME_TOOLS
 lazy from overture.utils.passwords import (
     hash_password,
@@ -35,6 +39,7 @@ lazy from overture.utils.passwords import (
     verify_password,
 )
 lazy from tests.helpers.runtime_helpers import make_runtime
+lazy from tests.helpers.schema import head_revision
 
 
 @pytest.fixture(autouse=True)
@@ -167,7 +172,7 @@ def test_check_does_not_start_runtime(
     def fail_build(**_kwargs: object) -> None:
         pytest.fail("check must not construct a runtime")
 
-    monkeypatch.setattr(cli, "build_runtime", fail_build)
+    monkeypatch.setattr(cli, "RuntimeServices", fail_build)
     monkeypatch.setenv("OVERTURE_CONFIG_DIR", str(tmp_path))
     cli.main(["check"])
     assert called == [tmp_path]
@@ -202,8 +207,7 @@ def test_setup_saves_validated_configuration(
     output = capsys.readouterr().out
     assert "private-api-key" not in output
     assert password not in output
-    if os.name == "posix":
-        assert path.parent.stat().st_mode & 0o777 == 0o750
+    assert path.parent.stat().st_mode & 0o777 == 0o750
 
 
 def test_missing_frontend_is_actionable(
@@ -303,7 +307,7 @@ def test_serve_exits_immediately_when_config_is_not_writable(
     app_config.OVERTURE_CONFIG_DIR = tmp_path
     build = Mock()
     monkeypatch.setattr(cli, "load_configuration", Mock(return_value=app_config))
-    monkeypatch.setattr(cli, "build_runtime", build)
+    monkeypatch.setattr(cli, "RuntimeServices", build)
     monkeypatch.setattr(cli.os, "access", Mock(return_value=False))
     with pytest.raises(SystemExit, match="is not writable") as exc:
         cli.main(["serve"])
@@ -464,19 +468,22 @@ def test_serve_passes_owned_runtime_and_logging_to_uvicorn(
     order = Mock()
     order.attach_mock(configure, "configure_logging")
     order.attach_mock(run, "run")
-    monkeypatch.setattr(cli, "build_runtime", build)
+    monkeypatch.setattr(cli, "RuntimeServices", build)
     monkeypatch.setattr(cli, "configure_logging", configure)
     monkeypatch.setattr(cli, "create_app", create)
     monkeypatch.setattr(cli.uvicorn, "run", run)
 
+    app_config.TMDB_READ_ACCESS_TOKEN = SecretStr("private-token")
+
     cli.serve(app_config)
 
-    build.assert_called_once_with(app_settings=app_config)
+    assert "private" not in configure.call_args.kwargs["redactor"].text("private-token")
+    build.assert_called_once_with(app_config)
     configure.assert_called_once_with(
         level=app_config.LOG_LEVEL,
         colour=app_config.LOG_COLOUR,
         timezone=app_config.tzinfo,
-        redactor=runtime.redactor,
+        redactor=ANY,
     )
     create.assert_called_once_with(runtime)
     run.assert_called_once_with(
@@ -575,27 +582,47 @@ def test_main_dispatches_valid_configuration(
     assert check.call_count == int(command == "serve")
 
 
-@pytest.mark.parametrize("head", [None, "revision"])
-def test_check_requires_a_migration_head(
-    tmp_path: Path,
-    app_config: Settings,
-    monkeypatch: pytest.MonkeyPatch,
-    head: str | None,
+def test_check_requires_migrations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (tmp_path / "index.html").touch()
-    monkeypatch.setattr(cli, "verify_config_dir", Mock())
-    monkeypatch.setattr(cli, "verify_theme_tools", Mock())
-    monkeypatch.setattr(cli, "FRONTEND_DIR", tmp_path)
     monkeypatch.setattr(
         cli.ScriptDirectory,
         "from_config",
-        Mock(return_value=Mock(get_current_head=Mock(return_value=head))),
+        Mock(
+            return_value=Mock(
+                get_current_head=Mock(return_value=None),
+                walk_revisions=Mock(return_value=[]),
+            )
+        ),
     )
-    if head is None:
-        with pytest.raises(ValueError, match="migrations are missing"):
-            cli.check(app_config)
-    else:
-        cli.check(app_config)
+    with pytest.raises(ValueError, match="migrations are missing"):
+        cli.verify_database(tmp_path)
+
+
+@pytest.mark.parametrize("revision", [None, "d55c703635bb"])
+def test_check_accepts_a_database_it_can_upgrade(
+    tmp_path: Path, revision: str | None
+) -> None:
+    cli.verify_database(tmp_path)
+    _database_at(tmp_path, revision)
+    cli.verify_database(tmp_path)
+
+
+def test_check_names_the_backup_to_restore_when_a_newer_version_upgraded(
+    tmp_path: Path,
+) -> None:
+    _database_at(tmp_path, "ffffffffffff")
+    with pytest.raises(ValueError, match=rf"_at_{head_revision()}\.db"):
+        cli.verify_database(tmp_path)
+
+
+def _database_at(config_dir: Path, revision: str | None) -> None:
+    """Write a database at a schema *revision*, or one without a schema."""
+    with closing(sqlite3.connect(database_path(config_dir))) as database:
+        if revision is not None:
+            database.execute("CREATE TABLE alembic_version (version_num TEXT)")
+            database.execute("INSERT INTO alembic_version VALUES (?)", (revision,))
+        database.commit()
 
 
 def test_setup_switches_from_oidc_to_password(

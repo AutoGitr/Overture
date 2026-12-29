@@ -4,9 +4,8 @@ lazy import asyncio
 lazy import os
 lazy import sqlite3
 lazy import time
-lazy from collections.abc import Callable, Coroutine
 lazy from pathlib import Path
-lazy from typing import Any, cast
+lazy from typing import cast
 
 lazy import pytest
 lazy from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -17,15 +16,18 @@ lazy from overture.db import metadata
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.session import Database, as_writer, configure_sqlite
 lazy from overture.domain import JobKind, MediaType
-lazy from overture.jobs.runner import JobContext, run_managed_job
-lazy from overture.jobs.slot import ManagedBackgroundJob
-lazy from overture.jobs.tally import JobTally
+lazy from overture.jobs.runner import ManagedJob
+lazy from overture.jobs.slot import JobSlot
 lazy from overture.schemas.backup import BackupRetention
 lazy from overture.services.backup.files import BackupStore
 lazy from overture.ws.connection_manager import ClientConnection, ConnectionManager
 lazy from tests.helpers.media_servers import seed_test_server, served_item
-lazy from tests.helpers.realtime import snapshot_capture
-lazy from tests.helpers.runtime_helpers import RecordingPublisher, database_for
+lazy from tests.helpers.realtime import join
+lazy from tests.helpers.runtime_helpers import (
+    RecordingPublisher,
+    database_for,
+    job_payload,
+)
 
 pytestmark = pytest.mark.serial
 
@@ -122,12 +124,16 @@ async def test_managed_jobs_release_their_slots_through_repeated_cancellation(
 ) -> None:
     for _ in range(_rounds(50)):
         publisher = RecordingPublisher()
-        slot = ManagedBackgroundJob(JobKind.SYNC, publisher, database=database)
+        slot = JobSlot(JobKind.SYNC, publisher, database=database)
         running = asyncio.Event()
 
-        assert slot.start_with_context(_cooperative_job(running))
+        async def body(_job: ManagedJob, running: asyncio.Event = running) -> None:
+            running.set()
+            await asyncio.Event().wait()
+
+        assert slot.start(body)
         await running.wait()
-        assert slot.request_stop()
+        assert slot.stop()
         async with asyncio.timeout(2):
             await slot.wait_idle()
 
@@ -162,37 +168,22 @@ async def test_broadcast_and_reconnect_soak_drops_only_failed_clients() -> None:
     manager = ConnectionManager()
     clients = [_Client(fail_after=5 if index % 7 == 0 else None) for index in range(24)]
     for client in clients:
-        await manager.connect(cast("ClientConnection", client))
+        await join(manager, cast("ClientConnection", client))
 
     broadcasts = _rounds(100)
     for sequence in range(broadcasts):
-        await manager.broadcast("sync.progress", {"done": sequence})
+        manager.publish("job", job_payload("sync.progress", {"done": sequence}))
         await asyncio.sleep(0)
 
     healthy = [client for client in clients if client.fail_after is None]
-    assert all(len(client.messages) == broadcasts for client in healthy)
+    assert all(len(client.messages) == broadcasts + 1 for client in healthy)
     assert all(len(client.messages) == 5 for client in clients if client.fail_after)
 
     reconnected = _Client()
-    await manager.connect(cast("ClientConnection", reconnected))
-    await manager.send_snapshot(
-        cast("ClientConnection", reconnected), snapshot_capture()
-    )
+    await join(manager, cast("ClientConnection", reconnected))
     await asyncio.sleep(0)
     assert '"event": "realtime.snapshot"' in reconnected.messages[-1]
 
     for client in [*clients, reconnected]:
         manager.disconnect(cast("ClientConnection", client))
     await manager.close()
-
-
-def _cooperative_job(
-    running: asyncio.Event,
-) -> Callable[[JobContext], Coroutine[Any, Any, None]]:
-    async def body(context: JobContext) -> None:
-        async with run_managed_job(context, JobTally()) as job:
-            await job.started()
-            running.set()
-            await context.stop_event.wait()
-
-    return body

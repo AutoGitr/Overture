@@ -1,6 +1,7 @@
 """Mediux is read as its API asks, and its art offered as Overture takes it."""
 
 lazy import asyncio
+lazy from time import monotonic
 lazy from typing import Any, get_args
 
 lazy import httpx2
@@ -12,7 +13,7 @@ lazy from overture.integrations import mediux, mediux_wire
 lazy from overture.integrations.mediux import MediuxClient, MediuxTitle
 lazy from overture.utils import rate_limit
 lazy from overture.utils.errors import UnavailableError, UpstreamError
-lazy from tests.helpers.http_mock import mock_client_factory
+lazy from tests.helpers.http_mock import RecordingMockTransport
 lazy from tests.helpers.mediux import (
     FakeMediux,
     asset,
@@ -298,8 +299,8 @@ async def test_an_answer_is_confirmed_by_its_etag_once_it_is_stale() -> None:
             headers={"ETag": '"a"'},
         )
 
-    factory, _ = mock_client_factory(handle)
-    client = MediuxClient(app_version="1", client_factory=factory, fresh_seconds=0)
+    transport = RecordingMockTransport(handle)
+    client = MediuxClient(app_version="1", transport=transport, fresh_seconds=0)
     first = await client.set_contents(5, CatalogMediaType.MOVIE)
     assert first is not None
     assert await client.set_contents(5, CatalogMediaType.MOVIE) == first
@@ -353,8 +354,8 @@ async def test_refusals_and_unreadable_answers_are_named() -> None:
     def fail(_request: httpx2.Request) -> httpx2.Response:
         raise httpx2.TooManyRedirects("broken")
 
-    factory, _ = mock_client_factory(fail)
-    client = MediuxClient(app_version="1", client_factory=factory)
+    transport = RecordingMockTransport(fail)
+    client = MediuxClient(app_version="1", transport=transport)
     with pytest.raises(UnavailableError, match="could not be reached"):
         await client.find(MATRIX)
 
@@ -408,3 +409,19 @@ async def test_a_family_without_an_index_is_asked_title_by_title() -> None:
     fake = FakeMediux({"/movies/tmdb/603": "/movies/603"})
     await fake.client.load_index(CatalogMediaType.MOVIE, 1000)
     assert await fake.client.find(MATRIX) == 603
+
+
+async def test_requests_are_spaced_apart() -> None:
+    sent: list[float] = []
+
+    def answer(_request: httpx2.Request) -> httpx2.Response:
+        sent.append(monotonic())
+        return httpx2.Response(404)
+
+    transport = RecordingMockTransport(answer)
+    client = MediuxClient(app_version="1.2.3", transport=transport, spacing=0.05)
+
+    await asyncio.gather(client.show_set_links("1"), client.show_set_links("2"))
+
+    first, second = sent
+    assert second - first >= 0.04

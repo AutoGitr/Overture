@@ -7,15 +7,13 @@ lazy from overture.schemas.collections import (
     BulkCollectionOperation,
     BulkCollectionOperationResult,
     CollectionAdoptionRequest,
-    CollectionIdentity,
     CollectionPolicyBase,
+    CollectionWrite,
 )
-lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.collections.access import CollectionAccess
 lazy from overture.services.collections.adoption import CollectionAdoption
 lazy from overture.services.collections.display import saved_identity
 lazy from overture.services.collections.editor import CollectionEditor
-lazy from overture.services.collections.themes import CollectionThemes
 lazy from overture.utils.failures import Failure, attempt
 
 type BulkHandler = Callable[[int, BulkCollectionOperation], Awaitable[object]]
@@ -36,7 +34,7 @@ EDITS: Mapping[str, frozenset[str]] = frozendict(
 
 def _edited(
     row: MediaCollection, body: BulkCollectionOperation
-) -> tuple[CollectionIdentity, CollectionPolicyBase]:
+) -> tuple[CollectionWrite, CollectionPolicyBase]:
     """What names the collection, and the choices its rule changes."""
     identity = saved_identity(row)
     if body.operation == "set_group":
@@ -55,15 +53,11 @@ class CollectionBulk:
         access: CollectionAccess,
         editor: CollectionEditor,
         adoption: CollectionAdoption,
-        art: CollectionArtService,
-        themes: CollectionThemes,
     ) -> None:
         self._access = access
         self._editor = editor
         self._handlers: Mapping[str, BulkHandler] = {
             "delete": lambda i, body: editor.delete(i, target=body.delete_target),
-            "remove_artwork": lambda i, body: art.remove(i, None, body.removal),
-            "remove_themes": lambda i, body: themes.remove(i, body.removal),
             "adopt": lambda i, body: adoption.adopt(
                 # The operation is refused without a group, so one is named.
                 i,
@@ -100,4 +94,4 @@ class CollectionBulk:
                 row = await self._access.require_managed(session, collection_id)
             identity, choices = _edited(row, body)
             await self._editor.save_locked(row, identity, choices=choices)
-        await self._access.updated(collection_id, titles=False)
+        self._access.updated(collection_id, titles=False)

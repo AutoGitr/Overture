@@ -3,7 +3,7 @@
 lazy from collections.abc import Iterable, Mapping, Sequence
 lazy from itertools import batched
 
-lazy from overture.collection_rules.fields import labelled_field
+lazy from overture.collection_rules.fields import plex_tests
 lazy from overture.db.models.media_collection import CollectionLibrary
 lazy from overture.db.session import CHUNK_SIZE
 lazy from overture.domain import (
@@ -11,13 +11,12 @@ lazy from overture.domain import (
     FilterField,
     FilterOperator,
     MediaType,
-    ServerType,
     TermKind,
-    library_server,
 )
 lazy from overture.media_servers.plex.query import (
     choice_keys,
     compile_plex_query,
+    labelled_conditions,
     plex_field,
     tag_keys,
 )
@@ -28,8 +27,11 @@ lazy from overture.repositories.collection_items import (
 )
 lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.repositories.copies import CopyRepository
-lazy from overture.repositories.terms import TermRepository
-lazy from overture.schemas.criteria import FilterGroup
+lazy from overture.schemas.criteria import (
+    SOURCE_LABEL_PREFIX,
+    FilterGroup,
+    SourceCondition,
+)
 lazy from overture.services.collections.access import CollectionAccess, LibraryScope
 lazy from overture.services.collections.criteria import (
     CriteriaContext,
@@ -39,12 +41,7 @@ lazy from overture.services.collections.criteria import (
     order_items,
 )
 lazy from overture.services.collections.rules import criteria_of
-lazy from overture.services.collections.sources import (
-    SOURCE_LABEL_PREFIX,
-    SourceResolver,
-    condition_label,
-    source_label,
-)
+lazy from overture.services.collections.sources import SourceResolver
 lazy from overture.utils.errors import InvalidRequestError
 lazy from overture.utils.failures import attempt
 lazy from overture.utils.time import local_now
@@ -97,7 +94,7 @@ class Membership:
         items: list[CollectionItem],
         *,
         collection_id: int | None,
-    ) -> tuple[CriteriaContext, dict[str, list[int]]]:
+    ) -> CriteriaContext:
         """Resolve each source once, and the other collections the criteria test.
 
         *collection_id* is the collection the criteria select for, if saved.
@@ -105,12 +102,11 @@ class Membership:
         conditions = [
             found for group in criteria for found in group.source_conditions()
         ]
-        region = await self._access.libraries.region() if conditions else ""
-        resolved: dict[str, list[int]] = {}
+        sources: dict[str, dict[int, None]] = {}
         for condition in conditions:
-            if condition.key not in resolved:
-                resolved[condition.key] = await self._sources.resolve(
-                    condition.source, media_type, items, region=region
+            if condition.key not in sources:
+                sources[condition.key] = dict.fromkeys(
+                    await self._sources.resolve(condition.source, media_type, items)
                 )
         collections = (
             await self._access.libraries.memberships(library_id, collection_id)
@@ -121,41 +117,40 @@ class Membership:
             )
             else {}
         )
-        context = CriteriaContext(
-            sources={key: frozenset(ids) for key, ids in resolved.items()},
+        return CriteriaContext(
+            sources=sources,
             collections=collections,
             now=local_now(self._access.app_config.tzinfo),
         )
-        return context, resolved
+
+    async def scope_context(self, scope: LibraryScope) -> CriteriaContext:
+        """The context of one library's criteria."""
+        return await self.context(
+            scope.media_type,
+            scope.library_id,
+            [scope.criteria],
+            scope.items,
+            collection_id=scope.collection_id,
+        )
 
     async def wanted(
-        self,
-        media_type: MediaType,
-        library_id: str,
-        criteria: FilterGroup,
-        items: list[CollectionItem],
-        *,
-        order: CollectionOrder,
-        limit: int | None,
-        collection_id: int | None,
+        self, scope: LibraryScope, *, order: CollectionOrder, limit: int | None
     ) -> list[CollectionItem]:
-        """The members criteria select, ordered, up to the limit.
+        """The members the scope's criteria select, ordered, up to the limit.
 
         A custom order follows the first source the criteria include.
         """
-        context, resolved = await self.context(
-            media_type, library_id, [criteria], items, collection_id=collection_id
-        )
+        context = await self.scope_context(scope)
         source_order = next(
             (
-                resolved[condition.key]
-                for condition in criteria.source_conditions()
+                context.sources[condition.key]
+                for condition in scope.criteria.source_conditions()
                 if condition.operator is FilterOperator.IS
             ),
-            list[int](),
+            (),
         )
         return order_items(
-            evaluate(items, criteria, context),
+            evaluate(scope.items, scope.criteria, context),
             order,
             source_order=source_order,
             limit=limit,
@@ -170,15 +165,7 @@ class Membership:
     ) -> dict[str, list[CollectionItem]]:
         """The members each library's criteria select, by library."""
         return {
-            scope.library_id: await self.wanted(
-                scope.media_type,
-                scope.library_id,
-                scope.criteria,
-                scope.items,
-                order=order,
-                limit=limit,
-                collection_id=scope.collection_id,
-            )
+            scope.library_id: await self.wanted(scope, order=order, limit=limit)
             for scope in scopes
         }
 
@@ -226,42 +213,10 @@ class Membership:
     async def _store_label(
         self, library_id: str, label: str, *, add: set[int], remove: set[int]
     ) -> None:
-        """Record a label Plex now holds on *add*, and holds no more on *remove*.
-
-        The title keeps it too where its library's server leads, as a sync would.
-        """
-        server_id = library_server(library_id)
+        """Record a label Plex now holds on *add*, and holds no more on *remove*."""
         for batch in batched(sorted(add | remove), CHUNK_SIZE, strict=False):
             async with self._access.database.write_session() as session:
-                copies = CopyRepository(session)
-                await copies.relabel(library_id, batch, label, add)
-                await TermRepository(session).assign_many(
-                    {
-                        item_id: {TermKind.LABEL: lead.labels}
-                        for item_id, lead in (await copies.leads(batch)).items()
-                        if lead.server_id == server_id
-                    }
-                )
-
-    def labels(
-        self, library_id: str, media_type: MediaType, criteria: FilterGroup
-    ) -> dict[str, str]:
-        """The label a smart collection tests for each condition Plex cannot.
-
-        Sources and the fields Plex lacks are both kept as labels on the
-        items Overture finds them to match. Only Plex libraries have smart
-        collections, so a library on another server needs none.
-        """
-        if not self._access.servers.plex(library_id):
-            return {}
-        return {
-            condition.key: source_label(condition)
-            for condition in criteria.source_conditions()
-        } | {
-            condition.key: condition_label(condition)
-            for condition in criteria.field_conditions()
-            if labelled_field(condition.field, ServerType.PLEX, media_type)
-        }
+                await CopyRepository(session).relabel(library_id, batch, label, add)
 
     async def prune_labels(self, parts: Iterable[CollectionLibrary]) -> None:
         """Remove Overture's labels no smart collection filters on from *parts*.
@@ -288,14 +243,12 @@ class Membership:
             if not kept:
                 return
             used = {
-                label.casefold()
+                condition.label.casefold()
                 for row in await CollectionRepository(session).list_all()
                 if row.rule is not None and row.rule.smart
                 for part in row.libraries
                 if part.library_id == library_id and part.criteria is not None
-                for label in self.labels(
-                    library_id, media_type, criteria_of(part)
-                ).values()
+                for condition in labelled_conditions(criteria_of(part), media_type)
             }
         await self.sync_labels(
             library_id,
@@ -307,66 +260,43 @@ class Membership:
         self, scope: LibraryScope, order: CollectionOrder, limit: int | None
     ) -> str:
         """Label what Plex cannot test, then compile the query Plex evaluates."""
-        library_id, media_type = scope.library_id, scope.media_type
-        criteria, items = scope.criteria, scope.items
-        labels = self.labels(library_id, media_type, criteria)
-        if labels:
-            context, resolved = await self.context(
-                media_type,
-                library_id,
-                [criteria],
-                items,
-                collection_id=scope.collection_id,
-            )
-            fields = {
-                condition.key: condition for condition in criteria.field_conditions()
-            }
+        labelled = labelled_conditions(scope.criteria, scope.media_type)
+        if labelled:
+            context = await self.scope_context(scope)
             await self.sync_labels(
-                library_id,
-                media_type,
+                scope.library_id,
+                scope.media_type,
                 {
-                    label: {
+                    condition.label: set(context.sources[condition.key])
+                    if isinstance(condition, SourceCondition)
+                    else {
                         item.id
                         for item in evaluate(
-                            items, FilterGroup(conditions=[fields[key]]), context
+                            scope.items, FilterGroup(conditions=[condition]), context
                         )
                     }
-                    if key in fields
-                    else set(resolved[key])
-                    for key, label in labels.items()
+                    for condition in labelled
                 },
             )
-        return await self.plex_filter(
-            library_id, media_type, criteria, items, order, limit=limit, labels=labels
-        )
+        return await self.plex_filter(scope, order, limit=limit)
 
     async def plex_filter(
-        self,
-        library_id: str,
-        media_type: MediaType,
-        criteria: FilterGroup,
-        items: Sequence[CollectionItem],
-        order: CollectionOrder,
-        *,
-        limit: int | None = None,
-        labels: Mapping[str, str] = frozendict(),
+        self, scope: LibraryScope, order: CollectionOrder, *, limit: int | None = None
     ) -> str:
-        """Compile criteria into the query Plex evaluates.
-
-        *items* are the library's, holding the values the criteria test, and
-        *labels* stand for the conditions Plex cannot test (see :meth:`labels`).
-        """
+        """Compile the scope's criteria into the query Plex evaluates."""
+        library_id, media_type = scope.library_id, scope.media_type
+        criteria = scope.criteria
         smart = self._access.servers.smart(library_id)
         choices = {
             key: choice_keys(
                 await self._access.libraries.filter_choices(library_id, media_type, key)
             )
-            for key in tag_keys(criteria, media_type, labels)
+            for key in tag_keys(criteria, media_type)
         }
         # Plex's list of a field's values can leave out many its items hold,
         # such as most actors; an item holding the value names its key.
         for condition in criteria.field_conditions():
-            if condition.key in labels:
+            if not plex_tests(condition.field, media_type):
                 continue
             plex = plex_field(condition.field)
             key = plex.key_for(media_type)
@@ -383,7 +313,7 @@ class Membership:
             holder_id = next(
                 (
                     item.server_item_id
-                    for item in items
+                    for item in scope.items
                     if item.server_item_id
                     and wanted in _folded(field_value(item, condition.field))
                 ),
@@ -398,7 +328,6 @@ class Membership:
             order=order,
             limit=limit,
             choices=choices,
-            labels=labels,
         )
 
 

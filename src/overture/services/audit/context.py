@@ -1,18 +1,17 @@
 """What every audit comparison works with, and how it reports a finding."""
 
-lazy from collections.abc import Awaitable
+lazy from collections.abc import Awaitable, Callable, Iterable
 lazy from dataclasses import dataclass
 
 lazy from overture.db.session import Database
+lazy from overture.domain import ArtType
 lazy from overture.media_servers.registry import Provider, ProviderRegistry
 lazy from overture.schemas.audit import AuditResult, AuditStatus
 lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.downloads.theme import DownloadThemeHandler
-lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.local_assets.service import LocalAssets
 lazy from overture.services.servers.copies import ServerCopies
 lazy from overture.services.servers.identity import ServerCopy, resolve_owners
-lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.utils.failures import Failure, attempt
 lazy from overture.utils.phash import hamming_distance, same_image
 lazy from overture.ws.events import EventPublisher
@@ -21,14 +20,12 @@ lazy from overture.ws.events import EventPublisher
 NO_SERVER_COPY = "Could not resolve media-server item ID"
 
 
-@dataclass(slots=True, frozen=True)
+@dataclass(slots=True, frozen=True, kw_only=True)
 class AuditContext:
-    """Collaborator container for audit execution."""
+    """What audits and their fixes work with."""
 
     provider_registry: ProviderRegistry
-    asset_storage: AssetStorage
     local_assets: LocalAssets
-    image_workers: ImageWorkers
     server_copies: ServerCopies
     database: Database
     collection_art: CollectionArtService
@@ -56,25 +53,33 @@ class AuditContext:
         ]
 
 
-def for_server(result: AuditResult, provider: Provider) -> AuditResult:
-    """*result*, about the copy on *provider*'s server."""
-    return result.model_copy(
-        update={"server_id": provider.server_id, "server": provider.server.title}
-    )
-
-
-async def on_server(
-    result: AuditResult, comparison: Awaitable[list[AuditResult]]
+async def on_servers(
+    result: AuditResult,
+    copies: Iterable[ServerCopy],
+    compare: Callable[[AuditResult, ServerCopy], Awaitable[list[AuditResult]]],
 ) -> list[AuditResult]:
-    """Await one server's *comparison*, begun as *result*.
+    """*compare* each of *copies*, begun as *result* about that copy.
 
     A server that fails is an error of its own, never a missing asset, and
     leaves what the other servers show.
     """
-    compared = await attempt(f"Comparing with {result.server}", comparison)
-    if isinstance(compared, Failure):
-        return [finding(result, AuditStatus.ERROR, compared.reason)]
-    return compared
+    results: list[AuditResult] = []
+    for copy in copies:
+        server = copy.provider.server.title
+        shown = result.model_copy(
+            update={
+                "server_id": copy.provider.server_id,
+                "server": server,
+                "server_item_id": copy.server_item_id,
+            }
+        )
+        compared = await attempt(f"Comparing with {server}", compare(shown, copy))
+        results += (
+            [finding(shown, AuditStatus.ERROR, compared.reason)]
+            if isinstance(compared, Failure)
+            else compared
+        )
+    return results
 
 
 def finding(
@@ -84,19 +89,37 @@ def finding(
     return result.model_copy(update={"status": status, "reason": reason, **fields})
 
 
-def image_finding(result: AuditResult, expected: str, shown: str) -> AuditResult:
-    """What comparing a copy's image with the one expected there found.
+async def compare_image(
+    result: AuditResult,
+    copy: ServerCopy,
+    art_type: ArtType,
+    expected: str,
+    read: Callable[[str], Awaitable[str]],
+) -> tuple[AuditResult, str | None]:
+    """Compare the image *copy* shows with the fingerprint *expected* there.
 
-    The distance is the finding's ``hamming``, so its reason does not repeat it.
+    *read* returns the fingerprint of the image at a link. The distance is the
+    finding's ``hamming``, so its reason does not repeat it.
+
+    Returns:
+        What was found, and the link of the image shown.
     """
+    url = await copy.provider.current_image_url(copy.server_item_id, art_type)
+    if not url:
+        reason = f"{result.server} has no {art_type.label} for it"
+        return finding(result, AuditStatus.SERVER_MISSING, reason), None
+    result.server_image_present = True
+    shown = await read(url)
     if same_image(expected, shown):
-        return finding(
-            result, AuditStatus.PHASH_MATCH, "The server shows this image", hamming=0
+        status, reason, distance = (
+            AuditStatus.PHASH_MATCH,
+            "The server shows this image",
+            0,
         )
-    distance = hamming_distance(expected, shown)
-    return finding(
-        result,
-        AuditStatus.PHASH_MISMATCH,
-        "The server shows another image",
-        hamming=distance,
-    )
+    else:
+        status, reason, distance = (
+            AuditStatus.PHASH_MISMATCH,
+            "The server shows another image",
+            hamming_distance(expected, shown),
+        )
+    return finding(result, status, reason, hamming=distance), url

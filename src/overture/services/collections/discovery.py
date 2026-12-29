@@ -8,6 +8,7 @@ lazy from overture.collection_rules.fields import (
     FIELDS,
     available_orders,
     dimension_available,
+    dimension_needs_tmdb,
     field_available,
     field_label,
     library_field_available,
@@ -18,10 +19,10 @@ lazy from overture.domain import (
     FilterField,
     MediaType,
     ServerType,
-    SetDimension,
     TmdbChart,
 )
 lazy from overture.integrations.tmdb import chart_available
+lazy from overture.media_servers.plex.query import labelled_conditions
 lazy from overture.schemas.collections import (
     CollectionCapabilities,
     CollectionDimensionRead,
@@ -37,13 +38,16 @@ lazy from overture.schemas.collections import (
     MdblistListRead,
 )
 lazy from overture.services.collections.access import CollectionAccess, LibraryScope
-lazy from overture.services.collections.criteria import TERM_FIELDS, field_value
+lazy from overture.services.collections.criteria import (
+    TERM_FIELDS,
+    field_value,
+    held_values,
+)
 lazy from overture.services.collections.membership import Membership
 lazy from overture.services.collections.recommend import recommend_kind
 lazy from overture.services.collections.sources import (
-    SOURCE_LABELS,
+    SOURCES,
     SourceResolver,
-    selects_media,
 )
 lazy from overture.services.collections.validation import CollectionValidator
 lazy from overture.utils.errors import InvalidRequestError
@@ -97,18 +101,14 @@ class CollectionDiscovery:
             if library_ids
             else self._access.servers.configured_types()
         )
-        plex = ServerType.PLEX in servers
         tmdb = self._app_config.tmdb_configured
         return CollectionCapabilities(
             server_types=servers,
             spans_libraries=all(
-                self._access.provider_registry.spans_libraries(server)
-                for server in servers
+                provider.collections_span_libraries
+                for provider in self._access.provider_registry.providers()
+                if provider.server_type in servers
             ),
-            smart=plex,
-            visibility=plex,
-            member_labels=plex,
-            arr=self._sources.arr(media_type).configured,
             charts=[
                 chart
                 for chart in TmdbChart
@@ -117,20 +117,20 @@ class CollectionDiscovery:
             orders=_union(
                 available_orders(server, media_type, smart=False) for server in servers
             ),
-            smart_orders=available_orders(ServerType.PLEX, media_type, smart=True)
-            if plex
-            else [],
+            smart_orders=_union(
+                available_orders(server, media_type, smart=True) for server in servers
+            ),
             fields=self.fields(media_type, servers),
             sources=sorted(
                 (
                     CollectionSourceRead(
                         type=source,
-                        label=label,
+                        label=spec.label,
                         unavailable=self._sources.unavailable(source, media_type),
                     )
-                    for source, label in SOURCE_LABELS.items()
+                    for source, spec in SOURCES.items()
                     # Franchises and Radarr hold only movies, Sonarr only shows.
-                    if selects_media(source, media_type)
+                    if spec.holds(media_type)
                 ),
                 key=_by_label,
             ),
@@ -149,13 +149,7 @@ class CollectionDiscovery:
                         dimension_available(dimension, server, media_type)
                         for server in servers
                     )
-                    and (
-                        tmdb
-                        or (
-                            dimension is not SetDimension.FRANCHISE
-                            and (spec.field is None or not FIELDS[spec.field].tmdb)
-                        )
-                    )
+                    and (tmdb or not dimension_needs_tmdb(dimension))
                 ),
                 key=_by_label,
             ),
@@ -318,10 +312,7 @@ class CollectionDiscovery:
                     continue
                 seen.add(item.id)
                 value = field_value(item, field, collections.get(item.id, ()))
-                if isinstance(value, str):
-                    counts[value] += 1
-                elif isinstance(value, list | tuple):
-                    counts.update({str(entry) for entry in value})
+                counts.update(held_values(value))
         return counts
 
     async def _plex_values(
@@ -420,13 +411,11 @@ class CollectionDiscovery:
         # Plex answers for a smart collection, so the preview is what it shows;
         # lists and fields Plex lacks only become labels Plex can test once the
         # collection is saved.
-        if smart and not self._membership.labels(library_id, media_type, criteria):
+        if smart and not labelled_conditions(criteria, media_type):
             total, ids = await self._access.servers.smart(library_id).find_matching(
                 library_id,
                 media_type,
-                await self._membership.plex_filter(
-                    library_id, media_type, criteria, items, order
-                ),
+                await self._membership.plex_filter(scope, order),
                 _PREVIEW_MEMBERS,
             )
             by_server_id = {item.server_item_id: item.title for item in items}
@@ -440,15 +429,7 @@ class CollectionDiscovery:
                 "Save the collection to preview Plex filters with lists or "
                 "fields Plex lacks",
             )
-        wanted = await self._membership.wanted(
-            media_type,
-            library_id,
-            criteria,
-            items,
-            order=order,
-            limit=rule.limit,
-            collection_id=scope.collection_id,
-        )
+        wanted = await self._membership.wanted(scope, order=order, limit=rule.limit)
         tests_tmdb = any(
             FIELDS[condition.field].tmdb for condition in criteria.field_conditions()
         )

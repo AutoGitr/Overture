@@ -15,8 +15,9 @@ lazy from overture.db.stored import stored_id
 lazy from overture.domain import JobOutcome, MediaType, TermKind
 lazy from overture.integrations.tmdb import TMDBClient, TmdbFacts
 lazy from overture.jobs.runner import ManagedJob
-lazy from overture.jobs.tally import JobTally
+lazy from overture.repositories.copies import CopyRepository
 lazy from overture.repositories.media_items import MediaItemRepository, TmdbTarget
+lazy from overture.repositories.seasons import SeasonRepository
 lazy from overture.repositories.terms import TermRepository
 lazy from overture.utils.failures import Failure, attempt
 lazy from overture.utils.security import sanitise_error
@@ -67,8 +68,25 @@ async def record_tmdb_facts(
         item.tvdb_id = item.tvdb_id or facts.tvdb_id
 
 
+async def _name_seasons(
+    session: AsyncSession, item: MediaItem, facts: TmdbFacts | None
+) -> None:
+    """Give a show no server holds the seasons TMDB lists."""
+    item_id = stored_id(item)
+    if (
+        facts
+        and facts.season_titles
+        and not await CopyRepository(session).of_item(item_id)
+    ):
+        await SeasonRepository(session).name_seasons(item_id, facts.season_titles)
+
+
 class TmdbEnrichment:
-    """Look up each title's TMDB facts once per TMDB ID, and again weekly."""
+    """Look up each title's TMDB facts once per TMDB ID, and again weekly.
+
+    A show no server holds is looked up at every sync, as its seasons come
+    from TMDB.
+    """
 
     def __init__(
         self, *, app_config: Settings, database: Database, tmdb_client: TMDBClient
@@ -78,10 +96,10 @@ class TmdbEnrichment:
         self._tmdb = tmdb_client
 
     async def run(
-        self, job: ManagedJob[JobTally], *, library_ids: list[str] | None = None
+        self, job: ManagedJob, *, library_ids: list[str] | None = None
     ) -> int:
         """Look up unchecked and outdated titles, reporting each bounded batch."""
-        if not self._config.tmdb_configured or job.stop_requested():
+        if not self._config.tmdb_configured:
             return 0
         async with self._database.read_session() as session:
             targets = await MediaItemRepository(session).titles_needing_tmdb_facts(
@@ -102,7 +120,7 @@ class TmdbEnrichment:
     async def _read(
         self,
         targets: list[TmdbTarget],
-        job: ManagedJob[JobTally] | None,
+        job: ManagedJob | None,
     ) -> int:
         async with self._database.read_session() as session:
             region = (await get_app_settings(session)).tmdb_region
@@ -110,8 +128,6 @@ class TmdbEnrichment:
         failures: list[str] = []
         for index, chunk in enumerate(batched(targets, _CONCURRENCY, strict=False)):
             if job is not None:
-                if job.stop_requested():
-                    break
                 start = index * _CONCURRENCY
                 if start % _REPORT_EVERY < _CONCURRENCY:
                     await job.report(
@@ -142,6 +158,7 @@ class TmdbEnrichment:
                     if item is None or item.tmdb_id != target.tmdb_id:
                         continue
                     await record_tmdb_facts(session, item, result)
+                    await _name_seasons(session, item, result)
                     item.tmdb_checked_id = target.tmdb_id
                     item.tmdb_checked_at = now
                     session.add(item)

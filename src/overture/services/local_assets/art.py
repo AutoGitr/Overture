@@ -35,7 +35,6 @@ lazy from overture.utils.failures import EXPECTED_ERRORS
 lazy from overture.utils.image import UnsupportedImageFormatError
 lazy from overture.utils.path import same_revision
 lazy from overture.utils.threads import owned_thread
-lazy from overture.utils.time import utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -58,8 +57,6 @@ class _SlotProbe:
     root: Path | None = None
     #: Whether the file is still the one recorded.
     unchanged: bool = False
-    #: Whether the image cache holds an unchanged file's copy and thumbnail.
-    cached: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,7 +100,6 @@ class LocalArtInspector:
 
         try:
             original = await self._image_cache.import_original(path, root)
-            await self._image_cache.thumb(original)
         except UnsupportedImageFormatError, PathTraversalError:
             # Not an image that can be shown, but its bytes are still recorded.
             original = None
@@ -125,7 +121,7 @@ class LocalArtInspector:
         )
         if fingerprint is None:
             try:
-                fingerprint = await self._image_workers.compute_from_file(str(source))
+                fingerprint = await self._image_workers.compute_from_file(source)
             except EXPECTED_ERRORS as exc:
                 # The file exists and its bytes are known; only the image could
                 # not be decoded. Record that rather than pretending it is gone.
@@ -143,32 +139,6 @@ class LocalArtInspector:
             fingerprint=fingerprint,
             width=(original.width or None) if original is not None else None,
             height=(original.height or None) if original is not None else None,
-        )
-
-    async def _recache(self, known: FileFacts, path: Path, root: Path) -> bool:
-        """Put an unchanged image's copy and thumbnail back in the cache.
-
-        Returns:
-            Whether the image could be read into the cache.
-        """
-        try:
-            original = await self._image_cache.original(
-                known.file_hash
-            ) or await self._image_cache.import_original(path, root)
-            await self._image_cache.thumb(original)
-        except UnsupportedImageFormatError, PathTraversalError, OSError:
-            return False
-        return True
-
-    def _cached(self, known: FileFacts) -> bool:
-        """Return whether an unchanged image's copy and thumbnail are in the cache."""
-        return (
-            known.width is None
-            or known.height is None
-            or (
-                self._image_cache.has_original(known.file_hash)
-                and self._image_cache.has_thumb(known.file_hash)
-            )
         )
 
     def _locate(
@@ -198,7 +168,6 @@ class LocalArtInspector:
             path,
             root,
             unchanged=unchanged,
-            cached=unchanged and known is not None and self._cached(known),
         )
 
     def _probe(
@@ -232,12 +201,8 @@ class LocalArtInspector:
         known = probe.known
         if probe.path is None or probe.root is None:
             after = None
-        elif known is not None and probe.unchanged:
-            if probe.cached or await self._recache(known, probe.path, probe.root):
-                return None
-            # An image the cache cannot take back is read again in full, so its
-            # record says what the file is now.
-            after = await self.inspect(probe.path, probe.root, None)
+        elif probe.unchanged:
+            return None
         else:
             after = await self.inspect(probe.path, probe.root, known)
         if isinstance(after, _Unreadable) or after == known:
@@ -316,7 +281,7 @@ async def _apply(
     seasons: dict[int | None, Season] = (
         {
             season.id: season
-            for season in await SeasonRepository(session).list_for_item(parent.id)
+            for season in await SeasonRepository(session).of_items([parent.id])
         }
         if parent.id is not None
         and (folders or any(change.owner_type is Season for change in changes))
@@ -339,7 +304,7 @@ async def _apply(
         kind = change.art_type.server_asset
         if owner is None or local_file(read_asset(owner, kind)) != change.before:
             continue
-        record_file(owner, kind, change.after, at=utc_now())
+        record_file(owner, kind, change.after)
         session.add(owner)
         changed = True
     return changed

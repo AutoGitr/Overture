@@ -3,14 +3,12 @@
 lazy import pytest
 
 lazy from overture.db.models.media_collection import MediaCollection
-lazy from overture.db.session import Database
 lazy from overture.domain import (
     ArtType,
     CollectionKind,
-    MediaType,
 )
 lazy from overture.media_servers.adapters import (
-    ServerCollection,
+    PlacedCollection,
 )
 lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.utils.errors import (
@@ -34,6 +32,7 @@ lazy from tests.helpers.collection_workflows import (
     run_bulk,
     save_group,
     save_settings,
+    separators,
     stored,
 )
 
@@ -85,7 +84,7 @@ async def test_a_separator_refuses_a_sort_title_chosen_that_it_cannot_head(
 
 
 async def test_a_separator_goes_once_its_inherited_sort_titles_stop_grouping(
-    manager: Manager, database: Database
+    manager: Manager,
 ) -> None:
     identity = await create(manager)
     await edit(manager, identity, collection_group="Sagas")
@@ -93,20 +92,15 @@ async def test_a_separator_goes_once_its_inherited_sort_titles_stop_grouping(
     await save_group(manager, "Sagas", separator=True)
     await group_sync(manager, "Sagas")
 
-    def separators(rows: list[MediaCollection]) -> list[MediaCollection]:
-        return [row for row in rows if row.kind is CollectionKind.SEPARATOR]
-
-    async with database.read_session() as session:
-        assert separators(await CollectionRepository(session).list_listed())
+    assert await separators(manager)
 
     await save_settings(manager, collection_sort_title_format="")
     await group_sync(manager, "Sagas")
-    async with database.read_session() as session:
-        assert not separators(await CollectionRepository(session).list_listed())
+    assert not await separators(manager)
 
 
 async def test_a_plex_group_separator_heads_its_collections_while_it_is_on(
-    manager: Manager, database: Database
+    manager: Manager,
 ) -> None:
     identity = await create(manager)
     await edit(manager, identity, collection_group="Sagas")
@@ -116,11 +110,7 @@ async def test_a_plex_group_separator_heads_its_collections_while_it_is_on(
         manager, "Sagas", separator=True, sort_title_format="{group} {title}"
     )
     # Saving only writes; the group's next sync adds the separator.
-    async with database.read_session() as session:
-        assert all(
-            row.kind is not CollectionKind.SEPARATOR
-            for row in await CollectionRepository(session).list_listed()
-        )
+    assert not await separators(manager)
     await group_sync(manager, "Sagas")
 
     # The group keeps it, so it is never listed on its own.
@@ -128,12 +118,7 @@ async def test_a_plex_group_separator_heads_its_collections_while_it_is_on(
         row.kind is not CollectionKind.SEPARATOR
         for row in await manager.service.reader.listed()
     )
-    async with database.read_session() as session:
-        [separator] = [
-            row
-            for row in await CollectionRepository(session).list_listed()
-            if row.kind is CollectionKind.SEPARATOR
-        ]
+    [separator] = await separators(manager)
     assert (separator.title, separator.group_name) == ("Sagas", "Sagas")
     assert separator.child_count == 0
     assert separator.id is not None
@@ -148,16 +133,11 @@ async def test_a_plex_group_separator_heads_its_collections_while_it_is_on(
 
     await save_group(manager, "Sagas", sort_title_format="{group} {title}")
     await group_sync(manager, "Sagas")
-    async with database.read_session() as session:
-        assert not [
-            row
-            for row in await CollectionRepository(session).list_listed()
-            if row.kind is CollectionKind.SEPARATOR
-        ]
+    assert not await separators(manager)
 
 
 async def test_a_separator_sorts_by_its_groups_sort_title_with_an_empty_title(
-    manager: Manager, database: Database
+    manager: Manager,
 ) -> None:
     identity = await create(manager)
     await edit(manager, identity, title="The Saga", collection_group="The Sagas")
@@ -167,13 +147,11 @@ async def test_a_separator_sorts_by_its_groups_sort_title_with_an_empty_title(
     )
     await group_sync(manager, "The Sagas")
 
-    async with database.read_session() as session:
-        rows = await CollectionRepository(session).list_listed()
-    [separator] = [row for row in rows if row.kind is CollectionKind.SEPARATOR]
-    [member] = [row for row in rows if row.kind is not CollectionKind.SEPARATOR]
+    [separator] = await separators(manager)
+    [copy] = (await manager.service.reader.get(identity)).copies
     sort_titles = manager.provider.sort_titles
     assert sort_titles[copy_id(separator) or ""] == "Sagas"
-    assert sort_titles[copy_id(member) or ""] == "Sagas Saga"
+    assert sort_titles[copy.server_item_id] == "Sagas Saga"
     assert min(title or "" for title in sort_titles.values()) == "Sagas"
     # A separator belongs to its group, which alone shows it.
     assert separator.group_name == "The Sagas"
@@ -191,21 +169,17 @@ async def test_deleting_group_with_separator_discards_separator(
         manager, "Sagas", separator=True, sort_title_format="{group} {title}"
     )
     await group_sync(manager, "Sagas")
-    async with manager.database.read_session() as session:
-        listed = await CollectionRepository(session).list_listed()
-    assert any(row.kind is CollectionKind.SEPARATOR for row in listed)
+    assert await separators(manager)
 
     # Refused for want of a choice, the delete leaves the group and its separator.
     with pytest.raises(InvalidRequestError, match="Choose what happens"):
         await delete_group(manager, "Sagas")
-    async with manager.database.read_session() as session:
-        listed = await CollectionRepository(session).list_listed()
-    assert any(row.kind is CollectionKind.SEPARATOR for row in listed)
+    assert await separators(manager)
 
     result = await delete_group(manager, "Sagas", collections="both")
     assert not result.errors
     async with manager.database.read_session() as session:
-        assert not await CollectionRepository(session).list_listed()
+        assert not await CollectionRepository(session).list_all()
 
 
 async def test_a_separator_stays_with_the_group_it_heads(manager: Manager) -> None:
@@ -214,9 +188,7 @@ async def test_a_separator_stays_with_the_group_it_heads(manager: Manager) -> No
         manager, "Films", separator=True, sort_title_format="{group} {title}"
     )
     await group_sync(manager, "Films")
-    async with manager.database.read_session() as session:
-        listed = await CollectionRepository(session).list_listed()
-    separator = next(row for row in listed if row.kind is CollectionKind.SEPARATOR)
+    [separator] = await separators(manager)
 
     result = await run_bulk(
         manager,
@@ -292,9 +264,7 @@ async def test_a_separators_copy_made_on_the_server_before_is_taken_and_kept(
     manager: Manager,
 ) -> None:
     await create(manager)
-    manager.provider.titled["films"] = ServerCollection(
-        "77", "Films", (), media_type=MediaType.MOVIE
-    )
+    manager.provider.titled["films"] = PlacedCollection("77")
     manager.provider.members["77"] = []
     await save_group(manager, "Films", separator=True)
 

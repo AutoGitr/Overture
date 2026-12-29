@@ -6,13 +6,8 @@ import { navigate, route } from "../../../../lib/router/routes";
 import { settingsState } from "../../../../lib/stores/settingsState.svelte";
 import { uiState } from "../../../../lib/stores/uiState.svelte";
 import { syncSelection } from "../../../../lib/stores/syncSelection.svelte";
-import { mockFetchRoutes, type FetchCall, mockOutage } from "../../../helpers/fetch";
-import {
-  appSettings,
-  collection,
-  collectionCapabilities,
-  mediaServers,
-} from "../../../helpers/fixtures";
+import { mockFetchRoutes, type FetchCall, mockOutage, sent } from "../../../helpers/fetch";
+import { appSettings, collection, collectionCapabilities } from "../../../helpers/fixtures";
 import { answerConfirmation } from "../../../helpers/notifications";
 import { chooseOption, renderWithQueryClient, retryEach } from "../../../helpers/render";
 
@@ -56,11 +51,6 @@ function mockGroup({ policy = {}, routes = {} }: GroupRoutes = {}) {
   });
 }
 
-function saved(calls: FetchCall[]) {
-  const call = calls.find((each) => each.init.method === "PUT");
-  return call ? (JSON.parse(String(call.init.body)) as Record<string, unknown>) : null;
-}
-
 async function openGroup() {
   await navigate("/collections/groups/:groupName", { params: { groupName: "Weekend" } });
   renderWithQueryClient(CollectionGroupPage);
@@ -69,9 +59,7 @@ async function openGroup() {
 describe("collection group page", () => {
   beforeEach(() => {
     queryClient.clear();
-    settingsState.load(
-      appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
-    );
+    settingsState.load(appSettings());
   });
 
   it("lays a group out as a collection is, and lists its collections", async () => {
@@ -106,12 +94,13 @@ describe("collection group page", () => {
     });
     await fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
-    await waitFor(() => expect(saved(calls)).not.toBeNull());
-    expect(saved(calls)).toMatchObject({
-      minimum_items: 2,
-      delete_below_minimum: false,
-      sort_title_format: "+{title}",
-    });
+    await waitFor(() =>
+      expect(sent(calls, "PUT")).toMatchObject({
+        minimum_items: 2,
+        delete_below_minimum: false,
+        sort_title_format: "+{title}",
+      }),
+    );
     expect(calls.find((call) => call.init.method === "PUT")?.url).toBe(
       "/api/collection-groups/Weekend?new_set=false",
     );
@@ -127,7 +116,7 @@ describe("collection group page", () => {
     await fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
     await fireEvent.click(await screen.findByRole("checkbox", { name: "Separator" }));
     await fireEvent.click(screen.getByRole("button", { name: "Save and Sync" }));
-    await waitFor(() => expect(saved(calls)).toMatchObject({ separator: true }));
+    await waitFor(() => expect(sent(calls, "PUT")).toMatchObject({ separator: true }));
     await waitFor(() => expect(uiState.openPopup).toBe("operations"));
     expect(syncSelection.collections.groups).toEqual(["Weekend"]);
     uiState.closePopup();
@@ -163,11 +152,13 @@ describe("collection group page", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Stop the set..." }));
     await answerConfirmation(false);
     expect(screen.getByRole("region", { name: "Group content" })).toBeInTheDocument();
-    expect(saved(calls)).toBeNull();
+    expect(sent(calls, "PUT")).toBeUndefined();
 
     await fireEvent.click(screen.getByRole("button", { name: "Stop the set..." }));
     await answerConfirmation(true);
-    await waitFor(() => expect(saved(calls)).toMatchObject({ generator: null, minimum_items: 2 }));
+    await waitFor(() =>
+      expect(sent(calls, "PUT")).toMatchObject({ generator: null, minimum_items: 2 }),
+    );
   });
 
   it("renames the group and opens it under its new name", async () => {
@@ -181,8 +172,7 @@ describe("collection group page", () => {
     await fireEvent.input(await screen.findByLabelText("Name"), { target: { value: "Evenings" } });
     await fireEvent.click(screen.getByRole("button", { name: "Rename" }));
     await waitFor(() => expect(route.pathname).toBe("/collections/groups/Evenings"));
-    const renamed = calls.find((call) => call.init.method === "PATCH");
-    expect(JSON.parse(String(renamed?.init.body))).toEqual({ name: "Evenings" });
+    expect(sent(calls, "PATCH")).toEqual({ name: "Evenings" });
   });
 
   it("deletes the group, asking first what happens to its collections", async () => {
@@ -198,8 +188,7 @@ describe("collection group page", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Delete group" }));
     await answerConfirmation(true, "Move them to Films");
     await waitFor(() => expect(route.pathname).toBe("/collections"));
-    const deleted = calls.find((call) => call.init.method === "DELETE");
-    expect(JSON.parse(String(deleted?.init.body))).toEqual({ collections: "move", group: "Films" });
+    expect(sent(calls, "DELETE")).toEqual({ collections: "move", group: "Films" });
   });
 
   it("keeps a group with the collections that failed to go, naming them and why", async () => {
@@ -250,34 +239,12 @@ describe("collection group page", () => {
         'Added 1 collection to "Weekend". They get its settings with their next sync. 1 failed: Dune: It has no group',
       ),
     ).toBeInTheDocument();
-    const moved = calls.find((call) => call.url === "/api/collections/bulk-operation");
-    expect(JSON.parse(String(moved?.init.body))).toEqual({
+    expect(sent(calls, "/api/collections/bulk-operation")).toEqual({
       collection_ids: [13, 14],
       operation: "set_group",
       collection_group: "Weekend",
     });
     expect(await screen.findByRole("button", { name: "Add 1 collection" })).toBeEnabled();
-  });
-
-  it("moves a deleted group's collections to the group chosen", async () => {
-    const { calls } = mockGroup({
-      routes: {
-        "/api/collection-groups": [
-          { name: "Anime", set: null },
-          { name: "Weekend", set: null },
-        ],
-        "/api/collection-groups/Weekend": ({ init }: FetchCall) =>
-          Response.json(init.method === "DELETE" ? { collection_ids: [12], errors: {} } : {}),
-      },
-    });
-    await openGroup();
-    // The group says what it holds before it is deleted.
-    await screen.findByText("1 collection");
-    await fireEvent.click(screen.getByRole("button", { name: "Delete group" }));
-    await answerConfirmation(true, "Move them to Anime");
-    await waitFor(() => expect(calls.some((call) => call.init.method === "DELETE")).toBe(true));
-    const deleted = calls.find((call) => call.init.method === "DELETE");
-    expect(JSON.parse(String(deleted?.init.body))).toEqual({ collections: "move", group: "Anime" });
   });
 
   it("stays on the group when renaming it is refused, saying why", async () => {
@@ -315,8 +282,7 @@ describe("collection group page", () => {
       await screen.findByText("Left out Local: It tests folder, which only this install has"),
     ).toBeInTheDocument();
     expect(createObjectURL).toHaveBeenCalledOnce();
-    const exported = calls.find((call) => call.url === "/api/collections/presets/export");
-    expect(JSON.parse(String(exported?.init.body))).toEqual({ groups: ["Weekend"] });
+    expect(sent(calls, "/api/collections/presets/export")).toEqual({ groups: ["Weekend"] });
     vi.unstubAllGlobals();
   });
 
@@ -380,8 +346,7 @@ describe("collection group page", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Delete group" }));
     await answerConfirmation(true);
     await waitFor(() => expect(route.pathname).toBe("/collections"));
-    const deleted = calls.find((call) => call.init.method === "DELETE");
-    expect(JSON.parse(String(deleted?.init.body))).toEqual({});
+    expect(sent(calls, "DELETE")).toEqual({});
   });
 
   it("offers to read the libraries again when they could not be", async () => {
@@ -413,7 +378,7 @@ describe("collection group page", () => {
     });
     await fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
-      expect(saved(calls)).toMatchObject({
+      expect(sent(calls, "PUT")).toMatchObject({
         generator: {
           dimension: "genre",
           library_ids: expect.arrayContaining(["movies", "shows"]),
@@ -423,7 +388,7 @@ describe("collection group page", () => {
     );
   });
 
-  it("names a set's split by its key until the server has named it", async () => {
+  it("names a set's split while its servers cannot say what they offer", async () => {
     mockGroup({
       policy: { generator: DECADES },
       routes: {
@@ -432,7 +397,7 @@ describe("collection group page", () => {
       },
     });
     await openGroup();
-    expect(await screen.findByText("Set: decade")).toBeInTheDocument();
+    expect(await screen.findByText("Set: Decades")).toBeInTheDocument();
   });
 
   it("opens a section from its link, again when it is the one in the URL", async () => {
@@ -504,7 +469,7 @@ describe("collection group page", () => {
     expect(await screen.findByDisplayValue("1950")).toBeInTheDocument();
     await fireEvent.click(await screen.findByLabelText("Smart"));
     await fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(saved(calls)).toMatchObject({ generator: { smart: true } }));
+    await waitFor(() => expect(sent(calls, "PUT")).toMatchObject({ generator: { smart: true } }));
   });
 
   it("loads the group again once its preset's changes are taken", async () => {

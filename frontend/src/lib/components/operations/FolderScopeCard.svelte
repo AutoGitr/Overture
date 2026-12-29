@@ -1,8 +1,10 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import type { FolderRootsResponse } from "../../../generated/rest/types.gen";
+  import { keysOf } from "../../utils/records";
   import { sidebarState } from "../../stores/sidebarState.svelte";
   import type { FolderScope } from "../../features/operations/folderScope.svelte";
-  import Checklist, { type ChecklistGroup } from "../ui/Checklist.svelte";
+  import Checklist from "../ui/Checklist.svelte";
   import DataStatus from "../ui/DataStatus.svelte";
   import SidebarItemsOption from "./SidebarItemsOption.svelte";
 
@@ -15,36 +17,24 @@
     collections?: Snippet;
   } = $props();
 
-  let movieFolders = $derived(scope.useSidebarItems ? [] : scope.movieFolders);
-  let showFolders = $derived(scope.useSidebarItems ? [] : scope.showFolders);
-  let movieFolderSet = $derived<ReadonlySet<string>>(new Set(movieFolders));
-  let showFolderSet = $derived<ReadonlySet<string>>(new Set(showFolders));
-  let totalFolders = $derived(scope.folders.movies.length + scope.folders.shows.length);
-  let groups = $derived<ChecklistGroup[]>([
-    {
-      key: "movie",
-      label: "Movies",
-      options: scope.folders.movies.map((folder) => ({
-        id: folder,
+  const KINDS = { movies: "Movies", shows: "Shows" };
+  /** The folders of *roots* told apart by kind, as movies and shows can share one. */
+  const foldersOf = (roots: FolderRootsResponse) =>
+    keysOf(KINDS).flatMap((kind) =>
+      roots[kind].map((folder) => ({
+        value: `${kind}:${folder}`,
         label: folder,
-        checked: movieFolderSet.has(folder),
+        group: KINDS[kind],
       })),
-    },
-    {
-      key: "show",
-      label: "Shows",
-      options: scope.folders.shows.map((folder) => ({
-        id: folder,
-        label: folder,
-        checked: showFolderSet.has(folder),
-      })),
-    },
-  ]);
-  let allSelected = $derived(
-    totalFolders > 0 &&
-      movieFolders.length === scope.folders.movies.length &&
-      showFolders.length === scope.folders.shows.length,
-  );
+    );
+  let options = $derived(foldersOf(scope.folders));
+  let chosen = $derived(foldersOf(scope.chosen).map(({ value }) => value));
+
+  function choose(values: string[]) {
+    const rootsOf = (kind: keyof typeof KINDS) =>
+      scope.folders[kind].filter((folder) => values.includes(`${kind}:${folder}`));
+    scope.choose({ movies: rootsOf("movies"), shows: rootsOf("shows") });
+  }
 </script>
 
 {#snippet folderNotice()}
@@ -56,19 +46,17 @@
   <div style:opacity={scope.useSidebarItems ? 0.5 : undefined}>
     <Checklist
       label="Folders"
-      {groups}
-      {allSelected}
-      selectAllDisabled={totalFolders === 0}
-      notice={totalFolders === 0 ? folderNotice : undefined}
-      ontoggle={(groupKey, folder) => scope.toggle(folder, groupKey === "show" ? "show" : "movie")}
-      ontoggleall={(checked) => scope.toggleAll(checked)}
+      {options}
+      selected={scope.useSidebarItems ? [] : chosen}
+      onchange={choose}
+      notice={options.length === 0 ? folderNotice : undefined}
     />
   </div>
   {@render collections?.()}
   <SidebarItemsOption
     checked={scope.useSidebarItems}
     sidebarItems={sidebarState.current}
-    muted={!scope.useSidebarItems && scope.movieFolders.length + scope.showFolders.length > 0}
+    muted={!scope.useSidebarItems && chosen.length > 0}
     onchange={(checked) => (scope.useSidebarItems = checked)}
   />
 </div>

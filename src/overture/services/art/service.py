@@ -6,7 +6,6 @@ lazy from dataclasses import dataclass, replace
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.db.ledger import (
-    ContentFacts,
     clear_selection,
     read_asset,
     record_content,
@@ -19,15 +18,15 @@ lazy from overture.db.models.season import Season
 lazy from overture.db.models.settings import get_app_settings
 lazy from overture.db.session import Database
 lazy from overture.db.stored import stored_id
-lazy from overture.domain import ArtType, AssetScope, JobType, ServerAsset
+lazy from overture.domain import ArtType, ServerAsset
 lazy from overture.repositories.copies import CopyRepository
 lazy from overture.repositories.seasons import SeasonRepository
 lazy from overture.schemas.art import (
     ArtMatchResponse,
     ArtSourcesResponse,
+    ArtUploadResponse,
     SaveArtRequest,
 )
-lazy from overture.schemas.common import SaveSelectionResponse, Status, StatusResponse
 lazy from overture.schemas.library import ItemSelectionResponse, MediaItemRead
 lazy from overture.schemas.removal import AssetRemoval, ItemArtAsset
 lazy from overture.services.art.candidates import (
@@ -35,9 +34,13 @@ lazy from overture.services.art.candidates import (
     CandidatePolicy,
 )
 lazy from overture.services.art.choice import ArtSelection, ArtSelector
-lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.art.matcher import ArtMatcher
-lazy from overture.services.downloads.queue import DownloadQueue, JobTarget, QueuedJob
+lazy from overture.services.downloads.queue import (
+    DownloadQueue,
+    JobTarget,
+    QueuedJob,
+    selection_response,
+)
 lazy from overture.services.items.completion import auto_unmonitor_completed
 lazy from overture.services.items.library import (
     emit_library_item_upserted,
@@ -46,11 +49,14 @@ lazy from overture.services.items.library import (
 lazy from overture.services.local_assets.service import LocalAssets
 lazy from overture.services.removal import ITEM_ART, AssetRemover
 lazy from overture.services.storage.assets import AssetStorage
-lazy from overture.services.storage.uploads import ArtUploads
+lazy from overture.services.storage.content import Content
+lazy from overture.services.storage.image_cache import ImageCache
 lazy from overture.utils.errors import (
     InvalidRequestError,
     NotFoundError,
+    UnsupportedMediaError,
 )
+lazy from overture.utils.image import UnsupportedImageFormatError
 lazy from overture.utils.image_fetch import raise_if_rate_limited
 lazy from overture.utils.time import utc_now
 lazy from overture.ws.events import EventPublisher
@@ -99,7 +105,7 @@ async def _art_owners(
             owners.append(
                 (
                     art_type,
-                    list(await SeasonRepository(db).list_for_item(stored_id(item))),
+                    list(await SeasonRepository(db).of_items([stored_id(item)])),
                 )
             )
         else:
@@ -125,9 +131,8 @@ class ArtService:
         downloads: DownloadQueue,
         publisher: EventPublisher,
         candidates: ArtCandidates,
-        uploads: ArtUploads,
+        image_cache: ImageCache,
         selector: ArtSelector,
-        collections: CollectionArtService,
         remover: AssetRemover,
         local_assets: LocalAssets,
     ) -> None:
@@ -139,9 +144,8 @@ class ArtService:
         self._downloads = downloads
         self._publisher = publisher
         self._candidates = candidates
-        self.uploads = uploads
-        self.selector = selector
-        self.collections = collections
+        self._image_cache = image_cache
+        self._selector = selector
 
     async def get_sources(
         self,
@@ -206,6 +210,23 @@ class ArtService:
         sources = await self._candidates.gather_franchise(tmdb_id, art_type, policy)
         return ArtSourcesResponse(sources=sources.by_source)
 
+    async def upload(self, data: bytes) -> ArtUploadResponse:
+        """Keep an uploaded JPEG or PNG for good.
+
+        Raises:
+            UnsupportedMediaError: When the bytes are not a readable JPEG or
+                PNG within the pixel limit.
+        """
+        try:
+            facts = (await self._image_cache.keep(data, upload=True)).facts
+        except UnsupportedImageFormatError as exc:
+            raise UnsupportedMediaError("Upload a JPEG or PNG image") from exc
+        return ArtUploadResponse(
+            upload_hash=facts.content_hash,
+            width=facts.width or 0,
+            height=facts.height or 0,
+        )
+
     async def record_selection(
         self,
         db: AsyncSession,
@@ -227,7 +248,7 @@ class ArtService:
         """
         source = selection.source
         kind = art_type.server_asset
-        upload = source if isinstance(source, ContentFacts) else None
+        upload = source.facts if isinstance(source, Content) else None
         folder = item.folder_path is not None
         if upload is not None:
             select_upload(target, kind, upload.content_hash)
@@ -243,15 +264,16 @@ class ArtService:
                 record_content(target, kind, upload)
             await auto_unmonitor_completed(db, item)
             return None
-        return await self._downloads.queue_job(
+        return self._downloads.queue_job(
             db,
-            JobTarget.art(
-                stored_id(item),
-                art_type,
-                source if isinstance(source, str) else None,
-                upload_hash=upload.content_hash if upload is not None else None,
+            JobTarget(
+                kind,
+                source if isinstance(source, str) else source.facts.content_hash,
+                media_item_id=item.id,
                 season_id=target.id if target is not item else None,
+                uploaded=upload is not None,
             ),
+            item.title,
         )
 
     async def save(
@@ -265,9 +287,7 @@ class ArtService:
         [queued], read = await self.save_each(
             item_id, [ArtChoice(art_type, body, season_id)]
         )
-        return ItemSelectionResponse(
-            selection=SaveSelectionResponse.of(queued), item=read
-        )
+        return ItemSelectionResponse(selection=selection_response(queued), item=read)
 
     async def save_each(
         self, item_id: int, choices: Sequence[ArtChoice]
@@ -278,7 +298,7 @@ class ArtService:
             Each choice's download, if it needs one, and the updated item.
         """
         selections = [
-            await self.selector.prepare(choice.art_type, choice.body)
+            await self._selector.prepare(choice.art_type, choice.body)
             for choice in choices
         ]
         async with (
@@ -299,9 +319,8 @@ class ArtService:
                 for choice, selection in zip(choices, selections, strict=True)
             ]
 
-        await self._downloads.committed(db)
         read = await emit_library_item_upserted(
-            item_id, "art.save", self._publisher, database=self._database
+            item_id, self._publisher, database=self._database
         )
         if read is None:
             raise NotFoundError("Item not found")
@@ -313,7 +332,7 @@ class ArtService:
         asset: ItemArtAsset,
         removal: AssetRemoval,
         season_id: int | None = None,
-    ) -> StatusResponse:
+    ) -> None:
         """Forget an item's art, delete its local files or the server's copies.
 
         ``art`` names every slot of the item and its seasons, and a season
@@ -356,27 +375,26 @@ class ArtService:
                             clear_selection(owner, art_type.server_asset)
                         if (art_type, type(owner), owner.id) in deleted:
                             record_file(
-                                owner, art_type.server_asset, None, at=utc_now()
+                                owner,
+                                art_type.server_asset,
+                                None,
                             )
                         db.add(owner)
                 if removal.forget:
-                    await self._downloads.cancel_assets(
+                    self._downloads.cancel(
                         db,
-                        AssetScope(
-                            item_id,
-                            job_type=JobType.ART,
-                            art_type=art_types[0] if len(art_types) == 1 else None,
-                            season_id=season_id,
+                        lambda target: (
+                            target.media_item_id == item_id
+                            and target.asset in art_types
+                            and season_id in {None, target.season_id}
                         ),
                     )
-            await self._downloads.committed(db)
             await self._remover.refresh_item(
                 item, {ServerAsset(art_type) for art_type, _, _ in deleted}
             )
         await emit_library_item_upserted(
-            item_id, "art.remove", self._publisher, database=self._database
+            item_id, self._publisher, database=self._database
         )
-        return StatusResponse(status=Status.CLEARED)
 
     async def match(
         self,
@@ -393,7 +411,7 @@ class ArtService:
             item = await require_item(db, item_id)
             await _require_art_target(db, item, art_type, season_id)
 
-        outcome = await self._matcher.match_item_art(
+        found = await self._matcher.match_item_art(
             item_id=item_id,
             art_type=art_type,
             threshold=threshold,
@@ -412,7 +430,7 @@ class ArtService:
                 db.add(target)
 
         await emit_library_item_upserted(
-            item_id, "art.match", self._publisher, database=self._database
+            item_id, self._publisher, database=self._database
         )
 
-        return outcome.response
+        return found.response(threshold)

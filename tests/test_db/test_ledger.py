@@ -9,11 +9,9 @@ lazy from overture.db.ledger import (
     Destination,
     Evidence,
     FileFacts,
-    LedgerRefusalError,
     clear_selection,
     combined_status,
     confirm_delivery,
-    delivery,
     generation,
     item_art_status,
     local_file,
@@ -28,7 +26,6 @@ lazy from overture.db.ledger import (
     select_theme,
     select_upload,
     set_needed,
-    settled_status,
 )
 lazy from overture.db.models.asset import Asset, AssetDelivery
 lazy from overture.db.models.media_collection import MediaCollection
@@ -255,15 +252,12 @@ OTHER_COPY = Destination(2, "box", DeliveryChannel.UPLOAD)
 def _row(
     observed_hash: str | None = None,
     observed_ref: str | None = None,
-    *,
-    required: bool = True,
 ) -> AssetDelivery:
     return AssetDelivery(
         asset_id=1,
         server_id=1,
         server_item_id="box",
         channel=DeliveryChannel.UPLOAD,
-        required=required,
         observed_hash=observed_hash,
         observed_ref=observed_ref,
     )
@@ -289,15 +283,6 @@ def _row(
             ),
             AssetStatus.PARTIAL,
         ),
-        (
-            Asset(
-                kind=ServerAsset.POSTER,
-                url=URL,
-                content_hash="a",
-                deliveries=[_row("a"), _row("b", required=False)],
-            ),
-            AssetStatus.COMPLETE,
-        ),
         # A delivery matches only content Overture holds.
         (
             Asset(kind=ServerAsset.POSTER, url=URL, deliveries=[_row(None)]),
@@ -313,7 +298,7 @@ def _row(
     ],
 )
 def test_the_status_rule(asset: Asset, status: AssetStatus) -> None:
-    assert settled_status(asset) is status
+    assert asset.status is status
 
 
 def test_an_absent_file_places_no_destination() -> None:
@@ -394,63 +379,6 @@ def test_observing_a_destination_never_placed_records_nothing() -> None:
 
     assert len(read_asset(collection, ServerAsset.POSTER).deliveries) == 1
     assert _status(collection, ServerAsset.POSTER) is AssetStatus.COMPLETE
-
-
-async def test_a_flush_refuses_a_status_written_outside_the_ledger(
-    db_session: AsyncSession,
-) -> None:
-    item = MediaItem(media_type=MediaType.MOVIE, title="Alien", folder_path="/m")
-    place_local(item, (ServerAsset.POSTER,), folder=True)
-    db_session.add(item)
-    await db_session.flush()
-    asset = read_asset(item, ServerAsset.POSTER)
-
-    asset.status = AssetStatus.COMPLETE
-
-    with pytest.raises(LedgerRefusalError, match="outside the ledger"):
-        await db_session.flush()
-
-
-async def test_a_flush_refuses_a_delivery_written_by_its_assets_id_outside_the_ledger(
-    db_session: AsyncSession,
-) -> None:
-    item = MediaItem(media_type=MediaType.MOVIE, title="Alien", folder_path="/m")
-    place_local(item, (ServerAsset.POSTER,), folder=True)
-    db_session.add(item)
-    await db_session.flush()
-    asset = read_asset(item, ServerAsset.POSTER)
-    assert asset.status is AssetStatus.MISSING
-
-    # Something seen there would make the poster partial, which the asset does not say.
-    db_session.add(
-        AssetDelivery(
-            asset_id=asset.id or 0,
-            channel=DeliveryChannel.FILE,
-            required=False,
-            observed_hash="seen",
-        )
-    )
-
-    with pytest.raises(LedgerRefusalError, match="outside the ledger"):
-        await db_session.flush()
-
-
-async def test_a_flush_refuses_a_delivery_deleted_outside_the_ledger(
-    db_session: AsyncSession,
-) -> None:
-    item = MediaItem(media_type=MediaType.MOVIE, title="Alien", folder_path="/m")
-    place_local(item, (ServerAsset.POSTER,), folder=True)
-    observe(item, ServerAsset.POSTER, LOCAL, Evidence.DIFFERENT, ref="other")
-    db_session.add(item)
-    await db_session.flush()
-    asset = read_asset(item, ServerAsset.POSTER)
-    assert asset.status is AssetStatus.PARTIAL
-
-    # Without what was seen in the folder, the poster's rows give missing.
-    await db_session.delete(delivery(asset))
-
-    with pytest.raises(LedgerRefusalError, match="outside the ledger"):
-        await db_session.flush()
 
 
 def test_choosing_the_same_link_again_keeps_the_file_complete() -> None:

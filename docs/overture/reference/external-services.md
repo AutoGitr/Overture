@@ -124,5 +124,6 @@ A full Sync reads each title's facts, and again once they are a week old.
 | Radarr and Sonarr | When a collection using them syncs or requests            | None                                                                        |
 | Image hosts       | Once per image, then from the cache                       | 20 MiB per image; a host that rate-limits Overture is paused                |
 
-Writes are never repeated. Overture spaces its requests to TMDB, Mediux, MDBList, Radarr and Sonarr, and tries a
-read again up to three times when the service is busy or does not answer.
+Writes are never repeated. Requests to Mediux start at least 0.1 seconds apart.
+A read is tried again up to three times when the service is busy or does not
+answer.

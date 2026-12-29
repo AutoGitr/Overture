@@ -65,19 +65,3 @@ def upgrade() -> None:
     )
     with op.batch_alter_table("media_items") as batch:
         batch.drop_column("resolution")
-
-
-def downgrade() -> None:
-    """A title keeps its first resolution; the rest are dropped."""
-    with op.batch_alter_table("media_items") as batch:
-        batch.add_column(sa.Column("resolution", sa.String(), nullable=True))
-    op.execute(
-        "UPDATE media_items SET resolution = ("
-        "SELECT t.name FROM media_item_terms AS l "
-        "JOIN terms AS t ON t.id = l.term_id "
-        "WHERE l.media_item_id = media_items.id AND l.kind = 'resolution' "
-        "ORDER BY l.position LIMIT 1)"
-    )
-    op.execute("DELETE FROM media_item_terms WHERE kind = 'resolution'")
-    op.execute("DELETE FROM terms WHERE kind = 'resolution'")
-    _retype(_BEFORE, _KINDS)

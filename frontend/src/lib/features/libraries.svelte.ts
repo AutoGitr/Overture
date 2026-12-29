@@ -9,6 +9,7 @@ import type {
   MediaServerRead,
   MediaType,
 } from "../../generated/rest/types.gen";
+import { onPlex } from "../utils/collections/collectionCriteria";
 import { settingsState } from "../stores/settingsState.svelte";
 
 /** Every library of every server, of either media type. Create during initialisation. */
@@ -109,7 +110,7 @@ export class CollectionOptions {
         ...getCollectionCapabilitiesOptions({
           query: { media_type: library.media_type, library_ids: [library.id] },
         }),
-        enabled: settingsState.current.collections_supported,
+        enabled: settingsState.hasServers,
       })),
     }));
   }
@@ -125,7 +126,7 @@ export class CollectionOptions {
         }),
         // Choosing a library asks again; the form keeps its fields meanwhile.
         placeholderData: keepPreviousData,
-        enabled: settingsState.current.collections_supported,
+        enabled: settingsState.hasServers,
       };
     });
   }
@@ -160,11 +161,18 @@ function commonCapabilities(
   const within = <T>(mine: T[], theirs: T[], same: (x: T, y: T) => boolean) =>
     mine.filter((entry) => theirs.some((other) => same(entry, other)));
   return {
-    ...a,
-    arr: a.arr || b.arr,
+    server_types: [...new Set([...a.server_types, ...b.server_types])],
+    spans_libraries: a.spans_libraries && b.spans_libraries,
     orders: a.orders.filter((order) => b.orders.includes(order)),
     smart_orders: a.smart_orders.filter((order) => b.smart_orders.includes(order)),
-    fields: within(a.fields, b.fields, (x, y) => x.field === y.field),
+    fields: a.fields.flatMap((field) => {
+      const other = b.fields.find((entry) => entry.field === field.field);
+      if (!other) return [];
+      // Libraries off Plex keep the collection regular, so only Plex's have a say.
+      const smart =
+        onPlex(a) && onPlex(b) ? field.smart && other.smart : field.smart || other.smart;
+      return [{ ...field, smart }];
+    }),
     sources: within(a.sources, b.sources, (x, y) => x.type === y.type),
     dimensions: within(a.dimensions, b.dimensions, (x, y) => x.dimension === y.dimension),
     charts: a.charts.filter((chart) => b.charts.includes(chart)),

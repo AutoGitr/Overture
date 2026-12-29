@@ -1,17 +1,14 @@
 <script lang="ts">
   import { CatalogBrowsing } from "../../features/catalog/catalogBrowsing.svelte";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
-  import { createMutation, createQuery } from "@tanstack/svelte-query";
+  import { createMutation } from "@tanstack/svelte-query";
   import {
-    getCatalogSourcesOptions,
-    getTmdbCatalogSourcesOptions,
     selectThemeMutation,
     selectTmdbThemeMutation,
   } from "../../../generated/rest/@tanstack/svelte-query.gen";
   import type {
     CatalogDraftUpdate,
     MediaItemRead,
-    ThemeSearchResult,
     TmdbItemPreview,
   } from "../../../generated/rest/types.gen";
   import { upsertLibraryItem } from "../../rest/cache";
@@ -19,38 +16,26 @@
   import { createNotifier } from "../../stores/notificationState.svelte";
   import { settingsState } from "../../stores/settingsState.svelte";
   import type { CatalogContext } from "../../features/catalogDraft";
-  import { errorMessage } from "../../utils/errors";
+  import { subjectRecord, type DetailSubject } from "../../features/detailSubject";
   import {
+    advance,
     beginAutoAdvance,
-    catalogKey,
-    handleThemeSelectionAdvance,
+    openStored,
+    type AdvanceContext,
   } from "../../features/autoAdvance";
-  import { catalogPageRecord, handleRecordSelectionAdvance } from "../../features/recordAdvance";
+  import { catalogPageRecord, itemRecord } from "../../features/advanceRecords";
   import {
     buildCollectionThemeSearchQuery,
     buildThemeSearchQuery,
-    mergeThemeResults,
-    themeCandidateVideoIds,
   } from "../../utils/themes/themeSearch";
-  import { openPersistedItem } from "../../features/tmdbItems";
-  import DataStatus from "../ui/DataStatus.svelte";
   import ThemeSearch from "./ThemeSearch.svelte";
 
-  let {
-    item = null,
-    preview = null,
-    catalog = null,
-  }: {
-    item?: MediaItemRead | null;
-    catalog?: CatalogContext | null;
-    /** A TMDB title not yet stored: its first theme selection stores it. */
-    preview?: TmdbItemPreview | null;
-  } = $props();
+  let { subject }: { subject: DetailSubject } = $props();
 
   const catalogBrowsing = new CatalogBrowsing();
-  let catalogEnabled = $derived(catalogBrowsing.enabled);
-  let catalogEntry = $derived(catalog?.entry);
-  let subject = $derived(item ?? preview ?? catalogEntry);
+  let record = $derived(subjectRecord(subject));
+  let item = $derived(subject.kind === "item" ? subject.item : null);
+  let catalog = $derived(subject.kind === "catalog" ? subject.catalog : null);
 
   const feedback = createNotifier();
   let downloadingId = $state<string | null>(null);
@@ -59,75 +44,36 @@
 
   // Active downloads for this item
   let activeDownloads = $derived(
-    item ? downloadState.getJobsForItem(item.id).filter((job) => job.job_type === "theme") : [],
+    item ? downloadState.getJobsForItem(item.id).filter((job) => job.asset === "theme") : [],
   );
   let themeBusy = $derived(
     downloadingId !== null || activeDownloads.some((job) => job.status === "running"),
   );
-  // Keyed on the item, so responses stay with the item they were requested for.
-  const itemSourcesQuery = createQuery(() => ({
-    ...getCatalogSourcesOptions({ path: { item_id: item?.id ?? 0 } }),
-    enabled: !!item && !catalog && catalogEnabled,
-  }));
-  const tmdbSourcesQuery = createQuery(() => ({
-    ...getTmdbCatalogSourcesOptions({
-      path: { media_type: preview?.media_type ?? "movie", tmdb_id: preview?.tmdb_id ?? 0 },
-    }),
-    enabled: !!preview && !catalog && catalogEnabled,
-  }));
-  let publicSourcesQuery = $derived(preview ? tmdbSourcesQuery : itemSourcesQuery);
-  let catalogSource = $derived(
-    catalogEntry ?? (catalogEnabled ? publicSourcesQuery.data?.item : null),
-  );
-  // The themes shown whatever is searched for: the current one and the catalog's.
-  let candidateVideoIds = $derived(
-    themeCandidateVideoIds(
-      item?.assets.theme.youtube_id,
-      catalog?.detail.entry.youtube_id_overturedb,
-      catalogSource?.youtube_id_overturedb,
-      catalogSource?.youtube_id_themerrdb,
-    ),
-  );
-  let subjectKey = $derived(
+  /** The subject's current theme; a catalog entry's is its draft's. */
+  let theme = $derived(
     catalog
-      ? `catalog-${catalog.detail.entry.media_type}-${catalog.detail.entry_key}`
-      : item
-        ? `item-${item.id}`
-        : `tmdb-${preview?.media_type}-${preview?.tmdb_id}`,
+      ? {
+          youtube_id: catalog.entry.youtube_id_overturedb,
+          youtube_title: null,
+          youtube_duration: null,
+        }
+      : (item?.assets.theme ?? null),
   );
-
-  /** The subject's current and catalog themes first, then the videos found. */
-  function presentResults(results: ThemeSearchResult[]) {
-    return mergeThemeResults({
-      title: catalogEntry?.title ?? item?.title ?? null,
-      theme: catalogEntry
-        ? {
-            youtube_id: catalogEntry.youtube_id_overturedb,
-            youtube_title: null,
-            youtube_duration: null,
-          }
-        : (item?.assets.theme ?? null),
-      overtureDbId: catalogSource?.youtube_id_overturedb,
-      themerrDbId: catalogSource?.youtube_id_themerrdb,
-      searchResults: results,
-    });
-  }
+  // What OvertureDB holds for the subject, offered while it is enabled.
+  let published = $derived.by(() => {
+    if (catalog) return catalog.detail.entry;
+    if (!catalogBrowsing.enabled) return null;
+    return subject.kind === "tmdb" ? subject.preview : item;
+  });
 
   /** A catalog theme is a draft; auto-advance then moves on as from any theme. */
   async function saveCatalogTheme(
-    context: CatalogContext,
+    entry: CatalogContext,
     body: CatalogDraftUpdate,
   ): Promise<boolean> {
-    const advanceContext = beginAutoAdvance();
-    const saved = await context.draft.save(body);
-    if (saved) {
-      handleRecordSelectionAdvance(
-        catalogKey(context.target),
-        "theme",
-        advanceContext,
-        catalogPageRecord(context),
-      );
-    }
+    const context = beginAutoAdvance();
+    const saved = await entry.draft.save(body);
+    if (saved) await advance(context, "theme", () => catalogPageRecord(entry));
     return saved;
   }
 
@@ -136,7 +82,10 @@
     if (catalog) {
       return async (id: string) => saveCatalogTheme(catalog, { youtube_id_overturedb: id });
     }
-    if (preview) return async (id: string) => selectTmdbTheme(preview, id);
+    if (subject.kind === "tmdb") {
+      const { preview } = subject;
+      return async (id: string) => selectTmdbTheme(preview, id);
+    }
     return item && (async (id: string) => selectItemTheme(item, id));
   });
 
@@ -144,50 +93,42 @@
   async function choose(
     youtubeId: string,
     failure: string,
-    save: (advance: ReturnType<typeof beginAutoAdvance>) => Promise<void>,
+    save: (context: AdvanceContext) => Promise<void>,
   ): Promise<boolean> {
     if (themeBusy) return false;
-    const advanceContext = beginAutoAdvance();
+    const context = beginAutoAdvance();
     downloadingId = youtubeId;
-    feedback.clear();
-    try {
-      await save(advanceContext);
-      return true;
-    } catch (error) {
-      feedback.error(errorMessage(error, failure));
-      return false;
-    } finally {
-      downloadingId = null;
-    }
+    const saved = await feedback.attempt(failure, async () => save(context));
+    downloadingId = null;
+    return saved;
   }
 
   async function selectItemTheme(targetItem: MediaItemRead, youtubeId: string) {
-    return choose(youtubeId, "Download failed", async (advance) => {
+    return choose(youtubeId, "Download failed", async (context) => {
       const result = await selectThemeRequest.mutateAsync({
         path: { item_id: targetItem.id },
         body: { youtube_id: youtubeId },
       });
       // An item without a local folder records the choice and downloads nothing.
       if (result.selection.job_id) {
-        downloadState.trackQueuedItemJob({
-          jobId: result.selection.job_id,
-          mediaItemId: targetItem.id,
-          jobType: "theme",
+        downloadState.trackQueued(result.selection.job_id, {
+          asset: "theme",
+          media_item_id: targetItem.id,
         });
       }
       upsertLibraryItem(result.item);
-      handleThemeSelectionAdvance(result.item, advance);
+      await advance(context, "theme", () => itemRecord(result.item));
     });
   }
 
   /** Store a TMDB title with its first theme, then show the item it became. */
   async function selectTmdbTheme(title: TmdbItemPreview, youtubeId: string) {
-    return choose(youtubeId, "Selection failed", async (advance) => {
+    return choose(youtubeId, "Selection failed", async (context) => {
       const result = await selectTmdbThemeRequest.mutateAsync({
         body: { youtube_id: youtubeId },
         path: { media_type: title.media_type, tmdb_id: title.tmdb_id },
       });
-      await openPersistedItem(result.item, { theme: true }, advance);
+      await openStored(context, result.item, "theme");
     });
   }
 
@@ -198,10 +139,6 @@
 </script>
 
 <div class="theme-panel">
-  {#if catalogEnabled && !catalog}
-    <DataStatus label="OvertureDB theme" query={publicSourcesQuery} />
-  {/if}
-
   <!-- Active Downloads -->
   {#each activeDownloads as job (job.job_id)}
     <div class={["download-progress-box", { error: job.status === "failed" }]}>
@@ -230,26 +167,25 @@
     >
   {/if}
 
-  {#if subject && selectTheme}
-    {#key subjectKey}
-      <ThemeSearch
-        label="Search themes"
-        initialQuery={catalogEntry?.media_type === "collection"
-          ? buildCollectionThemeSearchQuery(subject.title)
-          : buildThemeSearchQuery(
-              { title: subject.title, year: subject.year ?? null },
-              settingsState.current.theme_search_format,
-            )}
-        videoIds={candidateVideoIds}
-        present={presentResults}
-        currentYoutubeId={catalogEntry?.youtube_id_overturedb ??
-          item?.assets.theme.youtube_id ??
-          null}
-        busyVideoId={downloadingId}
-        busy={themeBusy || (catalog?.draft.busy ?? false)}
-        onselect={selectTheme}
-      />
-    {/key}
+  {#if selectTheme}
+    <ThemeSearch
+      label="Search themes"
+      initialQuery={record.media_type === "collection"
+        ? buildCollectionThemeSearchQuery(record.title)
+        : buildThemeSearchQuery(
+            { title: record.title, year: record.year },
+            settingsState.current.theme_search_format,
+          )}
+      candidates={{
+        title: record.title,
+        theme,
+        overturedb: published?.youtube_id_overturedb ?? null,
+        themerrdb: published?.youtube_id_themerrdb ?? null,
+      }}
+      busyVideoId={downloadingId}
+      busy={themeBusy || (catalog?.draft.busy ?? false)}
+      onselect={selectTheme}
+    />
   {/if}
 </div>
 

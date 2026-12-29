@@ -1,6 +1,8 @@
 """Disk-backed complete provider listing for bounded reconciliation."""
 
 lazy import sqlite3
+lazy from collections.abc import AsyncGenerator
+lazy from contextlib import asynccontextmanager
 lazy from datetime import datetime
 lazy from pathlib import Path
 lazy from typing import Self
@@ -11,76 +13,53 @@ lazy from overture.db.session import PAGE_SIZE
 lazy from overture.domain import MediaType
 lazy from overture.media_servers.adapters import MAX_SEASONS_PER_SHOW, ServerItem
 lazy from overture.media_servers.errors import MediaServerError
-lazy from overture.utils.scratch import configure_scratch
 lazy from overture.utils.threads import owned_thread
 
 _ITEM = TypeAdapter(ServerItem)
 _ITEM.rebuild(_types_namespace={"datetime": datetime, "MediaType": MediaType})
 
 
+#: The listing is discarded with its sync and never read after a crash, so it
+#: never waits for the disk; a rejected batch still rolls back. One connection
+#: holds its lock throughout: opening or locking it per row cost more than
+#: reconciling the row.
+_SCHEMA = """
+PRAGMA journal_mode=MEMORY;
+PRAGMA synchronous=OFF;
+PRAGMA temp_store=MEMORY;
+PRAGMA locking_mode=EXCLUSIVE;
+CREATE TABLE items (
+    media_type TEXT NOT NULL,
+    server_id TEXT NOT NULL,
+    payload BLOB NOT NULL,
+    PRIMARY KEY (media_type, server_id)
+);
+CREATE TEMP TABLE wanted (media_type TEXT, server_id TEXT);
+"""
+
+
 class StagedListing:
     """Store validated provider rows until enumeration has fully succeeded.
 
-    The file lives only as long as one sync, so it is written through one
-    connection that holds its lock until closed, with its journal in memory
-    and without syncs: a crash discards the run anyway, but a rejected batch
-    still rolls back. Opening it, or locking it, again per row cost more than
-    reconciling the row.
+    Its calls run one at a time on worker threads, never concurrently.
     """
 
-    def __init__(self, path: Path) -> None:
-        self.path = path
-        self._connection: sqlite3.Connection | None = None
+    def __init__(self, connection: sqlite3.Connection) -> None:
+        self._connection = connection
 
-    async def __aenter__(self) -> Self:
-        try:
-            await self.create()
-        except BaseException:
-            await self.close()
-            raise
-        return self
-
-    async def __aexit__(self, *_exc: object) -> None:
-        await self.close()
-
-    @property
-    def connection(self) -> sqlite3.Connection:
-        """The open connection.
-
-        Raises:
-            RuntimeError: The listing is not open.
-        """
-        if self._connection is None:
-            raise RuntimeError("Staged listing is not open")
-        return self._connection
-
-    async def create(self) -> None:
-        """Create the listing's file and open it."""
-        await owned_thread(self._create)
-
-    def _create(self) -> None:
-        # Calls run one at a time on worker threads, never concurrently.
+    @classmethod
+    @asynccontextmanager
+    async def at(cls, path: Path) -> AsyncGenerator[Self]:
+        """Keep a listing in the file *path* while the context is open."""
+        # Opened here, not on a thread, so no cancellation comes before it is owned.
         connection = sqlite3.connect(
-            self.path, isolation_level=None, check_same_thread=False
+            path, isolation_level=None, check_same_thread=False
         )
-        self._connection = configure_scratch(connection)
-        connection.execute("PRAGMA locking_mode=EXCLUSIVE")
-        connection.execute(
-            "CREATE TABLE items ("
-            "media_type TEXT NOT NULL, server_id TEXT NOT NULL, "
-            "payload BLOB NOT NULL, mapped_id INTEGER, "
-            "PRIMARY KEY (media_type, server_id))"
-        )
-        connection.execute(
-            "CREATE UNIQUE INDEX mapped_item ON items (mapped_id) "
-            "WHERE mapped_id IS NOT NULL"
-        )
-
-    async def close(self) -> None:
-        """Close the listing."""
-        if self._connection is not None:
-            await owned_thread(self._connection.close)
-            self._connection = None
+        try:
+            await owned_thread(connection.executescript, _SCHEMA)
+            yield cls(connection)
+        finally:
+            await owned_thread(connection.close)
 
     async def append(self, batch: list[ServerItem]) -> None:
         """Store a validated batch of the provider's items.
@@ -100,7 +79,7 @@ class StagedListing:
             raise MediaServerError("Media server returned duplicate item IDs") from exc
 
     def _append(self, batch: list[ServerItem]) -> None:
-        connection = self.connection
+        connection = self._connection
         connection.execute("BEGIN")
         try:
             connection.executemany(
@@ -117,7 +96,7 @@ class StagedListing:
         return await owned_thread(self._count)
 
     def _count(self) -> int:
-        [count] = self.connection.execute("SELECT count(*) FROM items").fetchone()
+        [count] = self._connection.execute("SELECT count(*) FROM items").fetchone()
         return int(count)
 
     async def batch(self, after_rowid: int) -> list[tuple[int, ServerItem]]:
@@ -125,55 +104,23 @@ class StagedListing:
         return await owned_thread(self._batch, after_rowid)
 
     def _batch(self, after_rowid: int) -> list[tuple[int, ServerItem]]:
-        rows = self.connection.execute(
+        rows = self._connection.execute(
             "SELECT rowid, payload FROM items WHERE rowid > ? ORDER BY rowid LIMIT ?",
             (after_rowid, PAGE_SIZE),
         ).fetchall()
         return [(int(rowid), _ITEM.validate_json(payload)) for rowid, payload in rows]
 
-    async def mappings(
-        self, keys: list[tuple[str, str]]
-    ) -> dict[tuple[str, str], int | None]:
-        """Return the listed keys among *keys*, each with the row it mapped to."""
-        return await owned_thread(self._mappings, keys)
+    async def listed(self, keys: list[tuple[str, str]]) -> set[tuple[str, str]]:
+        """Return those of *keys*, media types and server IDs, the listing holds."""
+        return await owned_thread(self._listed, keys)
 
-    def _mappings(
-        self, keys: list[tuple[str, str]]
-    ) -> dict[tuple[str, str], int | None]:
-        connection = self.connection
-        connection.execute(
-            "CREATE TEMP TABLE IF NOT EXISTS wanted (media_type TEXT, server_id TEXT)"
-        )
+    def _listed(self, keys: list[tuple[str, str]]) -> set[tuple[str, str]]:
+        connection = self._connection
         connection.execute("DELETE FROM wanted")
         connection.executemany("INSERT INTO wanted VALUES (?, ?)", keys)
-        rows = connection.execute(
-            "SELECT media_type, server_id, mapped_id "
-            "FROM items JOIN wanted USING (media_type, server_id)"
-        ).fetchall()
-        return {
-            (media_type, server_id): mapped for media_type, server_id, mapped in rows
-        }
-
-    async def mark_mapped(
-        self, media_type: MediaType, server_id: str, item_id: int
-    ) -> None:
-        """Record that the provider's item *server_id* maps to Overture's *item_id*."""
-        await owned_thread(self._mark_mapped, media_type, server_id, item_id)
-
-    async def is_mapped(self, item_id: int) -> bool:
-        """Return whether an item of the listing maps to Overture's *item_id*."""
-        return await owned_thread(self._is_mapped, item_id)
-
-    def _is_mapped(self, item_id: int) -> bool:
-        return (
-            self.connection.execute(
-                "SELECT 1 FROM items WHERE mapped_id = ?", (item_id,)
-            ).fetchone()
-            is not None
-        )
-
-    def _mark_mapped(self, media_type: MediaType, server_id: str, item_id: int) -> None:
-        self.connection.execute(
-            "UPDATE items SET mapped_id = ? WHERE media_type = ? AND server_id = ?",
-            (item_id, media_type, server_id),
+        return set(
+            connection.execute(
+                "SELECT media_type, server_id "
+                "FROM items JOIN wanted USING (media_type, server_id)"
+            )
         )

@@ -2,58 +2,42 @@
 
 lazy import asyncio
 lazy import logging
-lazy from dataclasses import dataclass, field, replace
+lazy from dataclasses import dataclass
 
-lazy from overture.config import Settings
-lazy from overture.db.ledger import FileFacts, local_file, read_asset
+lazy from overture.db.ledger import local_file, read_asset
+lazy from overture.db.models.asset import Asset
 lazy from overture.db.models.media_item import MediaItem
-lazy from overture.db.models.season import Season
 lazy from overture.db.models.settings import get_app_settings
 lazy from overture.db.session import Database
 lazy from overture.db.stored import stored_id
 lazy from overture.domain import MATCH_THRESHOLD_DEFAULT, ArtSource, ArtType
-lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.media_servers.registry import ProviderRegistry
-lazy from overture.schemas.art import ArtCandidate, ArtMatchResponse, MatchReference
-lazy from overture.services.art.candidates import ArtCandidates, CandidatePolicy
-lazy from overture.services.art.matcher_cache import ArtMatcherCache
-lazy from overture.services.art.perfect_match import (
-    annotate_perfect_matches,
-    remote_matches_file,
+lazy from overture.schemas.art import ArtCandidate
+lazy from overture.services.art.candidates import (
+    ArtCandidates,
+    CandidatePolicy,
+    CandidateSources,
 )
+lazy from overture.services.art.match import (
+    PERFECT_MATCH_MAX_DISTANCE,
+    ArtMatch,
+    ArtReference,
+)
+lazy from overture.services.art.matcher_cache import ArtMatcherCache
 lazy from overture.services.art.selection import resolve_art_target
 lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.local_assets.service import LocalAssets
 lazy from overture.services.servers.identity import resolve_lead_owner
-lazy from overture.utils.errors import OvertureError, UpstreamError
+lazy from overture.services.servers.images import RemoteImages
+lazy from overture.utils.errors import NotFoundError, OvertureError, UpstreamError
+lazy from overture.utils.failures import Failure, attempt
+lazy from overture.utils.hashing import compute_bytes_hash
+lazy from overture.utils.image import UnsupportedImageFormatError
 lazy from overture.utils.image_fetch import RemoteImageError
 lazy from overture.utils.phash import hamming_distance
+lazy from overture.utils.text import count_label
 
 logger = logging.getLogger(__name__)
-
-
-@dataclass(slots=True, frozen=True)
-class ArtMatchOutcome:
-    """A slot's match response, with the local file it was compared with."""
-
-    response: ArtMatchResponse
-    #: The local file's facts when it was the reference.
-    local_file: FileFacts | None = None
-
-
-@dataclass(slots=True, frozen=True)
-class CandidateComparison:
-    """How a slot's candidates compared with its reference image."""
-
-    #: Candidates within the threshold, nearest first.
-    matches: list[ArtCandidate]
-    #: Candidates narrower than the reference, rejected without a fetch.
-    prefiltered: int
-    compared: int
-    #: Candidates whose image could not be fetched or hashed.
-    failed: int
-    #: Why candidate sources could not be asked.
-    errors: list[str] = field(default_factory=list[str])
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,9 +60,8 @@ class ArtMatcher:
         local_assets: LocalAssets,
         provider_registry: ProviderRegistry,
         candidates: ArtCandidates,
-        image_clients: ProxyClientManager,
+        images: RemoteImages,
         cache: ArtMatcherCache | None = None,
-        app_config: Settings,
         database: Database,
         compare_concurrency: int,
     ) -> None:
@@ -90,77 +73,95 @@ class ArtMatcher:
         self.provider_registry = provider_registry
         self._candidates = candidates
         self._cache = cache or ArtMatcherCache(
-            image_workers=image_workers,
-            provider_registry=provider_registry,
-            image_clients=image_clients,
-            app_config=app_config,
+            image_workers=image_workers, images=images
         )
 
     async def close(self) -> None:
         """Stop cache work before its HTTP clients and hash pool."""
         await self._cache.close()
 
-    async def match_candidates(
-        self,
-        reference_phash: str,
-        candidates: list[ArtCandidate],
-        threshold: int = MATCH_THRESHOLD_DEFAULT,
-        reference_width: int = 0,
-    ) -> CandidateComparison:
-        """Compare *reference_phash* against candidate images.
+    async def match(
+        self, reference: ArtReference, sources: CandidateSources, threshold: int
+    ) -> ArtMatch:
+        """Compare what *sources* offer with *reference*.
 
         Candidates narrower than the reference cannot be the same artwork at
-        its quality, so they are counted as prefiltered without a fetch.
+        its quality, so they are rejected without a fetch.
         """
-        filtered = [
+        offered = sources.flat()
+        wide_enough = [
             candidate
-            for candidate in candidates
-            if not 0 < (candidate.width or 0) < reference_width
+            for candidate in offered
+            if not 0 < (candidate.width or 0) < reference.width
         ]
         compared = 0
-        pending = iter(filtered)
-        results: list[ArtCandidate] = []
+        pending = iter(wide_enough)
+        matches: list[ArtCandidate] = []
+        errors = list(sources.errors)
 
         async def compare(candidate: ArtCandidate) -> None:
             nonlocal compared
-            candidate_phash = await self._cache.cached_url_phash(
+            fingerprint = await self._cache.cached_url_phash(
                 candidate.preview_url or candidate.url
             )
             # A source may not have made its smaller rendition yet.
-            if candidate_phash is None and candidate.preview_url:
-                candidate_phash = await self._cache.cached_url_phash(candidate.url)
-            if candidate_phash is None:
+            if fingerprint is None and candidate.preview_url:
+                fingerprint = await self._cache.cached_url_phash(candidate.url)
+            if fingerprint is None:
                 return
             try:
-                distance = hamming_distance(reference_phash, candidate_phash)
+                distance = hamming_distance(reference.fingerprint, fingerprint)
             except ValueError as exc:
                 logger.debug("Could not compare a candidate: %s", exc)
                 return
             compared += 1
-            if distance <= threshold:
-                results.append(candidate.model_copy(update={"hamming": distance}))
+            if distance > threshold:
+                return
+            identical = (
+                await attempt(
+                    "Perfect match check",
+                    self._holds(candidate.url, reference.content_hash),
+                )
+                if reference.content_hash and distance <= PERFECT_MATCH_MAX_DISTANCE
+                else False
+            )
+            if isinstance(identical, Failure):
+                errors.append(f"perfect-match verification failed: {identical.reason}")
+            matches.append(
+                candidate.model_copy(
+                    update={"hamming": distance, "perfect_match": identical is True}
+                )
+            )
 
         async def consume() -> None:
             for candidate in pending:
                 await compare(candidate)
 
         async with asyncio.TaskGroup() as group:
-            for _ in range(min(self._compare_concurrency, len(filtered))):
+            for _ in range(min(self._compare_concurrency, len(wide_enough))):
                 group.create_task(consume())
 
-        results.sort(
+        if failed := len(wide_enough) - compared:
+            errors.append(f"could not compare {count_label(failed, 'candidate')}")
+        matches.sort(
             key=lambda match: (
+                not match.perfect_match,
                 match.hamming,
                 -match.area,
-                0 if match.source == ArtSource.TMDB else 1,
+                match.source != ArtSource.TMDB,
             )
         )
-        return CandidateComparison(
-            matches=results,
-            prefiltered=len(candidates) - len(filtered),
+        return ArtMatch(
+            reference,
+            matches,
             compared=compared,
-            failed=len(filtered) - compared,
+            rejected=len(offered) - len(wide_enough),
+            errors=errors,
         )
+
+    async def _holds(self, url: str, content_hash: str) -> bool:
+        """Whether the original image at *url* has the bytes *content_hash* names."""
+        return compute_bytes_hash((await self._cache.fetch(url)).data) == content_hash
 
     async def _server_active_art_url(
         self, item: MediaItem, art_type: ArtType, season_id: int | None
@@ -180,7 +181,7 @@ class ArtMatcher:
             )
             if owner is None:
                 return None
-            return await owner.provider.get_active_art_url(
+            return await owner.provider.current_image_url(
                 owner.server_item_id, art_type
             )
         except OvertureError as exc:
@@ -194,126 +195,47 @@ class ArtMatcher:
                 "Could not read media-server artwork selection"
             ) from exc
 
-    async def _phash_from_remote_reference(
-        self,
-        item: MediaItem,
-        art_type: ArtType,
-        *,
-        season_id: int | None,
-        saved_url: str | None,
-    ) -> tuple[str, MatchReference] | None:
-        """Return a reference pHash from the server image, else the saved URL.
+    async def _remote_reference(
+        self, item: MediaItem, art_type: ArtType, season_id: int | None, saved: Asset
+    ) -> ArtReference | None:
+        """Return the media server's image, else the saved URL's, as the reference.
 
         Raises:
             UpstreamError: When the server cannot be asked or the image read.
         """
-        server_active_url = await self._server_active_art_url(item, art_type, season_id)
+        shown = await self._server_active_art_url(item, art_type, season_id)
         # A server with no selected image can use the saved URL as reference.
         # A failed server lookup is an error, not evidence that its image is absent.
-        reference_url = server_active_url or saved_url
-        if not reference_url:
+        url = shown or saved.url
+        if not url:
             return None
-
-        logger.debug(
-            "Item %s has no local %s; matching against the %s",
-            item.id,
-            art_type,
-            "media server's image" if server_active_url else "saved URL",
-        )
-        fingerprint = await self._cache.cached_url_phash(reference_url, fresh=True)
+        fingerprint = await self._cache.cached_url_phash(url, fresh=True)
         if fingerprint is None:
             raise UpstreamError("Could not read remote artwork reference")
-        return fingerprint, "media_server" if server_active_url else "saved_url"
-
-    async def _match_against_candidates(
-        self,
-        item: MediaItem,
-        season: Season | None,
-        art_type: ArtType,
-        *,
-        include_overturedb: bool,
-        reference_phash: str,
-        reference_width: int,
-        threshold: int,
-    ) -> CandidateComparison:
-        """Gather candidates under current settings and score them."""
-        async with self._database.read_session() as session:
-            policy = CandidatePolicy.of(await get_app_settings(session))
-        sources = await self._candidates.gather(
-            item,
-            art_type,
-            season_id=season.id if season else None,
-            season_num=season.season_num if season else None,
-            policy=policy,
-            include_overturedb=include_overturedb,
-            ranked=False,
+        return ArtReference(
+            "the media server's image" if shown else "the saved URL's image",
+            fingerprint,
         )
-        comparison = await self.match_candidates(
-            reference_phash,
-            sources.flat(),
-            threshold,
-            reference_width=reference_width,
-        )
-        return replace(comparison, errors=sources.errors)
 
-    async def compare(
-        self, url: str, *, fingerprint: str | None, content_hash: str | None
-    ) -> ImageComparison:
+    async def compare(self, url: str, reference: ArtReference) -> ImageComparison:
         """Return how the image at *url* compares with the art in place.
 
         It is compared as local art matching compares candidates: by the
-        pHash distance with *fingerprint*, and by its original bytes when
-        *content_hash* names those of the art in place.
+        pHash distance, and by its original bytes when they are known.
 
         Raises:
-            UpstreamError: When either image cannot be fetched or read.
+            UpstreamError: When the image cannot be fetched or read.
         """
-        if fingerprint is None:
-            raise UpstreamError("the art in place could not be decoded")
         try:
-            identical = content_hash is not None and await remote_matches_file(
-                url, content_hash, cache=self._cache
-            )
-            remote = await self._cache.cached_url_phash(url)
-        except RemoteImageError as exc:
+            data = (await self._cache.fetch(url)).data
+            fingerprint = await self.image_workers.compute_from_bytes(data)
+        except (RemoteImageError, UnsupportedImageFormatError) as exc:
             raise UpstreamError(
                 f"could not compare with the art in place: {exc}"
             ) from exc
-        if remote is None:
-            raise UpstreamError("could not compare with the art in place: unreadable")
         return ImageComparison(
-            distance=hamming_distance(fingerprint, remote),
-            identical=identical,
-        )
-
-    async def answer(
-        self,
-        comparison: CandidateComparison,
-        held: str | None,
-        *,
-        reference: MatchReference,
-    ) -> ArtMatchResponse:
-        """Report *comparison*, the matches identical to the image *held* first.
-
-        *held* is the hash of the image compared, when Overture holds its file.
-        """
-        errors = list(comparison.errors)
-        if held is not None:
-            errors.extend(
-                await annotate_perfect_matches(
-                    held, comparison.matches, cache=self._cache
-                )
-            )
-        return ArtMatchResponse(
-            # Python's sort is stable, so matches keep their distance order.
-            matches=sorted(
-                comparison.matches, key=lambda match: not match.perfect_match
-            ),
-            total_compared=comparison.compared,
-            prefiltered=comparison.prefiltered,
-            failed=comparison.failed,
-            errors=errors,
-            reference=reference,
+            distance=hamming_distance(reference.fingerprint, fingerprint),
+            identical=compute_bytes_hash(data) == reference.content_hash,
         )
 
     async def match_item_art(
@@ -325,7 +247,7 @@ class ArtMatcher:
         *,
         include_overturedb: bool,
         refresh: bool = True,
-    ) -> ArtMatchOutcome:
+    ) -> ArtMatch:
         """Compare provider candidates with the slot's current reference image.
 
         The local file is the reference when there is one. Its recorded facts
@@ -333,59 +255,37 @@ class ArtMatcher:
         is on disk; without a local file the media server's current image, then
         the saved URL, is used instead. A caller that has just refreshed the
         item passes ``refresh=False``.
+
+        Raises:
+            NotFoundError: When the title or season is gone.
+            ConflictError: When the local file cannot be read.
+            UpstreamError: When the media server's image cannot be read.
         """
         if refresh:
             await self._local_assets.refresh_locked(
-                item_id, source="art.match", kinds={art_type.server_asset}
+                item_id, kinds={art_type.server_asset}
             )
         async with self._database.read_session() as session:
             target = await resolve_art_target(session, item_id, art_type, season_id)
             if target is None:
-                return ArtMatchOutcome(
-                    ArtMatchResponse(errors=["artwork target does not exist"])
-                )
-            item, season = target.item, target.season
-            slot = read_asset(target.owner, art_type.server_asset)
-        facts = local_file(slot)
-
-        reference: MatchReference
-        if facts is not None:
-            if facts.fingerprint is None:
-                return ArtMatchOutcome(
-                    ArtMatchResponse(errors=["local artwork could not be decoded"])
-                )
-            reference_phash, reference = facts.fingerprint, "local_file"
-            reference_width = facts.width or 0
-        else:
-            try:
-                remote = await self._phash_from_remote_reference(
-                    item, art_type, season_id=season_id, saved_url=slot.url
-                )
-            except OvertureError as exc:
-                return ArtMatchOutcome(ArtMatchResponse(errors=[str(exc)]))
-            if remote is None:
-                return ArtMatchOutcome(
-                    ArtMatchResponse(
-                        reason="no local file, media-server image or saved URL "
-                        "to compare against"
-                    )
-                )
-            reference_phash, reference = remote
-            reference_width = 0
-
-        comparison = await self._match_against_candidates(
-            item,
-            season,
+                raise NotFoundError("artwork target does not exist")
+            policy = CandidatePolicy.of(await get_app_settings(session))
+        slot = read_asset(target.owner, art_type.server_asset)
+        file = local_file(slot)
+        reference = (
+            ArtReference.of_file(file)
+            if file is not None
+            else await self._remote_reference(target.item, art_type, season_id, slot)
+        )
+        if reference is None:
+            return ArtMatch(None)
+        sources = await self._candidates.gather(
+            target.item,
             art_type,
+            season_id=season_id,
+            season_num=target.season.season_num if target.season else None,
+            policy=policy,
             include_overturedb=include_overturedb,
-            reference_phash=reference_phash,
-            reference_width=reference_width,
-            threshold=threshold,
+            ranked=False,
         )
-
-        return ArtMatchOutcome(
-            await self.answer(
-                comparison, facts.file_hash if facts else None, reference=reference
-            ),
-            local_file=facts,
-        )
+        return await self.match(reference, sources, threshold)

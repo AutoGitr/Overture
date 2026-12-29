@@ -1,122 +1,96 @@
 <script lang="ts">
   import Check from "@lucide/svelte/icons/check";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
-  import type { ThemeSearchResultItem } from "../../utils/themes/themeSearch";
-  import { formatThemeDuration, youtubeEmbedUrl } from "../../utils/themes/themeSearch";
+  import {
+    formatThemeDuration,
+    youtubeEmbedUrl,
+    type ThemeResult,
+    type ThemeSource,
+  } from "../../utils/themes/themeSearch";
+  import type { Tone } from "../../utils/tone";
 
-  type Props = {
-    results: ThemeSearchResultItem[];
-    currentYoutubeId?: string | null;
-    busyVideoId?: string | null;
-    disabled?: boolean;
-    selectLabel?: (video: ThemeSearchResultItem) => string;
-    onSelect: (video: ThemeSearchResultItem) => void | Promise<void>;
+  const BADGES: Record<ThemeSource, { label: string; tone: Tone }> = {
+    current: { label: "Currently selected", tone: "success" },
+    overturedb: { label: "OvertureDB", tone: "accent" },
+    themerrdb: { label: "ThemerrDB", tone: "warning" },
   };
 
-  function defaultSelectLabel(video: ThemeSearchResultItem): string {
-    return currentYoutubeId === video.id ? "Overwrite" : "Select";
-  }
-
-  function isSelected(video: ThemeSearchResultItem): boolean {
-    return (
-      currentYoutubeId === video.id || video.badges.some((b) => b.label === "Currently selected")
-    );
-  }
-
-  function isOvertureDb(video: ThemeSearchResultItem): boolean {
-    return video.badges.some((b) => b.label === "OvertureDB");
-  }
-
-  function isThemerrDb(video: ThemeSearchResultItem): boolean {
-    return video.badges.some((b) => b.label === "ThemerrDB");
-  }
+  const isCurrent = (video: ThemeResult) => video.sources.includes("current");
 
   let {
     results,
-    currentYoutubeId = null,
     busyVideoId = null,
     disabled = false,
-    selectLabel = defaultSelectLabel,
+    selectLabel = (video) => (isCurrent(video) ? "Overwrite" : "Select"),
     onSelect,
-  }: Props = $props();
+  }: {
+    results: ThemeResult[];
+    busyVideoId?: string | null;
+    disabled?: boolean;
+    selectLabel?: (video: ThemeResult) => string;
+    onSelect: (video: ThemeResult) => void;
+  } = $props();
 </script>
 
-{#if results.length > 0}
-  <div class="theme-results">
-    {#each results as video (video.id)}
-      <div
-        class={[
-          "theme-card card",
-          {
-            "is-selected": isSelected(video),
-            "is-overturedb": isOvertureDb(video),
-            "is-themerrdb": isThemerrDb(video),
-          },
-        ]}
-      >
-        <div class="theme-card-preview">
-          <iframe
-            src={youtubeEmbedUrl(video.id)}
-            title={video.title}
-            frameborder="0"
-            allow="accelerometer; encrypted-media; gyroscope"
-            allowfullscreen
-            loading="lazy"
-          ></iframe>
-        </div>
-        <div class="theme-card-info">
-          <div class="theme-card-header">
-            {#if video.badges.length > 0}
-              <div class="theme-card-badges">
-                {#each video.badges as badge (badge.label)}
-                  <span class="badge badge-{badge.variant}">
-                    {#if badge.label === "Currently selected"}
-                      <Check size={11} strokeWidth={2.5} />
-                    {/if}
-                    {badge.label}
-                  </span>
-                {/each}
-              </div>
-            {/if}
-            <span class="theme-card-title truncate">{video.title}</span>
-          </div>
-
-          <div class="theme-card-footer">
-            <div class="theme-card-meta">
-              {#if video.channel}
-                <span class="theme-card-channel">{video.channel}</span>
-              {/if}
-              {#if video.duration}
-                <span class="badge badge-muted">
-                  {formatThemeDuration(video.duration)}
+<div class="theme-results">
+  {#each results as video (video.id)}
+    <div class={["theme-card card", video.sources[0] && `is-${video.sources[0]}`]}>
+      <div class="theme-card-preview">
+        <iframe
+          src={youtubeEmbedUrl(video.id)}
+          title={video.title}
+          frameborder="0"
+          allow="accelerometer; encrypted-media; gyroscope"
+          allowfullscreen
+          loading="lazy"
+        ></iframe>
+      </div>
+      <div class="theme-card-info">
+        <div class="theme-card-header">
+          {#if video.sources.length > 0}
+            <div class="theme-card-badges">
+              {#each video.sources as source (source)}
+                <span class="badge" data-tone={BADGES[source].tone}>
+                  {#if source === "current"}
+                    <Check size={11} strokeWidth={2.5} />
+                  {/if}
+                  {BADGES[source].label}
                 </span>
-              {/if}
+              {/each}
             </div>
+          {/if}
+          <span class="theme-card-title truncate">{video.title}</span>
+        </div>
 
-            <button
-              type="button"
-              class={[
-                "btn btn-sm",
-                {
-                  "btn-primary": !currentYoutubeId || currentYoutubeId !== video.id,
-                  "btn-secondary": currentYoutubeId === video.id,
-                },
-              ]}
-              onclick={async () => onSelect(video)}
-              disabled={disabled || busyVideoId === video.id}
-            >
-              {#if busyVideoId === video.id}
-                <LoaderCircle size={12} class="animate-spin" />
-              {:else}
-                {selectLabel(video)}
-              {/if}
-            </button>
+        <div class="theme-card-footer">
+          <div class="theme-card-meta">
+            {#if video.channel}
+              <span class="theme-card-channel">{video.channel}</span>
+            {/if}
+            {#if video.duration}
+              <span class="badge" data-tone="muted">
+                {formatThemeDuration(video.duration)}
+              </span>
+            {/if}
           </div>
+
+          <button
+            type="button"
+            class={["btn btn-sm", isCurrent(video) ? "btn-secondary" : "btn-primary"]}
+            onclick={() => onSelect(video)}
+            disabled={disabled || busyVideoId === video.id}
+          >
+            {#if busyVideoId === video.id}
+              <LoaderCircle size={12} class="animate-spin" />
+            {:else}
+              {selectLabel(video)}
+            {/if}
+          </button>
         </div>
       </div>
-    {/each}
-  </div>
-{/if}
+    </div>
+  {/each}
+</div>
 
 <style>
   .theme-results {
@@ -134,16 +108,16 @@
     flex-direction: column;
   }
 
-  .theme-card.is-selected {
+  .theme-card.is-current {
     border-color: oklch(from var(--success) l c h / 0.45);
     box-shadow: 0 0 0 1px oklch(from var(--success) l c h / 0.15);
   }
 
-  .theme-card.is-overturedb:not(.is-selected) {
+  .theme-card.is-overturedb {
     border-color: color-mix(in oklch, var(--accent) 45%, var(--surface-glass-border));
   }
 
-  .theme-card.is-themerrdb:not(.is-selected):not(.is-overturedb) {
+  .theme-card.is-themerrdb {
     border-color: oklch(from var(--warning) l c h / 0.4);
   }
 

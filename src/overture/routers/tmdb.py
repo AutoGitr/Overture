@@ -20,7 +20,6 @@ lazy from overture.routers.parameters import (
 )
 lazy from overture.routers.responses import SERVICE_RESPONSES, UPLOAD_GONE
 lazy from overture.schemas.art import ArtSourcesResponse, SaveArtRequest
-lazy from overture.schemas.catalog import CatalogSources
 lazy from overture.schemas.library import ItemSelectionResponse
 lazy from overture.schemas.themes import SelectThemeRequest
 lazy from overture.schemas.tmdb import (
@@ -95,16 +94,6 @@ async def get_tmdb_art_sources(
 ) -> ArtSourcesResponse:
     """Fetch artwork options for one slot of an unsaved item."""
     return await tmdb_items.art_sources(media_type, tmdb_id, art_type, season_num)
-
-
-@router.get("/{media_type}/{tmdb_id}/catalog")
-async def get_tmdb_catalog_sources(
-    media_type: MediaTypePath,
-    tmdb_id: TmdbIdPath,
-    tmdb_items: TmdbItemsDep,
-) -> CatalogSources:
-    """Look up what OvertureDB holds for an unsaved item."""
-    return await tmdb_items.catalog_sources(media_type, tmdb_id)
 
 
 @router.put("/{media_type}/{tmdb_id}/art/{art_type}", responses=UPLOAD_GONE)

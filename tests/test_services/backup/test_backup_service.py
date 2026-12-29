@@ -2,9 +2,8 @@
 
 lazy import asyncio
 lazy import sqlite3
-lazy from collections.abc import AsyncGenerator
-lazy from contextlib import asynccontextmanager, closing
-lazy from datetime import UTC, datetime
+lazy from contextlib import closing
+lazy from datetime import timedelta
 lazy from pathlib import Path
 lazy from typing import Any
 lazy from unittest.mock import AsyncMock
@@ -12,37 +11,32 @@ lazy from unittest.mock import AsyncMock
 lazy import pytest
 lazy from fastapi import FastAPI
 lazy from sqlalchemy.exc import SQLAlchemyError
-lazy from sqlalchemy.ext.asyncio import async_sessionmaker
-lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
-lazy from overture.domain import JobKind
+lazy from overture.domain import JobKind, LifecycleStatus
 lazy from overture.jobs import results as job_results
-lazy from overture.jobs.lifecycle import INTERRUPTED_MESSAGE
+lazy from overture.jobs.registry import Jobs
 lazy from overture.runtime import RuntimeServices
 lazy from overture.schemas.backup import (
     BackupCreatedResponse,
     BackupRetention,
     BackupScheduleUpdate,
 )
+lazy from overture.schemas.jobs import JobEvent
 lazy from overture.services.backup import service as backup_module
 lazy from overture.services.backup.files import (
     BackupStore,
 )
 lazy from overture.services.backup.service import BackupService
-lazy from overture.services.schedules.scheduler import (
-    ScheduledJobInfo,
-    SchedulerService,
-)
 lazy from overture.services.storage.image_cache import ImageCache
 lazy from overture.utils.errors import ConflictError, OvertureError
-lazy from tests.helpers.publishers import NullEventPublisher
+lazy from overture.utils.time import utc_now
 lazy from tests.helpers.runtime_helpers import (
     RecordingPublisher,
-    database_for,
     make_image_cache,
 )
+lazy from tests.helpers.schedules import ManualScheduler
 lazy from tests.helpers.waits import HANG_GUARD
 
 
@@ -60,10 +54,10 @@ async def test_scheduled_backup_is_independent_of_retention(
     database: Database,
 ) -> None:
     publisher = RecordingPublisher()
-    scheduler = SchedulerService(app_config=app_config)
+    scheduler = ManualScheduler(app_config=app_config)
     service = BackupService(
         scheduler=scheduler,
-        publisher=publisher,
+        jobs=Jobs(publisher, database=database),
         store=_store(tmp_path),
         image_cache=make_image_cache(app_config),
         app_config=app_config,
@@ -87,12 +81,14 @@ async def test_scheduled_backup_is_independent_of_retention(
     monkeypatch.setattr(service.store, "create", create)
     monkeypatch.setattr(backup_module, "run_retention_pass", retention)
     await service.update_schedule(BackupScheduleUpdate(enabled=True))
-    await scheduler.trigger_job("auto_backup")
+    await scheduler.run("auto_backup")
+    await service.jobs[JobKind.BACKUP].wait_idle()
     terminal = "backup.completed"
     assert operations == ["backup"]
     assert publisher.names() == ["backup.started", terminal]
-    assert service.job.final_snapshot is not None
-    assert service.job.final_snapshot.event == terminal
+    ended = service.jobs[JobKind.BACKUP].final
+    assert ended is not None
+    assert ended.status is LifecycleStatus.COMPLETED
     payload = publisher.payloads(terminal)[0]
     assert payload["schedule"] == "Automatic backups"
 
@@ -108,16 +104,22 @@ def publisher() -> RecordingPublisher:
 
 
 @pytest.fixture
+def scheduler(app_config: Settings) -> ManualScheduler:
+    return ManualScheduler(app_config=app_config)
+
+
+@pytest.fixture
 def backup_service(
     tmp_path: Path,
+    scheduler: ManualScheduler,
     publisher: RecordingPublisher,
     app_config: Settings,
     database: Database,
     image_cache: ImageCache,
 ) -> BackupService:
     return BackupService(
-        scheduler=SchedulerService(app_config=app_config),
-        publisher=publisher,
+        scheduler=scheduler,
+        jobs=Jobs(publisher, database=database),
         store=_store(tmp_path),
         image_cache=image_cache,
         app_config=app_config,
@@ -172,32 +174,33 @@ async def test_inflight_backup_snapshot_and_durable_terminal_state(
 
     monkeypatch.setattr(backup_service.store, "create", create)
     runtime: RuntimeServices = test_app.state.runtime
-    runtime.backups = backup_service
+    runtime.jobs = backup_service.jobs
     builder = runtime.realtime_snapshot()
     task = asyncio.create_task(backup_service.backup_now())
     stopping: asyncio.Task[None] | None = None
     try:
         await asyncio.wait_for(entered.wait(), timeout=HANG_GUARD)
         [snapshot] = (await builder.capture("epoch", 1)).jobs
-        assert snapshot.event == "backup.progress"
+        assert snapshot.status is LifecycleStatus.STARTED
         with pytest.raises(ConflictError):
             await backup_service.backup_now()
         stopping = asyncio.create_task(backup_service.stop())
         await asyncio.sleep(0)
         assert not stopping.done()
         if cancel:
-            task.cancel()
+            assert backup_service.jobs[JobKind.BACKUP].stop()
         else:
             release.set()
         await asyncio.gather(task, return_exceptions=True)
         await stopping
         latest = (await job_results.latest_runs(database))[JobKind.BACKUP]
-        assert latest.event == ("backup.stopped" if cancel else "backup.completed")
         assert latest.finished_at is not None
         [snapshot] = (await builder.capture("epoch", 1)).jobs
-        assert snapshot.event == latest.event
+        assert snapshot == JobEvent.model_validate(latest.summary)
+        assert snapshot.status == ("stopped" if cancel else "completed")
         if cancel:
-            assert latest.summary["job"]["error"] == {"message": INTERRUPTED_MESSAGE}
+            with pytest.raises(OvertureError, match="The backup was stopped"):
+                await task
     finally:
         release.set()
         await asyncio.gather(task, return_exceptions=True)
@@ -212,6 +215,7 @@ async def test_inflight_backup_snapshot_and_durable_terminal_state(
 )
 async def test_backup_failure_is_announced_and_manual_calls_raise(
     backup_service: BackupService,
+    scheduler: ManualScheduler,
     publisher: RecordingPublisher,
     monkeypatch: pytest.MonkeyPatch,
     scheduled: bool,
@@ -220,17 +224,37 @@ async def test_backup_failure_is_announced_and_manual_calls_raise(
     monkeypatch.setattr(backup_service.store, "create", AsyncMock(side_effect=failure))
     await backup_service.update_schedule(BackupScheduleUpdate(enabled=True))
     if scheduled:
-        await backup_service.scheduler.trigger_job("auto_backup")
+        await scheduler.run("auto_backup")
+        await backup_service.jobs[JobKind.BACKUP].wait_idle()
     else:
-        with pytest.raises(type(failure)) as raised:
+        with pytest.raises(OvertureError, match=str(failure)):
             await backup_service.backup_now()
-        assert raised.value is failure
     assert publisher.names() == ["backup.started", "backup.failed"]
     event = publisher.payloads("backup.failed")[0]
     assert (event["schedule"] is not None) is scheduled
-    assert event["job"]["error"]["message"] == str(failure)
-    assert backup_service.job.final_snapshot is not None
-    assert backup_service.job.final_snapshot.event == "backup.failed"
+    assert event["error"] == str(failure)
+    ended = backup_service.jobs[JobKind.BACKUP].final
+    assert ended is not None
+    assert ended.status is LifecycleStatus.FAILED
+
+
+async def test_a_scheduled_backup_is_skipped_while_one_runs(
+    backup_service: BackupService,
+    scheduler: ManualScheduler,
+    publisher: RecordingPublisher,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO")
+    release = asyncio.Event()
+    await backup_service.update_schedule(BackupScheduleUpdate(enabled=True))
+    assert backup_service.jobs[JobKind.BACKUP].start(lambda _job: release.wait())
+
+    await scheduler.run("auto_backup")
+    release.set()
+    await backup_service.jobs[JobKind.BACKUP].wait_idle()
+
+    assert "Skipped a scheduled backup" in caplog.text
+    assert publisher.names() == ["backup.started", "backup.completed"]
 
 
 async def test_pre_upgrade_backup_never_applies_retention(
@@ -240,15 +264,15 @@ async def test_pre_upgrade_backup_never_applies_retention(
     monkeypatch.setattr(backup_service.store, "create", create)
     await backup_service.backup_before_upgrade("abc123")
     create.assert_awaited_once_with(retention=None, revision="abc123")
-    assert backup_service.job.final_snapshot is None
+    assert backup_service.jobs[JobKind.BACKUP].final is None
 
 
 async def test_start_restores_schedule_and_registers_independent_retention(
     backup_service: BackupService,
+    scheduler: ManualScheduler,
     image_cache: ImageCache,
     monkeypatch: pytest.MonkeyPatch,
     database: Database,
-    app_config: Settings,
 ) -> None:
     retention = BackupRetention(latest=3, daily=2, weekly=1, monthly=0)
     await backup_service.update_schedule(
@@ -256,7 +280,7 @@ async def test_start_restores_schedule_and_registers_independent_retention(
             enabled=True, cron_expression="0 4 * * *", retention=retention
         )
     )
-    backup_service.scheduler = SchedulerService(app_config=app_config)
+    scheduler.remove_job("auto_backup")
     prune = AsyncMock()
     close = AsyncMock()
     monkeypatch.setattr(backup_module, "run_retention_pass", prune)
@@ -268,58 +292,25 @@ async def test_start_restores_schedule_and_registers_independent_retention(
     assert saved.cron_expression == "0 4 * * *"
     assert saved.retention == retention
     assert saved.next_run is not None
-    await backup_service.scheduler.trigger_job("retention")
+    # Every instance reaches it within a day, however often it restarts.
+    cleaned = scheduler.next_run("retention")
+    assert cleaned is not None
+    assert cleaned <= utc_now() + timedelta(days=1)
+    await scheduler.run("retention")
     prune.assert_awaited_once_with(database=database, image_cache=image_cache)
 
     disabled = await backup_service.update_schedule(BackupScheduleUpdate(enabled=False))
     assert disabled.enabled is False
     assert disabled.next_run is None
     assert disabled.retention == retention
-    assert not backup_service.get_schedule_info().enabled
     await backup_service.stop()
     close.assert_awaited_once_with()
 
 
 async def test_backup_update_schedule_validates_and_applies_saved_values(
-    tmp_path: Path,
-    isolated_session_factory: async_sessionmaker[AsyncSession],
-    monkeypatch: pytest.MonkeyPatch,
-    *,
-    app_config: Settings,
+    backup_service: BackupService,
 ) -> None:
-    applied: list[tuple[bool, str]] = []
-
-    @asynccontextmanager
-    async def session_factory() -> AsyncGenerator[AsyncSession]:
-        async with isolated_session_factory() as session:
-            yield session
-
-    def record_schedule(
-        _job_id: str, *, enabled: bool, cron_expression: str, **_kwargs: Any
-    ) -> bool:
-        applied.append((enabled, cron_expression))
-        return enabled
-
-    store = BackupStore(tmp_path / "overture.db", tmp_path / "backups")
-    database = database_for(session_factory)
-    scheduler = SchedulerService(app_config=app_config)
-    backup_service = BackupService(
-        scheduler=scheduler,
-        publisher=NullEventPublisher(),
-        store=store,
-        image_cache=make_image_cache(app_config),
-        app_config=app_config,
-        database=database,
-    )
-    monkeypatch.setattr(scheduler, "set_cron_job", record_schedule)
-    monkeypatch.setattr(
-        backup_service,
-        "get_schedule_info",
-        lambda: ScheduledJobInfo(
-            enabled=True, next_run=datetime(2026, 1, 1, 3, tzinfo=UTC)
-        ),
-    )
-
+    store = backup_service.store
     store.directory.mkdir()
     for index in range(7):
         (store.directory / f"overture_20000101_00000{index}.db").write_bytes(b"x")
@@ -337,8 +328,8 @@ async def test_backup_update_schedule_validates_and_applies_saved_values(
 
     assert updated.enabled is True
     assert updated.retention == BackupRetention(latest=5, monthly=0)
-    assert updated.next_run == datetime(2026, 1, 1, 3, tzinfo=UTC)
-    assert applied == [(True, "0 3 * * *")]
+    assert updated.next_run is not None
+    assert await backup_service.get_schedule() == updated
 
 
 async def test_retrying_an_upgrade_replaces_the_backup_of_its_revision(

@@ -6,7 +6,7 @@ database alone, or kept, as IDs, for a visit that reads its files and asks
 its sources. Titles are visited before collections, each by title.
 """
 
-lazy from collections import Counter, defaultdict
+lazy from collections import Counter
 lazy from collections.abc import (
     AsyncIterator,
     Awaitable,
@@ -18,14 +18,10 @@ lazy from dataclasses import dataclass, field
 lazy from datetime import datetime, timedelta
 lazy from itertools import batched
 
-lazy from overture.db.ledger import (
-    Selection,
-    missing_deliveries,
-    read_asset,
-    selection,
-    shows_something,
-)
-lazy from overture.db.models.asset import Asset
+lazy from sqlmodel.ext.asyncio.session import AsyncSession
+
+lazy from overture.db.ledger import missing_deliveries, read_asset, selection
+lazy from overture.db.models.asset import Asset, shows_something
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
@@ -34,9 +30,7 @@ lazy from overture.db.stored import stored_id
 lazy from overture.domain import (
     CURRENT_SELECTION_LABEL,
     ArtRunSource,
-    ArtType,
     CatalogMediaType,
-    CollectionPosterStyle,
     JobOutcome,
     MediaSortKey,
     MediaType,
@@ -45,12 +39,10 @@ lazy from overture.domain import (
     ThemeRunSource,
     media_sort_key,
 )
-lazy from overture.jobs.progress_log import asset_target
 lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.repositories.media_items import MediaItemRepository
 lazy from overture.repositories.seasons import SeasonRepository
 lazy from overture.schemas.asset_runs import ArtRunRequest, ThemeRunRequest
-lazy from overture.services.art.targets import target_label
 lazy from overture.services.catalog.index import (
     CATALOG_THEMES_ONLY,
     NO_THEME,
@@ -58,8 +50,12 @@ lazy from overture.services.catalog.index import (
     CatalogIndex,
     CatalogPick,
 )
-lazy from overture.services.downloads.queue import JobTarget
-lazy from overture.utils.present import present
+lazy from overture.services.downloads.targets import (
+    Target,
+    catalog_pick,
+    collection_targets,
+    title_targets,
+)
 lazy from overture.utils.text import count_label
 lazy from overture.utils.time import utc_now
 
@@ -90,7 +86,7 @@ def holds(asset: Asset) -> bool:
     """
     return selection(asset) is not None or (
         asset.kind is ServerAsset.THEME
-        and any(seen.required and shows_something(seen) for seen in asset.deliveries)
+        and any(shows_something(seen) for seen in asset.deliveries)
     )
 
 
@@ -111,23 +107,13 @@ type PlannedOutcome = tuple[JobOutcome, str]
 
 
 def planned_outcome(
-    params: RunParams,
-    *,
-    saved: Selection | None,
-    holding: bool,
-    selection_missing: bool,
-    last_checked: datetime | None,
-    catalog: CatalogPick | None,
+    params: RunParams, target: Target, catalog: CatalogPick | None
 ) -> PlannedOutcome | None:
     """Decide one target from the database, or return ``None`` to visit it.
 
     This is the planning half of an Assets decision; a visit makes the half
-    that needs the files on disk or a source. *saved* is the slot's saved
-    selection, *holding* says the slot holds something (see :func:`holds`),
-    and *selection_missing* says the file on disk is not the saved selection:
-    the file is missing, or was replaced outside Overture. *catalog* is
-    ``None`` unless the sources the target asks are all catalogs, and then is
-    what they offer it.
+    that needs the files on disk or a source. *catalog* is ``None`` unless the
+    sources the target asks are all catalogs, and then is what they offer it.
     The rules apply in order:
 
     1. What a slot holds that no source may replace is kept: skipped, or
@@ -141,23 +127,29 @@ def planned_outcome(
        unless its saved selection is missing, which a visit downloads again.
     5. Everything else is visited.
     """
-    saved_url = saved and (saved.url or saved.youtube_id)
-    if holding and not params.precedence.replacing:
+    asset = target.asset
+    saved = selection(asset)
+    # The file is gone, or another program replaced it.
+    missing = bool(missing_deliveries(asset))
+    if holds(asset) and not params.precedence.replacing:
         reason = kept_reason(saved=saved is not None, said=None)
     elif catalog is not None and catalog.value is None:
-        if not holding:
+        if not holds(asset):
             outcome = JobOutcome.NO_MATCH if catalog.enabled else JobOutcome.SKIPPED
             return outcome, catalog.reason
         reason = kept_reason(saved=saved is not None, said=catalog.reason)
-    elif catalog is not None and not selection_missing and saved_url == catalog.value:
+    elif (
+        catalog is not None
+        and not missing
+        and saved is not None
+        and catalog.value == (saved.url or saved.youtube_id)
+    ):
         reason = f"saved selection is already the {catalog.label}"
-    elif checked_recently(last_checked, params):
+    elif checked_recently(target.last_checked, params):
         reason = f"checked within the last {recent_window_label(params)}"
     else:
         return None
-    if saved is not None and selection_missing:
-        return None
-    return JobOutcome.SKIPPED, reason
+    return None if saved is not None and missing else (JobOutcome.SKIPPED, reason)
 
 
 def recent_window_label(params: RunParams) -> str:
@@ -173,83 +165,6 @@ def checked_recently(last_checked: datetime | None, params: RunParams) -> bool:
         return False
     window = timedelta(seconds=params.skip_recent_val * params.skip_recent_unit.seconds)
     return utc_now() - last_checked < window
-
-
-@dataclass(frozen=True, slots=True)
-class Target:
-    """One asset an Assets run decides on."""
-
-    owner: MediaItem | Season | MediaCollection
-    kind: ServerAsset
-    #: The title a season belongs to; the owner itself for a title.
-    item: MediaItem | None = None
-
-    @property
-    def collection(self) -> MediaCollection | None:
-        """The owner, when it is a collection."""
-        return self.owner if isinstance(self.owner, MediaCollection) else None
-
-    @property
-    def title(self) -> MediaItem:
-        """The title the asset belongs to, for a title's or a season's asset."""
-        if isinstance(self.owner, MediaItem):
-            return self.owner
-        return present(self.item, "The title a season belongs to")
-
-    @property
-    def art_type(self) -> ArtType:
-        """The art the asset is, for an artwork run's target."""
-        return present(self.kind.art_type, "The theme's artwork slot")
-
-    @property
-    def asset(self) -> Asset:
-        """The owner's asset of the target's kind."""
-        return read_asset(self.owner, self.kind)
-
-    @property
-    def label(self) -> str:
-        """The asset as every log line names it."""
-        owner = self.owner
-        if isinstance(owner, MediaCollection):
-            return asset_target(owner.title, self.kind.value, collection=True)
-        season = owner if isinstance(owner, Season) else None
-        return asset_target(target_label(self.title, season=season), self.kind.value)
-
-    @property
-    def last_checked(self) -> datetime | None:
-        """When an Assets run last finished with the asset's owner."""
-        return self.owner.last_matched_at
-
-    def job(
-        self,
-        value: str | None,
-        *,
-        upload_hash: str | None,
-        poster_style: CollectionPosterStyle | None,
-    ) -> JobTarget:
-        """The download that makes the asset *value* (a link or video) or the upload."""
-        owner, art_type = self.owner, self.kind.art_type
-        if art_type is None:
-            video = present(value, "The theme's video")
-            if isinstance(owner, MediaCollection):
-                return JobTarget.collection_theme(stored_id(owner), owner.title, video)
-            return JobTarget.theme(stored_id(self.title), video)
-        if isinstance(owner, MediaCollection):
-            return JobTarget.collection_art(
-                stored_id(owner),
-                owner.title,
-                art_type,
-                value,
-                upload_hash=upload_hash,
-                poster_style=poster_style,
-            )
-        return JobTarget.art(
-            stored_id(self.title),
-            art_type,
-            value,
-            upload_hash=upload_hash,
-            season_id=owner.id if isinstance(owner, Season) else None,
-        )
 
 
 def kinds(params: RunParams) -> list[ServerAsset]:
@@ -311,23 +226,6 @@ def unservable(
     return None
 
 
-def catalog_pick(
-    target: Target,
-    sources: Sequence[RunSource],
-    index: CatalogIndex,
-) -> CatalogPick:
-    """What the catalogs among *sources* offer *target*, or why none does."""
-    if target.kind is ServerAsset.THEME:
-        return index.theme(
-            target.collection or target.title,
-            [source for source in sources if isinstance(source, ThemeRunSource)],
-        )
-    if (row := target.collection) is not None:
-        return index.collection_art(row, target.art_type)
-    season = target.owner if isinstance(target.owner, Season) else None
-    return index.art(target.title, target.art_type, season=season)
-
-
 def planning_pick(
     target: Target,
     sources: Sequence[RunSource],
@@ -371,19 +269,12 @@ def not_needed(target: Target, index: CatalogIndex) -> str | None:
     """
     if target.asset.needed:
         return None
-    row = target.collection
-    if row is None:
+    if (row := target.collection) is None:
         return NO_THEME
     if target.kind is not ServerAsset.THEME:
         return f"collection settings need no {target.kind.value}"
-    entry = (
-        index.collections.get(row.tmdb_collection_id)
-        if row.tmdb_collection_id is not None
-        else None
-    )
-    if entry is None or not entry.no_theme:
-        return THEME_NOT_NEEDED
-    return NO_THEME
+    entry = index.collections.get(row.tmdb_collection_id or 0)
+    return NO_THEME if entry and entry.get("no_theme") else THEME_NOT_NEEDED
 
 
 @dataclass(frozen=True, slots=True)
@@ -448,42 +339,6 @@ class AssetPlan:
                 yield Batch(collections, {owner: slots for _, owner, slots in page})
 
 
-def title_targets(
-    items: Sequence[MediaItem],
-    seasons: Sequence[Season],
-    wanted: Sequence[ServerAsset],
-) -> list[Target]:
-    """Every target of *items*: their own assets, then their seasons' posters."""
-    by_item: defaultdict[int, list[Season]] = defaultdict(list)
-    for season in seasons:
-        by_item[season.media_item_id].append(season)
-    targets: list[Target] = []
-    for item in items:
-        targets.extend(
-            Target(item, kind)
-            for kind in wanted
-            if kind is not ServerAsset.SEASON_POSTER
-        )
-        if ServerAsset.SEASON_POSTER in wanted:
-            targets.extend(
-                Target(season, ServerAsset.SEASON_POSTER, item)
-                for season in by_item[stored_id(item)]
-            )
-    return targets
-
-
-def collection_targets(
-    rows: Sequence[MediaCollection], wanted: Sequence[ServerAsset]
-) -> list[Target]:
-    """Every target of *rows*: a collection holds no season posters."""
-    return [
-        Target(row, kind)
-        for row in rows
-        for kind in wanted
-        if kind is not ServerAsset.SEASON_POSTER
-    ]
-
-
 def slot(target: Target) -> Slot:
     """Return the slot *target* fills: its kind, and its season if any."""
     return target.kind, target.owner.id if isinstance(target.owner, Season) else None
@@ -493,31 +348,28 @@ def _plan_targets(
     plan: AssetPlan,
     targets: list[Target],
     params: RunParams,
-    *,
     index: CatalogIndex,
+    *,
     catalog: bool,
+    refused: str | None = None,
 ) -> None:
-    """Decide what the database alone settles of *targets*; keep the rest."""
+    """Decide what the database alone settles of *targets*; keep the rest.
+
+    *catalog* says a target whose usable sources are all catalogs is decided
+    here, and *refused* is why none can be filled, when none can.
+    """
     visits: dict[int, tuple[MediaItem | MediaCollection, list[Slot]]] = {}
     for target in targets:
         owner = target.collection or target.title
         visits.setdefault(stored_id(owner), (owner, []))
-        if reason := not_needed(target, index):
+        if reason := not_needed(target, index) or refused:
             plan.decide(target, (JobOutcome.SKIPPED, reason))
             continue
-        asset = target.asset
-        holding = holds(asset)
+        sources = params.precedence.asked(holding=holds(target.asset))
         decided = planned_outcome(
             params,
-            saved=selection(asset),
-            holding=holding,
-            selection_missing=bool(missing_deliveries(asset)),
-            last_checked=target.last_checked,
-            catalog=planning_pick(
-                target,
-                params.precedence.asked(holding=holding),
-                index if catalog else None,
-            ),
+            target,
+            planning_pick(target, sources, index if catalog else None),
         )
         if decided is None:
             visits[stored_id(owner)][1].append(slot(target))
@@ -525,6 +377,37 @@ def _plan_targets(
             plan.decide(target, decided)
     for owner, slots in visits.values():
         plan.visit(owner, slots)
+
+
+async def read_titles(
+    session: AsyncSession,
+    items: Sequence[MediaItem],
+    params: RunParams,
+    *,
+    catalog: bool,
+) -> tuple[list[Target], CatalogIndex]:
+    """Return every target of *items* and, with *catalog*, their catalog entries."""
+    wanted = kinds(params)
+    seasons = (
+        await SeasonRepository(session).of_items(
+            [stored_id(item) for item in items if item.media_type is MediaType.SHOW],
+            tracked=True,
+        )
+        if ServerAsset.SEASON_POSTER in wanted
+        else []
+    )
+    index = (
+        await CatalogIndex.build(session, items) if catalog else CatalogIndex.empty()
+    )
+    return title_targets(items, seasons, wanted), index
+
+
+async def read_collections(
+    session: AsyncSession, rows: Sequence[MediaCollection], params: RunParams
+) -> tuple[list[Target], CatalogIndex]:
+    """Return every target of *rows*, and their catalog entries."""
+    index = await CatalogIndex.build_collections(session, rows)
+    return collection_targets(rows, kinds(params)), index
 
 
 async def collections_in_scope(
@@ -550,12 +433,16 @@ async def plan_run(
     params: RunParams,
     *,
     database: Database,
-    chunk: int = CHUNK_SIZE,
     read: Callable[[int], Awaitable[None]] | None = None,
+    themes_unavailable: str | None = None,
 ) -> AssetPlan:
     """Plan every target in scope without reading a file or asking a source.
 
-    *read* is told how many targets each chunk planned, as it is planned.
+    Args:
+        params: The run's request.
+        database: Where its scope is read.
+        read: Told how many targets each chunk planned, as it is planned.
+        themes_unavailable: Why no collection theme can be written, when none can.
     """
     plan = AssetPlan()
     reported = 0
@@ -566,62 +453,34 @@ async def plan_run(
             await read(plan.total - reported)
         reported = plan.total
 
-    wanted = kinds(params)
     # Catalog picks decide a target only when every usable source is a catalog.
     catalog = params.precedence.catalogs_only
-    if not params.collection_scope or params.library_ids:
-        after_id = 0
-        while True:
-            # Read a chunk by ID in one session, and plan it after the session
-            # closes, so the read lock is never held while a report awaits.
-            async with database.read_session() as session:
-                items = await MediaItemRepository(session).list_run_targets(
-                    params.library_ids,
-                    item_ids=params.item_ids,
-                    include_unmonitored=params.include_unmonitored,
-                    after_id=after_id,
-                    limit=chunk,
-                )
-                show_ids = [
-                    item.id
-                    for item in items
-                    if item.media_type == MediaType.SHOW and item.id is not None
-                ]
-                seasons = (
-                    await SeasonRepository(session).list_tracked_for_items(
-                        show_ids, ordered=True
-                    )
-                    if ServerAsset.SEASON_POSTER in wanted and show_ids
-                    else []
-                )
-                index = (
-                    await CatalogIndex.build(session, items)
-                    if catalog
-                    else CatalogIndex.empty()
-                )
-            _plan_targets(
-                plan,
-                title_targets(items, seasons, wanted),
-                params,
-                index=index,
-                catalog=catalog,
+    after_id = 0
+    titles = not params.collection_scope or bool(params.library_ids)
+    while titles:
+        # Read a chunk by ID in one session, and plan it after the session
+        # closes, so the read lock is never held while a report awaits.
+        async with database.read_session() as session:
+            items = await MediaItemRepository(session).list_run_targets(
+                params.library_ids,
+                item_ids=params.item_ids,
+                include_unmonitored=params.include_unmonitored,
+                after_id=after_id,
+                limit=CHUNK_SIZE,
             )
-            await report()
-            if len(items) < chunk:
-                break
-            after_id = max(stored_id(item) for item in items)
+            targets, index = await read_titles(session, items, params, catalog=catalog)
+        _plan_targets(plan, targets, params, index, catalog=catalog)
+        await report()
+        titles = len(items) == CHUNK_SIZE
+        after_id = max((stored_id(item) for item in items), default=0)
     if params.collection_scope:
         async for rows in collections_in_scope(params, database=database):
             async with database.read_session() as session:
-                index = await CatalogIndex.build_collections(session, rows)
+                targets, index = await read_collections(session, rows, params)
             # A collection's sources are catalogs, unless local art matching
             # can compare its image; planning asks which apply to each.
             _plan_targets(
-                plan,
-                collection_targets(rows, wanted),
-                params,
-                index=index,
-                catalog=True,
+                plan, targets, params, index, catalog=True, refused=themes_unavailable
             )
             await report()
     return plan

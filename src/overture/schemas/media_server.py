@@ -23,8 +23,6 @@ class MediaServerRead(StrictBaseModel):
     #: Its name in MEDIA_SERVERS, as shown to users.
     title: str
     type: ServerType
-    #: It has collections Overture can manage.
-    collections: bool
 
 
 class ServerWebLinksRead(StrictBaseModel):

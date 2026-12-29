@@ -1,35 +1,26 @@
 <script lang="ts">
-  import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import { createMutation, createQuery } from "@tanstack/svelte-query";
   import { onMount, type Snippet } from "svelte";
   import type {
     IncrementalThemeOrder,
     ServerLibraryRead,
     SyncScheduleConfigInput,
+    SyncScheduleConfigOutput,
     SyncScheduleMode,
-    SyncScheduleResponse,
   } from "../../../generated/rest/types.gen";
   import CardColumn from "../ui/CardColumn.svelte";
   import JobPanel from "./JobPanel.svelte";
-  import PendingButton from "../ui/PendingButton.svelte";
-  import ScheduleSaveButton from "../schedules/ScheduleSaveButton.svelte";
   import JobFooter from "./JobFooter.svelte";
   import CollectionChecklist from "./CollectionChecklist.svelte";
-  import LibraryChecklist from "./LibraryChecklist.svelte";
+  import LibraryOptions from "../ui/LibraryOptions.svelte";
   import FieldRow from "../ui/FieldRow.svelte";
   import Schedules from "../schedules/Schedules.svelte";
   import Select from "../ui/Select.svelte";
   import { fromLabels } from "../../utils/selectOptions";
   import {
-    createSyncScheduleMutation,
-    deleteSyncScheduleMutation,
     getCatalogStatusOptions,
     listServerLibrariesOptions,
-    listSyncSchedulesOptions,
     runSyncMutation,
-    runSyncScheduleMutation,
-    stopSyncMutation,
-    updateSyncScheduleMutation,
   } from "../../../generated/rest/@tanstack/svelte-query.gen";
   import { settingsState } from "../../stores/settingsState.svelte";
   import { syncState } from "../../stores/jobStates.svelte";
@@ -39,17 +30,16 @@
   import {
     choosableCollections,
     collectionGroupNames,
-  } from "../../features/collections/collectionGroups.svelte";
+  } from "../../features/collectionGroups.svelte";
   import { errorMessage } from "../../utils/errors";
   import { OperationRun } from "../../features/operations/operationRun.svelte";
   import { formatInstant } from "../../utils/popupFormat";
   import {
     availableChoice,
+    chosenCollections,
     chosenTitles,
     choosesCollections,
     filterAvailableValues,
-    selectedValuesForAll,
-    toggleSelectedValue,
   } from "../../utils/popupSelection";
   import {
     POLLING_CRON_PRESETS,
@@ -57,6 +47,7 @@
     type CronPreset,
   } from "../../utils/operations/cronPresets";
   import { ScheduleController } from "../../features/operations/schedules.svelte";
+  import CheckRow from "../ui/CheckRow.svelte";
 
   let {
     isActive = false,
@@ -100,18 +91,22 @@
   );
   /** Results show exactly while a run exists, never ahead of the server's answer. */
   const run = new OperationRun("sync", {
-    blocker: () =>
-      loading
-        ? "Loading the libraries..."
-        : configurationError
-          ? "The libraries could not be loaded"
-          : hasSelectedLibraries ||
-              collectionsChosen ||
-              (libraries.length === 0 && settingsState.current.tmdb_configured)
-            ? null
-            : "Choose a library or collections",
-    results: () => ["sync"],
-    stopping: () => syncState.stopping,
+    blocker() {
+      if (librariesQuery.isPending) return "Loading the libraries...";
+      if (librariesQuery.error) return "The libraries could not be loaded";
+      return hasSelectedLibraries ||
+        collectionsChosen ||
+        (libraries.length === 0 && settingsState.current.tmdb_configured)
+        ? null
+        : "Choose a library or collections";
+    },
+    async start() {
+      saveSelection();
+      await runSyncRequest.mutateAsync({
+        body: { library_ids: selectedLibraryIds, ...collectionScope() },
+      });
+      syncState.markStartAccepted();
+    },
   });
   let catalogEnabled = $derived(!!catalogStatusQuery.data?.enabled);
   let catalogStatusError = $derived(
@@ -119,64 +114,37 @@
       ? errorMessage(catalogStatusQuery.error, "Failed to load OvertureDB status")
       : "",
   );
-  let loading = $derived(librariesQuery.isPending);
-  let configurationError = $derived(
-    librariesQuery.error
-      ? errorMessage(librariesQuery.error, "Failed to load sync configuration")
-      : "",
-  );
-
-  let collectionsSupported = $derived(settingsState.current.collections_supported);
-  const collectionGroups = collectionGroupNames(() => isActive && collectionsSupported);
-  const collections = choosableCollections(() => isActive && collectionsSupported);
+  const collectionGroups = collectionGroupNames(() => isActive);
+  const collections = choosableCollections(() => isActive);
   /** The saved collection choice, less what no longer exists. */
   let collectionChoice = $derived(
     availableChoice(syncSelection.collections, collectionGroups(), collections()),
   );
 
   let scheduleMode = $state<SyncScheduleMode>("full");
-  let scheduleCronExpression = $state("0 * * * *");
   let downloadOvertureDbArt = $state(false);
   let downloadThemes = $state<IncrementalThemeOrder>("off");
 
   const runSyncRequest = createMutation(() => runSyncMutation());
-  const stopSyncRequest = createMutation(() => stopSyncMutation());
-  const createScheduleRequest = createMutation(() => createSyncScheduleMutation());
-  const updateScheduleRequest = createMutation(() => updateSyncScheduleMutation());
-  const deleteScheduleRequest = createMutation(() => deleteSyncScheduleMutation());
-  const runScheduleRequest = createMutation(() => runSyncScheduleMutation());
-  const schedulesQuery = createQuery(() => ({
-    ...listSyncSchedulesOptions(),
-    enabled: isActive,
-  }));
-  const scheduleController = new ScheduleController<SyncScheduleConfigInput, SyncScheduleResponse>({
-    list: schedulesQuery,
-    create: createScheduleRequest,
-    update: updateScheduleRequest,
-    remove: deleteScheduleRequest,
-    run: runScheduleRequest,
-  });
-
   let checklistLibraries = $derived(libraries.map((library) => ({ ...library, id: library.key })));
-  let hasSelectedLibraries = $derived(
-    !loading && !configurationError && selectedLibraryIds.length > 0,
-  );
+  let hasSelectedLibraries = $derived(librariesQuery.isSuccess && selectedLibraryIds.length > 0);
   /** Collections chosen for a full sync, which alone can make a run. */
-  let collectionsChosen = $derived(collectionsSupported && choosesCollections(collectionChoice));
-  // What a schedule may download depends on OvertureDB, so it waits for its status.
-  let scheduleBlocker = $derived(
-    hasSelectedLibraries || (scheduleMode === "full" && collectionsChosen)
-      ? catalogStatusQuery.isSuccess
-        ? scheduleController.name.trim()
-          ? scheduleCronExpression.trim()
-            ? null
-            : "Choose when it runs"
-          : "Name the schedule"
-        : "Waiting for the OvertureDB status"
-      : scheduleMode === "full"
-        ? "Choose a library or collections"
-        : "Choose a library",
-  );
+  let collectionsChosen = $derived(choosesCollections(collectionChoice));
+  const schedules = new ScheduleController({
+    kind: "sync",
+    isActive: () => isActive,
+    cronExpression: "0 * * * *",
+    blocker() {
+      if (hasSelectedLibraries) return null;
+      if (scheduleMode === "incremental") return "Choose a library";
+      return collectionsChosen ? null : "Choose a library or collections";
+    },
+    settings() {
+      saveSelection();
+      return { kind: "sync", config: scheduleConfig() };
+    },
+    load: ({ config }) => loadConfig(config),
+  });
 
   function saveSelection() {
     syncSelection.save(selectedLibraryIds);
@@ -187,33 +155,16 @@
    * collections. Collections without a library sync alone, from what earlier
    * syncs stored.
    */
-  function collectionScope(): Pick<
-    SyncScheduleConfigInput,
-    "include_collections" | "collection_groups" | "collection_ids" | "items"
-  > {
-    const items = hasSelectedLibraries || !collectionsChosen;
-    const { all, groups, ids } = collectionChoice;
-    if (!collectionsSupported || all || !collectionsChosen) {
-      return { include_collections: all, items };
-    }
+  function collectionScope() {
     return {
-      include_collections: false,
-      ...(groups.length > 0 && { collection_groups: groups }),
-      ...(ids.length > 0 && { collection_ids: ids }),
-      items,
+      include_collections: collectionChoice.all,
+      ...chosenCollections(collectionChoice),
+      items: hasSelectedLibraries || !collectionsChosen,
     };
   }
 
-  function toggleAll(checked: boolean) {
-    syncSelection.libraries = selectedValuesForAll(checked, libraryKeys);
-  }
-
-  function toggleLibrary(key: string) {
-    syncSelection.libraries = toggleSelectedValue(selectedLibraryIds, key);
-  }
-
   function scheduleConfig(): SyncScheduleConfigInput {
-    const incremental = scheduleMode === "incremental" && catalogEnabled;
+    const incremental = scheduleMode === "incremental";
     return {
       mode: scheduleMode,
       // Polling only adds items, so it leaves collections alone.
@@ -227,21 +178,14 @@
     };
   }
 
-  async function saveSchedule() {
-    saveSelection();
-    await scheduleController.save(scheduleCronExpression, scheduleConfig());
-  }
-
-  function editSchedule(schedule: SyncScheduleResponse) {
-    scheduleController.beginEdit(schedule);
-    const saved = schedule.config;
+  /** Load a schedule's saved choices into the form. */
+  function loadConfig(saved: SyncScheduleConfigOutput) {
     scheduleMode = saved.mode;
     syncSelection.collections = {
       all: saved.include_collections,
       groups: saved.collection_groups ?? [],
       ids: saved.collection_ids ?? [],
     };
-    scheduleCronExpression = schedule.cron_expression;
     downloadOvertureDbArt = saved.download_overturedb_art;
     downloadThemes = saved.download_themes;
     // A schedule without libraries syncs all of them, unless it syncs only collections.
@@ -252,23 +196,6 @@
       : [];
   }
 
-  async function runNow() {
-    return run.start(async () => {
-      saveSelection();
-      await runSyncRequest.mutateAsync({
-        body: { library_ids: selectedLibraryIds, ...collectionScope() },
-      });
-      syncState.markStartAccepted();
-    }, "Sync failed");
-  }
-
-  async function stopSync() {
-    return run.stop(async () => {
-      await stopSyncRequest.mutateAsync({});
-      syncState.markStopRequested();
-    }, "Stop failed");
-  }
-
   onMount(() => {
     onfooterchange?.(syncFooter);
   });
@@ -277,16 +204,16 @@
 {#if !run.hasResults}
   <CardColumn>
     <div class="option-card">
-      <LibraryChecklist
+      <LibraryOptions
         libraries={checklistLibraries}
-        selectedIds={selectedLibraryIds}
-        {loading}
-        error={configurationError}
-        onretry={async () => librariesQuery.refetch()}
-        ontoggle={toggleLibrary}
-        ontoggleall={toggleAll}
+        selected={selectedLibraryIds}
+        onchange={(keys) => {
+          syncSelection.libraries = keys;
+        }}
+        query={librariesQuery}
+        emptyMessage="No libraries found on media server."
       />
-      {#if collectionsSupported && scheduleMode === "full"}
+      {#if scheduleMode === "full"}
         <CollectionChecklist
           groups={collectionGroups()}
           collections={collections()}
@@ -297,13 +224,10 @@
     </div>
 
     <Schedules
-      controller={scheduleController}
+      controller={schedules}
       emptyMessage="No saved sync schedules."
-      onedit={editSchedule}
-      cronExpression={scheduleCronExpression}
       namePlaceholder="Hourly sync"
       presets={CRON_PRESETS[scheduleMode]}
-      oncronchange={(value) => (scheduleCronExpression = value)}
     >
       {#snippet settings()}
         <div class="schedule-config">
@@ -317,18 +241,12 @@
             <Select id={scheduleTypeId} options={MODE_OPTIONS} bind:value={scheduleMode} />
           </FieldRow>
           {#if scheduleMode === "incremental"}
-            <label
-              class={["form-row justify-between", { "option-card-disabled": !catalogEnabled }]}
-            >
-              <span>Download OvertureDB art for new media</span>
-              <input
-                type="checkbox"
-                bind:checked={downloadOvertureDbArt}
-                disabled={!catalogEnabled}
-              />
-            </label>
-            <div class={["form-row justify-between", { "option-card-disabled": !catalogEnabled }]}>
-              <label for="{scheduleTypeId}-themes">Download themes for new media</label>
+            <CheckRow
+              label="Download OvertureDB art for new media"
+              bind:checked={downloadOvertureDbArt}
+              disabled={!catalogEnabled}
+            />
+            <FieldRow label="Download themes for new media" for="{scheduleTypeId}-themes">
               <Select
                 id="{scheduleTypeId}-themes"
                 compact
@@ -336,7 +254,7 @@
                 options={THEME_ORDER_OPTIONS}
                 bind:value={downloadThemes}
               />
-            </div>
+            </FieldRow>
             {#if !catalogEnabled && !catalogStatusError}
               <p class="hint">Enable OvertureDB to use these.</p>
             {/if}
@@ -356,7 +274,7 @@
         </div>
       {/snippet}
       {#snippet badges(schedule)}
-        <span class="badge badge-muted">{MODE_LABELS[schedule.config.mode]}</span>
+        <span class="badge" data-tone="muted">{MODE_LABELS[schedule.config.mode]}</span>
       {/snippet}
       {#snippet details(schedule)}
         <div>
@@ -366,7 +284,7 @@
               : "All libraries"
             : "None"}
         </div>
-        {#if schedule.config.mode === "full" && collectionsSupported}
+        {#if schedule.config.mode === "full"}
           <div>
             Collections: {collectionSummary(
               schedule.config.include_collections,
@@ -415,26 +333,7 @@
 {/if}
 
 {#snippet syncFooter()}
-  <JobFooter {run} onstop={stopSync}>
-    {#snippet start()}
-      <ScheduleSaveButton
-        controller={scheduleController}
-        blocker={scheduleBlocker}
-        onsave={saveSchedule}
-      />
-      <PendingButton
-        class="btn btn-primary"
-        onclick={runNow}
-        title={run.blocked}
-        disabled={!!run.blocked}
-        pending={run.starting}
-        pendingLabel="Starting..."
-      >
-        <RefreshCw size={15} />
-        Run now
-      </PendingButton>
-    {/snippet}
-  </JobFooter>
+  <JobFooter {run} {schedules} />
 {/snippet}
 
 <style>

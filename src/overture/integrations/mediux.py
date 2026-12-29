@@ -29,9 +29,6 @@ lazy from overture.domain import (
     CollectionPosterStyle,
 )
 lazy from overture.integrations.http import (
-    ClientFactory,
-    LazyClient,
-    RequestLimiter,
     create_client,
     retrying,
 )
@@ -51,7 +48,7 @@ lazy from overture.integrations.mediux_wire import (
 )
 lazy from overture.schemas.art import ArtCandidate
 lazy from overture.utils.art_urls import art_preview_url
-lazy from overture.utils.cache import MISSING, AsyncMemoizer, LRUCache
+lazy from overture.utils.cache import AsyncMemoizer, TimedCache
 lazy from overture.utils.concurrency import in_order
 lazy from overture.utils.errors import UnavailableError, UpstreamError
 lazy from overture.utils.rate_limit import RateLimitPause, retry_after_seconds
@@ -173,37 +170,40 @@ class MediuxClient:
         self,
         *,
         app_version: str,
-        client_factory: ClientFactory = create_client,
-        limiter: RequestLimiter | None = None,
+        transport: httpx2.AsyncBaseTransport | None = None,
+        spacing: float = 0.1,
         fresh_seconds: float = 300,
     ) -> None:
-        """Answer again for *fresh_seconds* without asking Mediux."""
-        self._limiter = limiter or RequestLimiter(min_interval=0.1)
+        """Answer again for *fresh_seconds* without asking Mediux.
+
+        Requests start at least *spacing* seconds apart.
+        """
+        self._spacing = spacing
+        self._next_request = 0.0
+        self._turn = asyncio.Lock()
         self._pause = RateLimitPause[str]()
         #: Answers by path, none for what Mediux does not have.
         self._answers: AsyncMemoizer[str] = AsyncMemoizer(ttl_seconds=fresh_seconds)
-        self._kept: LRUCache[str, _Kept] = LRUCache(_KEPT_ANSWERS)
+        self._kept = TimedCache[str, _Kept](_KEPT_ANSWERS)
         #: Each index chunk as it was last updated, by path.
         self._chunks: dict[str, tuple[str, tuple[IndexEntry, ...]]] = {}
         self._indexes: dict[CatalogMediaType, _Index] = {}
         self._indexing = asyncio.Lock()
 
-        async def build() -> httpx2.AsyncClient:
-            return client_factory(
-                base_url=_API,
-                headers={"User-Agent": f"Overture/{app_version}"},
-                limits=httpx2.Limits(
-                    max_connections=_CONNECTIONS,
-                    max_keepalive_connections=_CONNECTIONS,
-                ),
-            )
-
-        self._client = LazyClient(build, name="Mediux")
+        self._client = create_client(
+            base_url=_API,
+            headers={"User-Agent": f"Overture/{app_version}"},
+            limits=httpx2.Limits(
+                max_connections=_CONNECTIONS,
+                max_keepalive_connections=_CONNECTIONS,
+            ),
+            transport=transport,
+        )
 
     async def close(self) -> None:
         """Stop reads in flight, then close the owned HTTP client."""
         await self._answers.close()
-        await self._client.close()
+        await self._client.aclose()
 
     async def art_candidates(
         self,
@@ -422,11 +422,11 @@ class MediuxClient:
 
     async def _read[T](self, path: str, shape: type[Envelope[T]]) -> T | None:
         kept = self._kept.get(path)
-        etag = None if kept is MISSING else kept.etag
+        etag = kept.etag if kept else None
         response = await self._send(path, etag=etag)
         if response is None:
             return None
-        if kept is not MISSING and response.status_code == HTTPStatus.NOT_MODIFIED:
+        if kept and response.status_code == HTTPStatus.NOT_MODIFIED:
             return _parse(kept.body, shape)
         data = _parse(response.content, shape)
         if new := response.headers.get("ETag"):
@@ -448,9 +448,10 @@ class MediuxClient:
             )
 
         async def attempt() -> httpx2.Response:
-            await self._limiter.wait(_API)
-            client = await self._client.get()
-            return await client.get(
+            async with self._turn:
+                await asyncio.sleep(self._next_request - monotonic())
+                self._next_request = monotonic() + self._spacing
+            return await self._client.get(
                 path, headers={"If-None-Match": etag} if etag else {}
             )
 

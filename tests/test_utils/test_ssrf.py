@@ -13,38 +13,25 @@ type AddressInfo = list[
 ]
 
 
-async def test_rejects_non_http_schemes() -> None:
-    assert await module.is_private_url("ftp://example.test/file") is True
-
-
-async def test_rejects_url_with_no_hostname() -> None:
-    assert await module.is_private_url("http:///no-host") is True
-
-
-async def test_rejects_a_malformed_port() -> None:
-    assert await module.is_private_url("https://example.test:port/") is True
-
-
-async def test_rejects_explicit_loopback_literals() -> None:
-    assert await module.is_private_url("http://localhost/") is True
-    assert await module.is_private_url("http://127.0.0.1/") is True
-    assert await module.is_private_url("http://[::1]/") is True
-
-
-async def test_ip_literal_private_address_is_blocked() -> None:
-    assert await module.is_private_url("http://10.0.0.5/") is True
-
-
-async def test_ip_literal_other_loopback_is_blocked() -> None:
-    assert await module.is_private_url("http://127.0.0.2/") is True
-
-
-async def test_ip_literal_link_local_ipv6_is_blocked() -> None:
-    assert await module.is_private_url("http://[fe80::1]/") is True
-
-
-async def test_ip_literal_public_address_is_allowed() -> None:
-    assert await module.is_private_url("http://8.8.8.8/") is False
+@pytest.mark.parametrize(
+    ("url", "blocked"),
+    [
+        ("ftp://example.test/file", True),
+        ("http:///no-host", True),
+        ("https://example.test:port/", True),
+        ("http://localhost/", True),
+        ("http://127.0.0.1/", True),
+        ("http://127.0.0.2/", True),
+        ("http://[::1]/", True),
+        ("http://10.0.0.5/", True),
+        ("http://[fe80::1]/", True),
+        ("http://8.8.8.8/", False),
+    ],
+)
+async def test_only_a_well_formed_public_address_is_allowed(
+    url: str, blocked: bool
+) -> None:
+    assert await module.is_private_url(url) is blocked
 
 
 @pytest.mark.parametrize(

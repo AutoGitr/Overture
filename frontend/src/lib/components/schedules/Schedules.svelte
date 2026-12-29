@@ -1,9 +1,10 @@
-<script lang="ts" generics="TConfig, TSchedule extends SavedSchedule<TConfig>">
+<script lang="ts" generics="K extends ScheduleRead['kind']">
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import Pencil from "@lucide/svelte/icons/pencil";
   import Play from "@lucide/svelte/icons/play";
   import Trash from "@lucide/svelte/icons/trash";
   import type { Snippet } from "svelte";
+  import type { ScheduleRead } from "../../../generated/rest/types.gen";
   import type { CronPreset } from "../../utils/operations/cronPresets";
   import CronScheduleField from "./CronScheduleField.svelte";
   import DataStatus from "../ui/DataStatus.svelte";
@@ -12,37 +13,28 @@
   import {
     formatRunSummary,
     formatScheduleDate,
-    type SavedSchedule,
     type ScheduleController,
+    type ScheduleOf,
   } from "../../features/operations/schedules.svelte";
 
   let {
     controller,
     emptyMessage,
-    onedit,
     badges,
     details,
-    cronExpression,
     namePlaceholder,
     presets,
-    oncronchange,
     unavailable,
     settings,
   }: {
-    /** Holds the saved schedules, the form's name and the schedule being edited. */
-    controller: ScheduleController<TConfig, TSchedule>;
+    controller: ScheduleController<K>;
     emptyMessage: string;
-    /** Editing also loads the schedule's settings into the tab, which owns them. */
-    onedit: (schedule: TSchedule) => void;
     /** Short labels shown beside the schedule name. */
-    badges: Snippet<[TSchedule]>;
+    badges: Snippet<[ScheduleOf<K>]>;
     /** Saved settings shown when the schedule is expanded. */
-    details: Snippet<[TSchedule]>;
-    /** The cron expression lives in the tab's configuration, which it owns. */
-    cronExpression: string;
+    details: Snippet<[ScheduleOf<K>]>;
     namePlaceholder: string;
     presets?: readonly CronPreset[];
-    oncronchange: (value: string) => void;
     /** Why the tab's choices cannot be saved as a schedule, which hides the form. */
     unavailable?: string;
     /** Settings the schedule kind adds beside name and timing. */
@@ -50,15 +42,8 @@
   } = $props();
 
   const nameId = $props.id();
-  let editing = $derived(
-    controller.schedules.find((schedule) => schedule.id === controller.editingId),
-  );
 
-  function checkedFromEvent(event: Event & { currentTarget: HTMLInputElement }) {
-    return event.currentTarget.checked;
-  }
-
-  function summary(schedule: TSchedule): string {
+  function summary(schedule: ScheduleOf<K>): string {
     return [
       schedule.cron_expression,
       `Next: ${formatScheduleDate(schedule.next_run)}`,
@@ -69,7 +54,7 @@
       .join(" · ");
   }
 
-  function runLabel(schedule: TSchedule): string | null {
+  function runLabel(schedule: ScheduleOf<K>): string | null {
     switch (schedule.run_status) {
       case "queued": {
         return schedule.waiting_for ? `Queued behind ${schedule.waiting_for}` : "Queued";
@@ -90,7 +75,7 @@
 <section class="option-card schedules" aria-label="Schedules">
   <div class="heading-row">
     <span class="form-label">
-      {editing ? `Editing "${editing.name}"` : "New schedule"}
+      {controller.editing ? `Editing "${controller.editing.name}"` : "New schedule"}
     </span>
   </div>
   {#if unavailable}
@@ -106,7 +91,11 @@
       />
     </FieldRow>
     {@render settings?.()}
-    <CronScheduleField value={cronExpression} onchange={oncronchange} {presets} />
+    <CronScheduleField
+      value={controller.cronExpression}
+      onchange={(value) => (controller.cronExpression = value)}
+      {presets}
+    />
   {/if}
 
   <div class="saved">
@@ -125,7 +114,7 @@
         {#each controller.schedules as schedule (schedule.id)}
           {const running = $derived(schedule.run_status === "running")}
           {const runState = $derived(runLabel(schedule))}
-          {const isEdited = $derived(controller.editingId === schedule.id)}
+          {const isEdited = $derived(controller.editing?.id === schedule.id)}
           <div class={["schedule-row", { edited: isEdited }]}>
             <div class="schedule-main">
               <div class="schedule-title-row">
@@ -136,27 +125,20 @@
                     onchange={async (event) => {
                       const box = event.currentTarget;
                       // A refused change leaves the box as the schedule is.
-                      if (!(await controller.setEnabled(schedule, checkedFromEvent(event)))) {
+                      if (!(await controller.setEnabled(schedule, box.checked))) {
                         box.checked = schedule.enabled;
                       }
                     }}
                   />
                   <span>{schedule.name}</span>
                 </label>
-                <span class={["badge", { "badge-success": schedule.enabled }]}>
+                <span class="badge" data-tone={schedule.enabled ? "success" : undefined}>
                   {schedule.enabled ? "Enabled" : "Disabled"}
                 </span>
                 {@render badges(schedule)}
                 {#if runState}
-                  <span
-                    class={[
-                      "badge",
-                      {
-                        "badge-accent": running,
-                        "badge-warning": !running,
-                      },
-                    ]}
-                    role="status">{runState}</span
+                  <span class="badge" data-tone={running ? "accent" : "warning"} role="status"
+                    >{runState}</span
                   >
                 {/if}
               </div>
@@ -181,7 +163,7 @@
                 title={isEdited ? "Cancel editing" : "Edit schedule"}
                 aria-label={isEdited ? "Cancel editing" : "Edit schedule"}
                 aria-pressed={isEdited}
-                onclick={() => (isEdited ? controller.clearEdit() : onedit(schedule))}
+                onclick={() => (isEdited ? controller.clearEdit() : controller.beginEdit(schedule))}
               >
                 <Pencil size={15} />
               </button>

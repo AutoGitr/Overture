@@ -46,28 +46,6 @@ def _by_media_type(
     ]
 
 
-def _shared(
-    values: list[dict[str, Any]], media_types: Sequence[str]
-) -> list[dict[str, Any]]:
-    """One group per value: a value's movie criteria, else its show criteria.
-
-    The version before tested one group in every library, so a value that held
-    different criteria per media type keeps those of the first it names.
-    """
-    del media_types
-    return [
-        {
-            **value,
-            "criteria": next(
-                value["criteria"][media_type]
-                for media_type in _MEDIA_TYPES
-                if media_type in value["criteria"]
-            ),
-        }
-        for value in values
-    ]
-
-
 def _convert(convert: Convert) -> None:
     connection = op.get_bind()
     held: dict[str, set[str]] = {}
@@ -113,7 +91,3 @@ def _convert(convert: Convert) -> None:
 
 def upgrade() -> None:
     _convert(_by_media_type)
-
-
-def downgrade() -> None:
-    _convert(_shared)

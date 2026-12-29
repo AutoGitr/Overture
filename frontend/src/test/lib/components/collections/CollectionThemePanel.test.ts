@@ -9,40 +9,40 @@ import CollectionManager from "../../../../lib/components/collections/Collection
 import { queryClient } from "../../../../lib/rest/queryClient";
 import { ApiError } from "../../../../lib/rest/transport";
 import CollectionPage from "../../../../lib/router/pages/CollectionPage.svelte";
-import { goToCollectionView, navigate } from "../../../../lib/router/routes";
+import { goToCollection, navigate } from "../../../../lib/router/routes";
 import { notificationState } from "../../../../lib/stores/notificationState.svelte";
-import { asset, collectionDetail as collection, withAsset } from "../../../helpers/fixtures";
+import { collectionDetail as collection, withAsset } from "../../../helpers/fixtures";
 import { answerConfirmation } from "../../../helpers/notifications";
 import { renderWithQueryClient } from "../../../helpers/render";
 
 const {
-  deleteCollectionTheme,
+  removeAssets,
   getCollectionJob,
   getRemovalOptions,
   searchYoutube,
   setCollectionMonitored,
   setCollectionTheme,
-  trackQueuedCollectionJob,
+  trackQueued,
 } = vi.hoisted(() => ({
-  deleteCollectionTheme: vi.fn(),
+  removeAssets: vi.fn(),
   getCollectionJob: vi.fn(),
   getRemovalOptions: vi.fn(),
   searchYoutube: vi.fn(),
   setCollectionMonitored: vi.fn(),
   setCollectionTheme: vi.fn(),
-  trackQueuedCollectionJob: vi.fn(),
+  trackQueued: vi.fn(),
 }));
 
 vi.mock("../../../../generated/rest/sdk.gen", () => ({
   getRemovalOptions,
-  removeCollectionTheme: deleteCollectionTheme,
+  removeAssets,
   searchYoutube,
   setCollectionMonitored,
   setCollectionTheme,
 }));
 vi.mock("../../../../lib/stores/downloadState.svelte", async (importOriginal) => ({
   ...(await importOriginal()),
-  downloadState: { getCollectionJob, trackQueuedCollectionJob },
+  downloadState: { getCollectionJob, trackQueued },
 }));
 
 const starWars = collection({ id: 1, title: "Star Wars" });
@@ -53,7 +53,7 @@ function show(coll: CollectionDetail) {
 }
 
 function renderPanel() {
-  goToCollectionView(shown, "themes");
+  goToCollection(shown, "theme");
   return renderWithQueryClient(CollectionManager, {
     collection: shown,
     detail: shown,
@@ -76,62 +76,9 @@ async function renderPage() {
   return renderWithQueryClient(CollectionPage);
 }
 
-function cachedCollection() {
-  return queryClient.getQueryData<CollectionDetail[]>(listCollectionsOptions().queryKey)?.[0];
-}
-
 function toasts() {
   return notificationState.toasts.map((toast) => toast.message);
 }
-
-describe("CollectionThemePanel search", () => {
-  beforeEach(() => {
-    queryClient.clear();
-    show(collection({ id: 1, title: "Star Wars" }));
-    vi.resetAllMocks();
-    searchYoutube.mockResolvedValue({ results: [] });
-    setCollectionTheme.mockResolvedValue({ job_id: "col-theme-job" });
-  });
-
-  it("switches search button label to Select when input is a YouTube URL and selects directly on click", async () => {
-    renderPanel();
-
-    // Wait for the initial automatic search to settle
-    expect(await screen.findByRole("button", { name: "Search" })).toBeInTheDocument();
-    const input = screen.getByLabelText("Search collection themes");
-
-    await fireEvent.input(input, {
-      target: { value: "https://www.youtube.com/watch?v=abc12345678" },
-    });
-    expect(screen.getByRole("button", { name: "Select" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Search" })).not.toBeInTheDocument();
-
-    await fireEvent.input(input, {
-      target: { value: "Star Wars theme music" },
-    });
-    expect(screen.getByRole("button", { name: "Search" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Select" })).not.toBeInTheDocument();
-
-    await fireEvent.input(input, {
-      target: { value: "https://youtu.be/abc12345678" },
-    });
-    const selectBtn = screen.getByRole("button", { name: "Select" });
-    expect(selectBtn).toBeInTheDocument();
-
-    searchYoutube.mockClear();
-    await fireEvent.click(selectBtn);
-
-    await waitFor(() => {
-      expect(setCollectionTheme).toHaveBeenCalledWith(
-        expect.objectContaining({
-          path: { collection_id: 1 },
-          body: { youtube_id: "abc12345678" },
-        }),
-      );
-    });
-    expect(searchYoutube).not.toHaveBeenCalled();
-  });
-});
 
 describe("CollectionThemePanel theme state", () => {
   beforeEach(() => {
@@ -140,16 +87,7 @@ describe("CollectionThemePanel theme state", () => {
     searchYoutube.mockResolvedValue({ results: [] });
   });
 
-  it("shows no facts about an assigned theme", () => {
-    show(withAsset(starWars, "theme", { status: "complete", youtube_id: "abc12345678" }));
-
-    renderPanel();
-
-    expect(screen.queryByRole("link", { name: /youtu\.be\/abc12345678/ })).not.toBeInTheDocument();
-    expect(screen.queryByText("Theme assigned")).not.toBeInTheDocument();
-  });
-
-  it("shows a running theme job's progress and holds other changes", () => {
+  it("shows a running theme job's progress and holds other changes", async () => {
     getCollectionJob.mockReturnValue({
       status: "running",
       stage: "downloading",
@@ -161,7 +99,7 @@ describe("CollectionThemePanel theme state", () => {
 
     renderPanel();
 
-    expect(screen.getByText("Theme job running: Downloading 2/4")).toBeInTheDocument();
+    expect(await screen.findByText("Theme job running: Downloading 2/4")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Clear theme" })).toBeDisabled();
   });
 
@@ -171,7 +109,7 @@ describe("CollectionThemePanel theme state", () => {
       delete_file: { count: 0, unavailable: "Plex keeps collection themes itself" },
       delete_from_server: { count: 1 },
     });
-    deleteCollectionTheme.mockResolvedValue({ status: "ok", theme: asset("theme") });
+    removeAssets.mockResolvedValue({ ids: [1], errors: {} });
     show(withAsset(starWars, "theme", { status: "complete", youtube_id: "abc12345678" }));
     await renderPage();
 
@@ -181,16 +119,14 @@ describe("CollectionThemePanel theme state", () => {
     ).toBe("Remove the collection theme?");
 
     await waitFor(() =>
-      expect(cachedCollection()?.assets.theme).toMatchObject({
-        youtube_id: null,
-        status: "missing",
-      }),
-    );
-    expect(deleteCollectionTheme).toHaveBeenCalledWith(
-      expect.objectContaining({
-        path: { collection_id: 1 },
-        query: { forget: true, delete_file: false, delete_from_server: true },
-      }),
+      expect(removeAssets).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: {
+            target: { asset: "theme", collection_ids: [1] },
+            removal: { forget: true, delete_file: false, delete_from_server: true },
+          },
+        }),
+      ),
     );
   });
 
@@ -201,16 +137,16 @@ describe("CollectionThemePanel theme state", () => {
 
     await fireEvent.click(await screen.findByTitle("Monitored - click to unmonitor"));
 
-    await waitFor(() => expect(cachedCollection()?.monitored).toBe(false));
+    const unmonitored = await screen.findByTitle("Unmonitored - click to monitor");
     expect(setCollectionMonitored).toHaveBeenCalledWith(
       expect.objectContaining({ body: { monitored: false } }),
     );
 
     setCollectionMonitored.mockRejectedValueOnce(new ApiError("Server unreachable", 503));
-    await fireEvent.click(screen.getByTitle("Unmonitored - click to monitor"));
+    await fireEvent.click(unmonitored);
 
     await waitFor(() => expect(toasts()).toContain("Server unreachable"));
-    expect(cachedCollection()?.monitored).toBe(false);
+    expect(unmonitored).toBeInTheDocument();
   });
 
   it("reports a theme the server refused and allows another choice", async () => {
@@ -223,7 +159,7 @@ describe("CollectionThemePanel theme state", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Select" }));
 
     await waitFor(() => expect(toasts()).toContain("Video unavailable"));
-    expect(trackQueuedCollectionJob).not.toHaveBeenCalled();
+    expect(trackQueued).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Select" })).toBeEnabled();
   });
 
@@ -236,10 +172,16 @@ describe("CollectionThemePanel theme state", () => {
     await fireEvent.input(input, { target: { value: "https://youtu.be/abc12345678" } });
     await fireEvent.click(screen.getByRole("button", { name: "Select" }));
     await waitFor(() =>
-      expect(trackQueuedCollectionJob).toHaveBeenCalledWith({
-        jobId: "job-1",
-        collectionId: 1,
+      expect(trackQueued).toHaveBeenCalledWith("job-1", {
+        asset: "theme",
+        collection_id: 1,
         title: "Star Wars",
+      }),
+    );
+    expect(setCollectionTheme).toHaveBeenCalledWith(
+      expect.objectContaining({
+        path: { collection_id: 1 },
+        body: { youtube_id: "abc12345678" },
       }),
     );
   });
@@ -253,10 +195,8 @@ describe("CollectionThemePanel theme state", () => {
           {
             server_id: 1,
             channel: "upload",
-            required: true,
             delivered: false,
             present: false,
-            checked_at: null,
           },
         ],
       }),

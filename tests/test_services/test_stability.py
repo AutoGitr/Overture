@@ -2,33 +2,27 @@
 
 lazy import asyncio
 lazy import os
-lazy import sys
 lazy import threading
 lazy import time
-lazy from collections.abc import Callable
 lazy from concurrent.futures import ThreadPoolExecutor
 lazy from io import BytesIO
 lazy from pathlib import Path
-lazy from typing import Any, override
+lazy from typing import override
 
 lazy import pytest
 lazy from PIL import Image
 
 lazy from overture.config import Settings
-lazy from overture.db.session import Database
-lazy from overture.domain import ArtStyle, ArtType, JobKind
-lazy from overture.jobs.runner import JobContext
-lazy from overture.jobs.slot import ManagedBackgroundJob
+lazy from overture.domain import ArtStyle, ArtType
 lazy from overture.services import image_workers as workers_module
 lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.utils.cache import AsyncMemoizer
 lazy from overture.utils.errors import OvertureError
 lazy from overture.utils.image import UnsupportedImageFormatError
-lazy from overture.utils.process import run_process
 lazy from overture.utils.threads import owned_thread
 lazy from overture.ws.connection_manager import ConnectionManager
-lazy from tests.conftest import FakeWebSocket
-lazy from tests.helpers.runtime_helpers import RecordingPublisher
+lazy from tests.helpers.realtime import FakeWebSocket
+lazy from tests.helpers.runtime_helpers import job_payload
 
 
 def _dead_worker(_data: bytes) -> str:
@@ -182,41 +176,6 @@ async def test_phash_pool_recycles_workers(
         await service.close()
 
 
-async def test_finalization_holds_slot_until_terminal_projection_is_saved(
-    database: Database,
-) -> None:
-    entering = asyncio.Event()
-    release = asyncio.Event()
-
-    class Publisher(RecordingPublisher):
-        @override
-        async def broadcast(
-            self,
-            event: str,
-            payload: Any = None,
-            *,
-            before_publish: Callable[[], None] | None = None,
-        ) -> None:
-            entering.set()
-            await release.wait()
-            await super().broadcast(event, payload, before_publish=before_publish)
-
-    slot = ManagedBackgroundJob(JobKind.ASSETS_ART, Publisher(), database=database)
-
-    async def run(_context: JobContext) -> None:
-        raise LookupError("unexpected")
-
-    assert slot.start_with_context(run)
-    await entering.wait()
-    assert slot.running
-    assert not slot.start_with_context(run)
-    release.set()
-    await slot.wait_idle()
-    assert slot.final_snapshot is not None
-    assert slot.final_snapshot.event == "assets.art.failed"
-    await slot.shutdown()
-
-
 async def test_memoizer_bounds_distinct_work_and_closes_cancelled_waiters() -> None:
     memoizer: AsyncMemoizer[int] = AsyncMemoizer()
     started = 0
@@ -243,12 +202,10 @@ async def test_memoizer_bounds_distinct_work_and_closes_cancelled_waiters() -> N
     )
 
 
-async def test_slow_websocket_cannot_block_publish_and_overflow_disconnects(
-    fake_websocket_factory: type[FakeWebSocket],
-) -> None:
+async def test_slow_websocket_cannot_block_publish_and_overflow_disconnects() -> None:
     closed = asyncio.Event()
 
-    class Socket(fake_websocket_factory):
+    class Socket(FakeWebSocket):
         @override
         async def send_text(self, payload: str) -> None:
             await asyncio.Event().wait()
@@ -265,57 +222,6 @@ async def test_slow_websocket_cannot_block_publish_and_overflow_disconnects(
     await asyncio.sleep(0)
     async with asyncio.timeout(1):
         for index in range(130):
-            await manager.broadcast("test", index)
+            manager.publish("job", job_payload("sync.progress", {"done": index}))
         await closed.wait()
     await manager.close()
-
-
-async def test_process_timeout_reaps_child_tree(tmp_path: Path) -> None:
-    marker = tmp_path / "child-survived"
-    child = (
-        "import pathlib,time; time.sleep(0.6); "
-        f"pathlib.Path({str(marker)!r}).touch(); time.sleep(20)"
-    )
-    parent = (
-        "import subprocess,sys,time; "
-        f"subprocess.Popen([sys.executable,'-c',{child!r}]); "
-        "print('ready',flush=True); time.sleep(20)"
-    )
-    with pytest.raises(TimeoutError):
-        await run_process([sys.executable, "-c", parent], deadline=0.25)
-    await asyncio.sleep(0.5)
-    assert not marker.exists()
-
-
-async def test_process_reaps_descendant_after_parent_exits(tmp_path: Path) -> None:
-    marker = tmp_path / "orphan-survived"
-    child = (
-        f"import pathlib,time; time.sleep(0.2); pathlib.Path({str(marker)!r}).touch()"
-    )
-    parent = (
-        "import subprocess,sys; "
-        f"subprocess.Popen([sys.executable,'-c',{child!r}], "
-        "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)"
-    )
-    result = await run_process([sys.executable, "-c", parent], deadline=3)
-    assert result.returncode == 0
-    await asyncio.sleep(0.35)
-    assert not marker.exists()
-
-
-async def test_process_drains_pipes_when_progress_delivery_fails() -> None:
-    async def fail(_line: str) -> None:
-        raise ValueError("transport failed")
-
-    result = await run_process(
-        [
-            sys.executable,
-            "-c",
-            "import sys; print('progress'); sys.stderr.write('x'*200000)",
-        ],
-        deadline=5,
-        on_line=fail,
-        capture=False,
-    )
-    assert result.returncode == 0
-    assert len(result.error_tail) <= 16 * 1024

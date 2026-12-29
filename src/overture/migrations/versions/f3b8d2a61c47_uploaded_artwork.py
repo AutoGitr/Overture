@@ -31,13 +31,3 @@ def upgrade() -> None:
         )
     with op.batch_alter_table("download_jobs") as batch:
         batch.add_column(sa.Column("upload_hash", auto_string(), nullable=True))
-
-
-def downgrade() -> None:
-    """Drop uploads; a slot selecting one keeps its file and loses the selection."""
-    with op.batch_alter_table("download_jobs") as batch:
-        batch.drop_column("upload_hash")
-    with op.batch_alter_table("art_slots") as batch:
-        batch.drop_constraint("ck_art_slots_selection", type_="check")
-        batch.drop_column("upload_hash")
-    op.execute("DELETE FROM art_slots WHERE url IS NULL AND file_hash IS NULL")

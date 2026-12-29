@@ -5,6 +5,7 @@
 
 <script lang="ts" generics="T extends string | number | boolean | null = string">
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
+  import type { Snippet } from "svelte";
   import type { SelectOption } from "../../utils/selectOptions";
   import Listbox, { type ListboxItem } from "./Listbox.svelte";
 
@@ -14,9 +15,13 @@
     options,
     id,
     label,
+    title,
     placeholder = "",
     disabled = false,
     compact = false,
+    accented = false,
+    trigger,
+    onrechoose,
   }: {
     /** The chosen option's value; one no option holds, such as `null` for none yet, shows `placeholder`. */
     value?: T | null;
@@ -26,9 +31,16 @@
     id?: string;
     /** Names the control when no external `<label for>` points to `id`. */
     label?: string;
+    title?: string;
     placeholder?: string;
     disabled?: boolean;
     compact?: boolean;
+    /** Highlights a `trigger` button, such as while the choice is not the default. */
+    accented?: boolean;
+    /** What a small button shows in place of a field with the chosen label. */
+    trigger?: Snippet;
+    /** Answers choosing the option already chosen, which otherwise changes nothing. */
+    onrechoose?: () => void;
   } = $props();
 
   const listId = $props.id();
@@ -98,9 +110,9 @@
       return;
     }
     open = false;
-    if (option.value === value) return;
+    if (option.value === value) onrechoose?.();
     // A function binding may decline the value, so the shown one is re-read.
-    if (option.choose) option.choose();
+    else if (option.choose) option.choose();
     else value = option.value;
   }
 
@@ -109,20 +121,23 @@
     else show(step);
   }
 
-  /** Highlights the next option whose label starts with what was just typed. */
-  function typeahead(key: string) {
+  /** Highlights the next option whose label starts with what was just typed; false when none does. */
+  function typeahead(key: string): boolean {
     clearTimeout(typedTimer);
     typedTimer = setTimeout(() => (typed = ""), TYPEAHEAD_RESET_MS);
     typed += key.toLocaleLowerCase();
     // Pressing one letter again steps through the options it starts.
     const repeated = typed === typed.charAt(0).repeat(typed.length);
     const prefix = repeated ? typed.charAt(0) : typed;
-    if (!open) show();
-    const from = repeated ? activeIndex + 1 : Math.max(activeIndex, 0);
+    const current = open ? activeIndex : selectedIndex;
+    const from = repeated ? current + 1 : Math.max(current, 0);
     const found = nextEnabled(from, 1, (option) =>
       option.label.toLocaleLowerCase().startsWith(prefix),
     );
-    if (found >= 0) active = found;
+    if (found < 0) return false;
+    if (!open) show();
+    active = found;
+    return true;
   }
 
   /** Answers a key that moves through, picks from or closes the list; false for any other. */
@@ -164,9 +179,15 @@
       event.preventDefault();
       // Escape closes the list, not the popup it sits in.
       if (event.key === "Escape") event.stopPropagation();
-    } else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    } else // A key a closed list has no use for is left to the page's shortcuts.
+    if (
+      event.key.length === 1 &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      (typeahead(event.key) || open)
+    ) {
       event.preventDefault();
-      typeahead(event.key);
     }
   }
 </script>
@@ -181,10 +202,11 @@
   <button
     type="button"
     role="combobox"
-    class="trigger"
+    class={trigger ? ["icon-trigger", { accented }] : "trigger"}
     bind:this={button}
     {id}
     {disabled}
+    {title}
     aria-label={label}
     aria-haspopup="listbox"
     aria-expanded={open}
@@ -193,8 +215,12 @@
     onclick={() => (open ? (open = false) : show())}
     {onkeydown}
   >
-    <span class={["truncate", { placeholder: shown === null }]}>{shown ?? placeholder}</span>
-    <ChevronDown size={14} class="chevron" />
+    {#if trigger}
+      {@render trigger()}
+    {:else}
+      <span class={["truncate", { placeholder: shown === null }]}>{shown ?? placeholder}</span>
+      <ChevronDown size={14} class="chevron" />
+    {/if}
   </button>
   {#if showing}
     <Listbox
@@ -205,7 +231,6 @@
       active={activeIndex}
       anchor={button}
       onchoose={choose}
-      onclose={() => (open = false)}
     />
   {/if}
 </div>
@@ -258,6 +283,37 @@
 
   .placeholder {
     color: var(--text-tertiary);
+  }
+
+  /* A parent that sets the button into a field gives it the field's shape. */
+  .icon-trigger {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    height: 100%;
+    padding: var(--space-2);
+    background: transparent;
+    border: var(--border-subtle);
+    border-width: var(--select-border-width, 1px);
+    border-radius: var(--select-radius, var(--radius-sm));
+    color: var(--text-tertiary);
+    cursor: pointer;
+    font-size: var(--text-xs);
+    white-space: nowrap;
+
+    &.accented {
+      color: var(--accent);
+      background: var(--accent-muted);
+      border-color: var(--accent);
+    }
+
+    @media (hover: hover) {
+      &:hover {
+        color: var(--accent);
+        background: var(--accent-muted);
+        border-color: var(--accent);
+      }
+    }
   }
 
   .trigger :global(.chevron) {

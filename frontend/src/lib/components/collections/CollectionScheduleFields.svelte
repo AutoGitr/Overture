@@ -1,9 +1,9 @@
 <script module lang="ts">
   import { TEXT_LIMITS } from "../../../generated/settings";
-  import type { ScheduleData } from "../../features/collections/collectionFormShared.svelte";
 </script>
 
 <script lang="ts">
+  import type { CollectionDefaults } from "../../../generated/rest/types.gen";
   import type { InPlace } from "../../utils/draft.svelte";
   import FieldRow from "../ui/FieldRow.svelte";
   import InheritedSelect from "./InheritedSelect.svelte";
@@ -14,9 +14,9 @@
     level,
     defaults,
   }: {
-    policy: InPlace<ScheduleData>;
+    policy: InPlace<Partial<CollectionDefaults>>;
     level: PolicyLevel;
-    defaults?: ScheduleData;
+    defaults?: Partial<CollectionDefaults>;
   } = $props();
   let policy = $derived(edited.current);
 

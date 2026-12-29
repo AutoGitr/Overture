@@ -14,7 +14,7 @@
   hash that ``--update`` moves to the default branch's latest commit.
 - ``local``: written for Overture and edited in place in ``.agents/skills``.
 
-Skills install into ``.agents/skills`` and are mirrored into ``.claude/skills``;
+Skills install into ``.agents/skills``, where ``.claude/skills`` links to each;
 subagents install into ``.claude/agents``. Both skill directories hold exactly
 the listed skills. ``--check`` verifies everything without writing or using
 the network.
@@ -38,6 +38,8 @@ ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / ".agents" / "skills.json"
 SKILLS = ROOT / ".agents" / "skills"
 CLAUDE_SKILLS = ROOT / ".claude" / "skills"
+#: Where the skills are, as a link beside Claude Code's own names them.
+CLAUDE_TO_SKILLS = Path("../../.agents/skills")
 CLAUDE_AGENTS = ROOT / ".claude" / "agents"
 NODE_MODULES = ROOT / "frontend" / "node_modules"
 
@@ -78,9 +80,7 @@ def _same(left: Path, right: Path) -> bool:
 
 def _remove(path: Path) -> None:
     """Delete a file, a directory, or a link without following it."""
-    if path.is_junction():
-        path.rmdir()
-    elif path.is_dir() and not path.is_symlink():
+    if path.is_dir() and not path.is_symlink():
         shutil.rmtree(path)
     else:
         path.unlink(missing_ok=True)
@@ -202,6 +202,11 @@ def _problem(name: str, entry: Entry, target: Path) -> str | None:
     return None
 
 
+def _linked(name: str) -> bool:
+    link = CLAUDE_SKILLS / name
+    return link.is_symlink() and link.readlink() == CLAUDE_TO_SKILLS / name
+
+
 def _unlisted(names: set[str]) -> list[Path]:
     return [
         path
@@ -219,14 +224,9 @@ def _check(entries: list[tuple[str, Entry, Path]], names: set[str]) -> int:
         if (problem := _problem(name, entry, target))
     ]
     problems += [
-        f"{name} differs between .agents/skills and .claude/skills"
+        f".claude/skills/{name} is not a link to ../../.agents/skills/{name}"
         for name in sorted(names)
-        if (SKILLS / name).exists() and not _same(SKILLS / name, CLAUDE_SKILLS / name)
-    ]
-    problems += [
-        f"{name} comes from a package, so .gitignore must list .claude/skills/{name}"
-        for name, entry, _ in entries
-        if name in names and _from_package(entry) and not _ignored(CLAUDE_SKILLS / name)
+        if not _linked(name)
     ]
     problems += [
         f"{path.relative_to(ROOT).as_posix()} is not listed in skills.json"
@@ -272,8 +272,9 @@ def main() -> int:
     for path in _unlisted(names):
         _remove(path)
     for name in names:
-        if not _same(SKILLS / name, CLAUDE_SKILLS / name):
-            _replace(SKILLS / name, CLAUDE_SKILLS / name)
+        if not _linked(name):
+            _remove(CLAUDE_SKILLS / name)
+            (CLAUDE_SKILLS / name).symlink_to(CLAUDE_TO_SKILLS / name)
     if args.update:
         MANIFEST.write_text(
             json.dumps(manifest, indent=2) + "\n", "utf-8", newline="\n"

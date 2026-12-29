@@ -44,6 +44,9 @@ class MediaItemCopy(SQLModel, table=True):
     )
 
     id: int | None = Field(default=None, primary_key=True)
+    # Its own index beside the unique one: SQLite settles a tie by the index made
+    # last, and through ix_media_item_copies_library it reads a whole library to
+    # find a few titles' copies.
     media_item_id: int = Field(
         foreign_key="media_items.id", ondelete="CASCADE", index=True
     )
@@ -54,7 +57,6 @@ class MediaItemCopy(SQLModel, table=True):
     added_at: datetime | None = None
     #: When the server's last complete listing left it out.
     removed_at: datetime | None = None
-    verified_at: datetime | None = None
     #: Play state and rating of the account Overture uses on this server.
     plays: int | None = None
     last_played_at: datetime | None = None

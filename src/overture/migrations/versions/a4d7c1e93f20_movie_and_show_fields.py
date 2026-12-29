@@ -35,10 +35,3 @@ def upgrade() -> None:
     with op.batch_alter_table("media_items") as batch:
         batch.create_check_constraint("ck_media_items_movie_fields", _MOVIE_FIELDS)
         batch.create_check_constraint("ck_media_items_show_fields", _SHOW_FIELDS)
-
-
-def downgrade() -> None:
-    """Drop the constraints; the cleared fields of the other type stay empty."""
-    with op.batch_alter_table("media_items") as batch:
-        batch.drop_constraint("ck_media_items_show_fields", type_="check")
-        batch.drop_constraint("ck_media_items_movie_fields", type_="check")

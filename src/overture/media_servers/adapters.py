@@ -1,9 +1,10 @@
 """Normalized media-server adapter contracts."""
 
-lazy from collections.abc import Callable, Sequence
+lazy import re
+lazy from collections.abc import Iterable, Sequence
 lazy from dataclasses import dataclass, field
 lazy from datetime import date, datetime
-lazy from typing import Protocol, Self
+lazy from typing import Self
 
 lazy from overture.domain import (
     CollectionFiltering,
@@ -15,35 +16,6 @@ lazy from overture.domain import (
 lazy from overture.utils.hashing import text_digest
 
 MAX_SEASONS_PER_SHOW = 1000
-
-
-class ItemIdentity(Protocol):
-    """What a server needs to find its copy of a library item."""
-
-    @property
-    def media_type(self) -> MediaType:
-        """Whether the item is a movie or a show."""
-        ...
-
-    @property
-    def title(self) -> str:
-        """The item's title."""
-        ...
-
-    @property
-    def tmdb_id(self) -> int | None:
-        """The item's TMDB ID, if known."""
-        ...
-
-    @property
-    def tvdb_id(self) -> int | None:
-        """The item's TVDB ID, if known."""
-        ...
-
-    @property
-    def imdb_id(self) -> str | None:
-        """The item's IMDb ID, if known."""
-        ...
 
 
 def image_version(ref: str | None) -> str | None:
@@ -65,186 +37,101 @@ def video_resolution(width: int | None) -> str | None:
     return "sd"
 
 
-_LANGUAGE_NAMES: frozendict[str, str] = frozendict(
+#: Each language with its ISO-639 codes.
+_LANGUAGE_CODES: frozendict[str, str] = frozendict(
     {
-        "ar": "Arabic",
-        "ara": "Arabic",
-        "bg": "Bulgarian",
-        "bul": "Bulgarian",
-        "bn": "Bengali",
-        "ben": "Bengali",
-        "ca": "Catalan",
-        "cat": "Catalan",
-        "cs": "Czech",
-        "ces": "Czech",
-        "cze": "Czech",
-        "da": "Danish",
-        "dan": "Danish",
-        "de": "German",
-        "deu": "German",
-        "ger": "German",
-        "el": "Greek",
-        "ell": "Greek",
-        "gre": "Greek",
-        "en": "English",
-        "eng": "English",
-        "es": "Spanish",
-        "spa": "Spanish",
-        "et": "Estonian",
-        "est": "Estonian",
-        "eu": "Basque",
-        "eus": "Basque",
-        "baq": "Basque",
-        "fa": "Persian",
-        "fas": "Persian",
-        "per": "Persian",
-        "fi": "Finnish",
-        "fin": "Finnish",
-        "fr": "French",
-        "fra": "French",
-        "fre": "French",
-        "ga": "Irish",
-        "gle": "Irish",
-        "gl": "Galician",
-        "glg": "Galician",
-        "he": "Hebrew",
-        "heb": "Hebrew",
-        "hi": "Hindi",
-        "hin": "Hindi",
-        "hr": "Croatian",
-        "hrv": "Croatian",
-        "hu": "Hungarian",
-        "hun": "Hungarian",
-        "id": "Indonesian",
-        "ind": "Indonesian",
-        "is": "Icelandic",
-        "isl": "Icelandic",
-        "ice": "Icelandic",
-        "it": "Italian",
-        "ita": "Italian",
-        "ja": "Japanese",
-        "jpn": "Japanese",
-        "kn": "Kannada",
-        "kan": "Kannada",
-        "ko": "Korean",
-        "kor": "Korean",
-        "la": "Latin",
-        "lat": "Latin",
-        "lt": "Lithuanian",
-        "lit": "Lithuanian",
-        "lv": "Latvian",
-        "lav": "Latvian",
-        "ml": "Malayalam",
-        "mal": "Malayalam",
-        "mr": "Marathi",
-        "mar": "Marathi",
-        "ms": "Malay",
-        "msa": "Malay",
-        "may": "Malay",
-        "nl": "Dutch",
-        "nld": "Dutch",
-        "dut": "Dutch",
-        "no": "Norwegian",
-        "nor": "Norwegian",
-        "nb": "Norwegian",
-        "nob": "Norwegian",
-        "nn": "Norwegian",
-        "nno": "Norwegian",
-        "pa": "Punjabi",
-        "pan": "Punjabi",
-        "pl": "Polish",
-        "pol": "Polish",
-        "pt": "Portuguese",
-        "por": "Portuguese",
-        "ro": "Romanian",
-        "ron": "Romanian",
-        "rum": "Romanian",
-        "ru": "Russian",
-        "rus": "Russian",
-        "sk": "Slovak",
-        "slk": "Slovak",
-        "slo": "Slovak",
-        "sl": "Slovenian",
-        "slv": "Slovenian",
-        "sr": "Serbian",
-        "srp": "Serbian",
-        "sv": "Swedish",
-        "swe": "Swedish",
-        "ta": "Tamil",
-        "tam": "Tamil",
-        "te": "Telugu",
-        "tel": "Telugu",
-        "th": "Thai",
-        "tha": "Thai",
-        "tl": "Tagalog",
-        "tgl": "Tagalog",
-        "fil": "Filipino",
-        "tr": "Turkish",
-        "tur": "Turkish",
-        "uk": "Ukrainian",
-        "ukr": "Ukrainian",
-        "ur": "Urdu",
-        "urd": "Urdu",
-        "vi": "Vietnamese",
-        "vie": "Vietnamese",
-        "cy": "Welsh",
-        "cym": "Welsh",
-        "wel": "Welsh",
-        "zh": "Chinese",
-        "zho": "Chinese",
-        "chi": "Chinese",
+        "Arabic": "ar ara",
+        "Basque": "eu eus baq",
+        "Bengali": "bn ben",
+        "Bulgarian": "bg bul",
+        "Catalan": "ca cat",
+        "Chinese": "zh zho chi",
+        "Croatian": "hr hrv",
+        "Czech": "cs ces cze",
+        "Danish": "da dan",
+        "Dutch": "nl nld dut",
+        "English": "en eng",
+        "Estonian": "et est",
+        "Filipino": "fil",
+        "Finnish": "fi fin",
+        "French": "fr fra fre",
+        "Galician": "gl glg",
+        "German": "de deu ger",
+        "Greek": "el ell gre",
+        "Hebrew": "he heb",
+        "Hindi": "hi hin",
+        "Hungarian": "hu hun",
+        "Icelandic": "is isl ice",
+        "Indonesian": "id ind",
+        "Irish": "ga gle",
+        "Italian": "it ita",
+        "Japanese": "ja jpn",
+        "Kannada": "kn kan",
+        "Korean": "ko kor",
+        "Latin": "la lat",
+        "Latvian": "lv lav",
+        "Lithuanian": "lt lit",
+        "Malay": "ms msa may",
+        "Malayalam": "ml mal",
+        "Marathi": "mr mar",
+        "Norwegian": "no nor nb nob nn nno",
+        "Persian": "fa fas per",
+        "Polish": "pl pol",
+        "Portuguese": "pt por",
+        "Punjabi": "pa pan",
+        "Romanian": "ro ron rum",
+        "Russian": "ru rus",
+        "Serbian": "sr srp",
+        "Slovak": "sk slk slo",
+        "Slovenian": "sl slv",
+        "Spanish": "es spa",
+        "Swedish": "sv swe",
+        "Tagalog": "tl tgl",
+        "Tamil": "ta tam",
+        "Telugu": "te tel",
+        "Thai": "th tha",
+        "Turkish": "tr tur",
+        "Ukrainian": "uk ukr",
+        "Urdu": "ur urd",
+        "Vietnamese": "vi vie",
+        "Welsh": "cy cym wel",
     }
 )
+_LANGUAGE_NAMES: frozendict[str, str] = frozendict(
+    {code: name for name, codes in _LANGUAGE_CODES.items() for code in codes.split()}
+)
 _UNKNOWN_LANGUAGES = frozenset({"und", "undetermined", "unknown", "zxx"})
+#: The codecs whose name is not their identifier in capitals.
 _CODEC_LABELS: frozendict[str, str] = frozendict(
     {
-        "aac": "AAC",
         "ac-3": "AC3",
-        "ac3": "AC3",
-        "alac": "ALAC",
-        "ass": "ASS",
         "av01": "AV1",
-        "av1": "AV1",
         "avc": "H.264",
         "avc1": "H.264",
         "dca": "DTS",
         "dca-ma": "DTS",
-        "dts": "DTS",
         "dts-hd": "DTS",
         "dvb_subtitle": "DVB",
         "dvd_subtitle": "VOBSUB",
         "dvdsub": "VOBSUB",
-        "eac3": "EAC3",
         "ec-3": "EAC3",
         "eia_608": "CC",
         "eia_708": "CC",
-        "flac": "FLAC",
         "h264": "H.264",
         "h265": "HEVC",
         "hdmv_pgs_subtitle": "PGS",
-        "hevc": "HEVC",
         "hvc1": "HEVC",
-        "mlp": "MLP",
-        "mov_text": "MOV_TEXT",
-        "mp2": "MP2",
-        "mp3": "MP3",
         "mpeg2": "MPEG-2",
         "mpeg2video": "MPEG-2",
         "mpeg4": "MPEG-4",
         "msmpeg4v3": "MPEG-4",
         "opus": "Opus",
-        "pgs": "PGS",
         "pgssub": "PGS",
-        "srt": "SRT",
-        "ssa": "SSA",
         "subrip": "SRT",
         "truehd": "TrueHD",
         "tx3g": "MOV_TEXT",
         "vc1": "VC-1",
-        "vobsub": "VOBSUB",
         "vorbis": "Vorbis",
-        "vp8": "VP8",
-        "vp9": "VP9",
         "vtt": "WebVTT",
         "webvtt": "WebVTT",
     }
@@ -307,54 +194,72 @@ def audio_layout_label(layout: str | None, channels: int | None = None) -> str |
     return None
 
 
+#: What a server's labels for a stream say of it, such as a profile, a colour
+#: transfer or the title it shows. ``DOVI`` is Jellyfin's Dolby Vision, and
+#: ``smpte2084`` and ``arib-std-b67`` are the transfers of HDR10 and HLG.
+_DOLBY_VISION = re.compile(r"\bdovi|dolby ?vision")
+_HDR10_PLUS = re.compile(r"hdr10(\+|plus)")
+_HDR = re.compile(r"hdr|\bhlg\b|hyperloggamma|smpte2084|arib-std-b67")
+
+
 @dataclass(slots=True)
 class StreamMetadata:
-    """Accumulated technical stream metadata across a title's files or episodes."""
+    """What the video, audio and subtitles of a title's files or episodes are."""
 
-    audio_languages: set[str] = field(default_factory=set[str])
-    subtitle_languages: set[str] = field(default_factory=set[str])
-    video_codecs: set[str] = field(default_factory=set[str])
-    audio_codecs: set[str] = field(default_factory=set[str])
-    subtitle_codecs: set[str] = field(default_factory=set[str])
-    audio_layouts: set[str] = field(default_factory=set[str])
+    #: Every value of each of :data:`~overture.domain.STREAM_KINDS`, as Plex
+    #: names resolutions and Overture names the rest.
+    terms: dict[TermKind, set[str]] = field(default_factory=dict[TermKind, set[str]])
     hdr: bool = False
     dolby_vision: bool = False
     hdr10_plus: bool = False
     atmos: bool = False
+    #: The size and bitrate of a movie's largest file.
     file_size_bytes: int | None = None
     bitrate_kbps: int | None = None
-    seen_media: bool = False
+
+    def add(self, kind: TermKind, value: str | None) -> None:
+        """Note a value the files come in, where the server names one."""
+        if value:
+            self.terms.setdefault(kind, set()).add(value)
+
+    def record(
+        self,
+        kind: str,
+        *,
+        codec: str | None,
+        language: str | None = None,
+        layout: str | None = None,
+        labels: Iterable[str | None] = (),
+    ) -> None:
+        """Note one ``video``, ``audio`` or ``subtitle`` stream; others say nothing."""
+        name = stream_codec_label(codec)
+        text = " ".join(filter(None, labels)).casefold()
+        match kind:
+            case "video":
+                self.add(TermKind.VIDEO_CODEC, name)
+                dolby_vision = bool(_DOLBY_VISION.search(text))
+                self.dolby_vision |= dolby_vision
+                self.hdr10_plus |= bool(_HDR10_PLUS.search(text))
+                self.hdr |= dolby_vision or bool(_HDR.search(text))
+            case "audio":
+                self.add(TermKind.AUDIO_CODEC, name)
+                self.add(TermKind.AUDIO_LANGUAGE, language)
+                self.add(TermKind.AUDIO_LAYOUT, layout)
+                self.atmos |= "atmos" in text
+            case "subtitle":
+                self.add(TermKind.SUBTITLE_CODEC, name)
+                self.add(TermKind.SUBTITLE_LANGUAGE, language)
+            case _:
+                pass
 
     def merge(self, other: StreamMetadata) -> None:
-        """Merge another item's or episode's stream facts into this set."""
-        self.audio_languages |= other.audio_languages
-        self.subtitle_languages |= other.subtitle_languages
-        self.video_codecs |= other.video_codecs
-        self.audio_codecs |= other.audio_codecs
-        self.subtitle_codecs |= other.subtitle_codecs
-        self.audio_layouts |= other.audio_layouts
-        self.hdr = self.hdr or other.hdr
-        self.dolby_vision = self.dolby_vision or other.dolby_vision
-        self.hdr10_plus = self.hdr10_plus or other.hdr10_plus
-        self.atmos = self.atmos or other.atmos
-        self.seen_media = self.seen_media or other.seen_media
-
-    def apply_to(self, item: ServerItem, *, movie: bool) -> None:
-        """Write extracted stream facts onto *item*."""
-        item.audio_languages = tuple(sorted(self.audio_languages))
-        item.subtitle_languages = tuple(sorted(self.subtitle_languages))
-        item.video_codecs = tuple(sorted(self.video_codecs))
-        item.audio_codecs = tuple(sorted(self.audio_codecs))
-        item.subtitle_codecs = tuple(sorted(self.subtitle_codecs))
-        item.audio_layouts = tuple(sorted(self.audio_layouts))
-        if self.seen_media:
-            item.hdr = self.hdr
-            item.dolby_vision = self.dolby_vision
-            item.hdr10_plus = self.hdr10_plus
-            item.atmos = self.atmos
-        if movie:
-            item.file_size_bytes = self.file_size_bytes
-            item.bitrate_kbps = self.bitrate_kbps
+        """Add what the streams of another episode are."""
+        for kind, values in other.terms.items():
+            self.terms.setdefault(kind, set()).update(values)
+        self.hdr |= other.hdr
+        self.dolby_vision |= other.dolby_vision
+        self.hdr10_plus |= other.hdr10_plus
+        self.atmos |= other.atmos
 
 
 @dataclass(slots=True, frozen=True)
@@ -435,21 +340,9 @@ class ServerItem:
     labels: tuple[str, ...] = ()
     content_rating: str | None = None
     edition: str | None = None
-    #: Every resolution its video comes in, named as Plex names them: a
-    #: movie's versions, a show's episodes.
-    resolutions: tuple[str, ...] = ()
-    audio_languages: tuple[str, ...] = ()
-    subtitle_languages: tuple[str, ...] = ()
-    video_codecs: tuple[str, ...] = ()
-    audio_codecs: tuple[str, ...] = ()
-    subtitle_codecs: tuple[str, ...] = ()
-    audio_layouts: tuple[str, ...] = ()
-    hdr: bool | None = None
-    dolby_vision: bool | None = None
-    hdr10_plus: bool | None = None
-    atmos: bool | None = None
-    file_size_bytes: int | None = None
-    bitrate_kbps: int | None = None
+    #: What a movie's versions or a show's episodes are, ``None`` when the
+    #: server says nothing of them.
+    streams: StreamMetadata | None = None
     critic_rating: float | None = None
     audience_rating: float | None = None
     user_rating: float | None = None
@@ -494,6 +387,16 @@ class ServerCollection:
     #: The server's folder for the collection, where Jellyfin reads its theme.
     path: str | None = None
     added_at: datetime | None = None
+
+
+@dataclass(slots=True, frozen=True)
+class PlacedCollection:
+    """A collection just made or found on the media server."""
+
+    id: str
+    #: The server's folder for it, where Jellyfin reads its theme.
+    path: str | None = None
+    smart: bool = False
 
 
 @dataclass(slots=True, frozen=True)
@@ -559,30 +462,3 @@ class MemberWrite:
     #: How many members the write added and removed.
     added: int
     removed: int
-
-
-@dataclass(slots=True)
-class SyncItemResult:
-    """Result of syncing one server item."""
-
-    item_id: int | None
-    media_type: MediaType
-    visible_changed: bool = False
-    created: bool = False
-    #: What changed on an existing item, in words for the sync log.
-    changes: tuple[str, ...] = ()
-    #: Libraries the title was held in before, which its library may succeed.
-    left_libraries: tuple[str, ...] = ()
-
-
-#: Returns True once the caller wants the run to stop.
-type SyncStopCheck = Callable[[], bool]
-
-
-@dataclass(slots=True, frozen=True)
-class ProviderImageRequest:
-    """Provider-authenticated image request details."""
-
-    url: str
-    headers: dict[str, str]
-    params: dict[str, str] | None = None

@@ -8,9 +8,7 @@ lazy from overture.db.ledger import clear_selection, record_file, select_theme
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.settings import get_app_settings
 lazy from overture.db.session import Database
-lazy from overture.db.stored import stored_id
-lazy from overture.domain import AssetScope, JobType, ServerAsset, ThemeIdSource
-lazy from overture.schemas.common import SaveSelectionResponse, Status, StatusResponse
+lazy from overture.domain import ServerAsset, ThemeIdSource
 lazy from overture.schemas.library import ItemSelectionResponse
 lazy from overture.schemas.removal import AssetRemoval
 lazy from overture.schemas.themes import (
@@ -19,7 +17,12 @@ lazy from overture.schemas.themes import (
     ThemeSearchResponse,
     ThemeSearchResult,
 )
-lazy from overture.services.downloads.queue import DownloadQueue, JobTarget, QueuedJob
+lazy from overture.services.downloads.queue import (
+    DownloadQueue,
+    JobTarget,
+    QueuedJob,
+    selection_response,
+)
 lazy from overture.services.downloads.youtube import YouTubeResolver
 lazy from overture.services.items.completion import auto_unmonitor_completed
 lazy from overture.services.items.library import (
@@ -31,7 +34,6 @@ lazy from overture.services.local_assets.theme import refresh_theme
 lazy from overture.services.removal import AssetRemover
 lazy from overture.services.storage.assets import AssetStorage, FolderListing
 lazy from overture.utils.errors import NotFoundError, UpstreamError
-lazy from overture.utils.time import utc_now
 lazy from overture.ws.events import EventPublisher
 
 logger = logging.getLogger(__name__)
@@ -125,8 +127,10 @@ class ThemesService:
             db.add(item)
             await auto_unmonitor_completed(db, item)
             return None
-        return await self._downloads.queue_job(
-            db, JobTarget.theme(stored_id(item), youtube_id)
+        return self._downloads.queue_job(
+            db,
+            JobTarget(ServerAsset.THEME, youtube_id, media_item_id=item.id),
+            item.title,
         )
 
     async def select(self, item_id: int, youtube_id: str) -> ItemSelectionResponse:
@@ -142,23 +146,20 @@ class ThemesService:
             item = await require_item(db, item_id)
             queued = await self.record_selection(db, item, youtube_id, metadata)
 
-        await self._downloads.committed(db)
         # A queued download records the theme once it finishes; until then the
         # item is unchanged and nothing is announced.
         read = (
             await library_item_read(item_id, database=self._database)
             if queued is not None
             else await emit_library_item_upserted(
-                item_id, "themes.select", self._publisher, database=self._database
+                item_id, self._publisher, database=self._database
             )
         )
         if read is None:
             raise NotFoundError("Item not found")
-        return ItemSelectionResponse(
-            selection=SaveSelectionResponse.of(queued), item=read
-        )
+        return ItemSelectionResponse(selection=selection_response(queued), item=read)
 
-    async def remove(self, item_id: int, removal: AssetRemoval) -> StatusResponse:
+    async def remove(self, item_id: int, removal: AssetRemoval) -> None:
         """Forget an item's theme, delete its local file or the server's copy."""
         async with self._asset_storage.asset_locks.acquire(item_id):
             async with self._database.read_session() as db:
@@ -186,17 +187,19 @@ class ThemesService:
                 item = await require_item(db, item_id)
                 if removal.forget:
                     clear_selection(item, ServerAsset.THEME)
-                    await self._downloads.cancel_assets(
-                        db, AssetScope(item_id, job_type=JobType.THEME)
+                    self._downloads.cancel(
+                        db,
+                        lambda target: (
+                            target.media_item_id == item_id
+                            and target.asset is ServerAsset.THEME
+                        ),
                     )
                 if deleted:
-                    record_file(item, ServerAsset.THEME, None, at=utc_now())
+                    record_file(item, ServerAsset.THEME, None)
                 db.add(item)
-            await self._downloads.committed(db)
             await self._remover.refresh_item(
                 item, {ServerAsset.THEME} if deleted else set()
             )
         await emit_library_item_upserted(
-            item_id, "themes.remove", self._publisher, database=self._database
+            item_id, self._publisher, database=self._database
         )
-        return StatusResponse(status=Status.CLEARED)

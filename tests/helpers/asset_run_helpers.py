@@ -2,57 +2,60 @@
 
 lazy from dataclasses import dataclass, field
 lazy from pathlib import Path
-lazy from typing import Any, TypedDict, override
+lazy from typing import Any, override
 
 lazy import pytest
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.config import Settings
-lazy from overture.db.models.catalog import CatalogItem
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
 lazy from overture.db.models.settings import AppSettings
 lazy from overture.db.session import Database
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import (
     ArtType,
+    DownloadStatus,
     JobKind,
     JobOutcome,
     MediaType,
     ServerAsset,
 )
-lazy from overture.integrations.proxy import ProxyClientManager
-lazy from overture.jobs.runner import JobContext
+lazy from overture.integrations.mediux import MediuxClient
 lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.schemas.job_log import JobLogEntry
 lazy from overture.services.art.candidates import ArtCandidates, CandidatePolicy
 lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.art.matcher import ArtMatcher
 lazy from overture.services.asset_runs import run as asset_run
-lazy from overture.services.asset_runs.plan import (
-    AssetPlan,
-    Slot,
-    Target,
-    slot,
-)
+lazy from overture.services.asset_runs.plan import AssetPlan, Slot, slot
+lazy from overture.services.asset_runs.run import AssetRuns
 lazy from overture.services.asset_runs.sources import BatchFacts
 lazy from overture.services.catalog.index import CatalogIndex
-lazy from overture.services.downloads.queue import DownloadQueue
-lazy from overture.services.downloads.runner import DownloadRunner
+lazy from overture.services.downloads.queue import (
+    Download,
+    DownloadQueue,
+    JobTarget,
+    QueuedJob,
+)
+lazy from overture.services.downloads.targets import Target
 lazy from overture.services.downloads.youtube import YouTubeResolver
 lazy from overture.services.image_workers import ImageWorkers
+lazy from overture.services.local_assets.service import LocalAssets
 lazy from overture.services.schedules.store import CATALOG_SCHEDULE, save_schedule
+lazy from overture.services.servers.images import RemoteImages
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.utils.audio import ThemeAudioMetadata
 lazy from overture.utils.locks import KeyedLock
 lazy from overture.utils.phash import PHASH_HEX_LENGTH
-lazy from tests.helpers.factories import seed_asset
+lazy from tests.helpers.factories import entry_of, seed_asset
 lazy from tests.helpers.media_servers import served_item
-lazy from tests.helpers.publishers import NullEventPublisher
 lazy from tests.helpers.runtime_helpers import (
     JobProbe,
     NoopProviderRegistry,
-    make_downloads,
+    idle_downloads,
     make_local_assets,
+    quiet_candidates,
     unused,
 )
 
@@ -67,12 +70,8 @@ class Context(JobProbe):
         return [
             (event.rsplit(".", 1)[1], payload)
             for event, payload in super().events
-            if event.startswith(f"{self.context.persistence.kind.event_prefix}.")
+            if event.startswith(f"{self.slot.kind}.")
         ]
-
-
-def as_job_context(context: Context) -> JobContext:
-    return context.context
 
 
 def progress_logs(context: Context) -> list[str]:
@@ -101,60 +100,50 @@ def planned_event(context: Context) -> dict[str, Any]:
     return planned
 
 
-class RunDownloads(TypedDict):
-    """The download collaborators an Assets run takes, over one asset storage."""
-
-    downloads: DownloadQueue
-    asset_locks: KeyedLock[int | str]
-    provider_registry: ProviderRegistry
-
-
-def make_run_workers(
+def make_asset_runs(
     *,
     app_config: Settings,
     database: Database,
-    provider: object | None = None,
+    provider_registry: ProviderRegistry | None = None,
+    downloads: DownloadQueue | None = None,
+    asset_locks: KeyedLock[int | str] | None = None,
+    local_assets: LocalAssets | None = None,
+    art_matcher: ArtMatcher | None = None,
     collection_art: CollectionArtService | None = None,
-) -> tuple[RunDownloads, DownloadRunner]:
-    """Return a run's download collaborators and the runner working their queue."""
-    registry = NoopProviderRegistry(provider)
-    storage = AssetStorage(app_config=app_config)
-    queue, runner = make_downloads(
-        NullEventPublisher(),
-        provider_registry=registry,
-        asset_storage=storage,
-        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
-        image_clients=unused(ProxyClientManager),
-        youtube_resolver=unused(YouTubeResolver),
-        app_config=app_config,
-        database=database,
-        collection_art=collection_art,
-    )
-    return (
-        RunDownloads(
-            downloads=queue,
-            asset_locks=storage.asset_locks,
-            provider_registry=registry,
+    mediux: MediuxClient | None = None,
+    youtube_resolver: Any | None = None,
+) -> AssetRuns:
+    """Assets runs over a queue no worker runs, asking what a test hands in."""
+    return AssetRuns(
+        downloads=downloads or idle_downloads(),
+        asset_locks=asset_locks or KeyedLock[int | str](),
+        provider_registry=provider_registry or NoopProviderRegistry(),
+        local_assets=local_assets
+        or make_local_assets(app_config=app_config, database=database),
+        art_matcher=art_matcher or unused(ArtMatcher),
+        collection_art=collection_art or unused(CollectionArtService),
+        candidates=quiet_candidates(
+            app_config=app_config, database=database, mediux=mediux
         ),
-        runner,
-    )
-
-
-def make_run_downloads(
-    *,
-    app_config: Settings,
-    database: Database,
-    provider: object | None = None,
-    collection_art: CollectionArtService | None = None,
-) -> RunDownloads:
-    """Return a run's download collaborators, with no worker running the queue."""
-    downloads, _ = make_run_workers(
+        youtube_resolver=youtube_resolver or unused(YouTubeResolver),
         app_config=app_config,
         database=database,
-        provider=provider,
-        collection_art=collection_art,
     )
-    return downloads
+
+
+def record_downloads(monkeypatch: pytest.MonkeyPatch) -> list[JobTarget]:
+    """Have a run's downloads end as they are queued, and return what they are for."""
+    queue = idle_downloads()
+    targets: list[JobTarget] = []
+
+    async def record(target: Target, job: JobTarget, **_kwargs: object) -> QueuedJob:
+        targets.append(job)
+        download = Download(job, target.label, waited_on=False)
+        queue.end(download, DownloadStatus.COMPLETED)
+        return QueuedJob(download, created=True)
+
+    monkeypatch.setattr(asset_run, "queue_download", record)
+    return targets
 
 
 def art_matcher(*, app_config: Settings, database: Database) -> ArtMatcher:
@@ -167,42 +156,23 @@ def art_matcher(*, app_config: Settings, database: Database) -> ArtMatcher:
         ),
         provider_registry=provider_registry,
         candidates=unused(ArtCandidates),
-        image_clients=unused(ProxyClientManager),
-        app_config=app_config,
+        images=unused(RemoteImages),
         database=database,
         compare_concurrency=2,
     )
 
 
-class RecordingStamper:
-    """Captures the owners a run stamps instead of writing to the database."""
+def record_checked(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Return the IDs of the titles and collections a run records as checked."""
+    checked: list[int] = []
 
-    def __init__(self) -> None:
-        self.checked: list[int] = []
+    async def record(targets: list[Target], **_kwargs: object) -> None:
+        checked.extend(
+            stored_id(target.collection or target.title) for target in targets
+        )
 
-    async def add(
-        self,
-        *,
-        item_id: int | None = None,
-        collection_id: int | None = None,
-        **_season: int | None,
-    ) -> None:
-        checked = item_id if item_id is not None else collection_id
-        if checked is not None:
-            self.checked.append(checked)
-
-    async def flush(self) -> None:
-        pass
-
-
-def bind_stamper(monkeypatch: pytest.MonkeyPatch) -> RecordingStamper:
-    stamper = RecordingStamper()
-
-    def _factory(*_args: object, **_kwargs: object) -> RecordingStamper:
-        return stamper
-
-    monkeypatch.setattr(asset_run, "CheckedStamper", _factory)
-    return stamper
+    monkeypatch.setattr(asset_run, "record_checks", record)
+    return checked
 
 
 @dataclass(frozen=True, slots=True)
@@ -246,7 +216,7 @@ def use_targets(
         return targets, facts
 
     monkeypatch.setattr(asset_run, "plan_run", planned)
-    monkeypatch.setattr(asset_run, "_load", loaded)
+    monkeypatch.setattr("overture.services.asset_runs.run._Run._load", loaded)
 
 
 def use_art_work(monkeypatch: pytest.MonkeyPatch, work: ArtRunWork) -> None:
@@ -290,10 +260,8 @@ async def disable_catalog(session: AsyncSession) -> None:
 
 
 def public_index(item_id: int, **fields: Any) -> CatalogIndex:
-    """Build an index holding one catalog row for *item_id*."""
-    return CatalogIndex(
-        {item_id: CatalogItem(id=99, media_type=MediaType.MOVIE, **fields)}, {}
-    )
+    """Build an index holding one catalog entry for *item_id*."""
+    return CatalogIndex({item_id: entry_of(**fields)})
 
 
 def movie_item(

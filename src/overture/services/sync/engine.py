@@ -1,21 +1,21 @@
 """SyncEngine - synchronises media library with the configured Media Server."""
 
+lazy import asyncio
 lazy import logging
 lazy import time
-lazy from collections.abc import Callable, Coroutine
+lazy from collections import Counter
 lazy from dataclasses import dataclass, field
 lazy from datetime import datetime, timedelta
 lazy from pathlib import Path
-lazy from typing import Any
 
 lazy from overture.config import Settings
+lazy from overture.db.models.saved_schedule import SavedSchedule
 lazy from overture.db.session import Database
-lazy from overture.domain import JobKind, JobOutcome, LifecycleStatus, ScheduleKind
+lazy from overture.domain import JobKind, JobOutcome
 lazy from overture.integrations.tmdb import TMDBClient
-lazy from overture.jobs.gate import LibraryGate, WaitReporter
 lazy from overture.jobs.progress_log import OutcomeCounts
-lazy from overture.jobs.runner import JobContext
-lazy from overture.jobs.slot import ManagedBackgroundJob
+lazy from overture.jobs.registry import Jobs, WaitReporter
+lazy from overture.jobs.runner import JobBody, ManagedJob
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.media_servers.registry import Provider, ProviderRegistry
 lazy from overture.schemas.common import StatusResponse
@@ -24,29 +24,19 @@ lazy from overture.schemas.sync import (
     IncrementalSyncState,
     SyncRunRequest,
     SyncScheduleConfig,
-    SyncScheduleResponse,
 )
 lazy from overture.services.downloads.catalog import (
-    QueuedDownloads,
     queue_overturedb_downloads_for_items,
 )
 lazy from overture.services.downloads.queue import DownloadQueue
+lazy from overture.services.items.library import emit_library_items_upserted
 lazy from overture.services.local_assets.service import LocalAssets
-lazy from overture.services.schedules.named import (
-    Attribution,
-    NamedSchedule,
-    NamedSchedules,
-    ScheduleRunResult,
-    job_run_summary,
-)
-lazy from overture.services.schedules.scheduler import SchedulerService
+lazy from overture.services.schedules.runs import ScheduleRunResult, job_run_summary
 lazy from overture.services.servers.copies import ServerCopies
 lazy from overture.services.sync.collection_sync import CollectionSync
-lazy from overture.services.sync.reconciler import LibraryReconciler, ServerTurn
-lazy from overture.services.sync.runner import CollectionGroupRunner
-lazy from overture.services.sync.runner import run_sync as _run_sync
+lazy from overture.services.sync.reconciler import LibraryReconciler, ServerRun
+lazy from overture.services.sync.runner import CollectionGroupRunner, FullSync
 lazy from overture.services.sync.tmdb_enrichment import TmdbEnrichment
-lazy from overture.services.sync.tmdb_seasons import TmdbSeasonSync
 lazy from overture.utils.errors import OvertureError
 lazy from overture.utils.failures import EXPECTED_ERRORS, failure_reason
 lazy from overture.utils.locks import KeyedLock
@@ -77,12 +67,13 @@ class _PollTally:
 
     counts: OutcomeCounts = field(default_factory=OutcomeCounts)
     created: list[int] = field(default_factory=list[int])
-    queued: QueuedDownloads = field(default_factory=QueuedDownloads)
+    #: The downloads queued, and the titles whose downloads could not be.
+    queued: Counter[JobOutcome] = field(default_factory=Counter[JobOutcome])
     unreachable: int = 0
 
     def errors(self) -> int:
         """Items that failed and downloads that failed to queue."""
-        return self.counts.targets[JobOutcome.ERROR] + self.queued.errors
+        return self.counts.targets[JobOutcome.ERROR] + self.queued[JobOutcome.ERROR]
 
     def summary(self, duration: float) -> ScheduleRunSummary:
         """Log the poll, then sum it up for its schedule."""
@@ -93,22 +84,21 @@ class _PollTally:
         # library, queued downloads or hit errors is worth reading.
         logger.log(
             logging.INFO
-            if added or updated or self.queued.total or errors
+            if added or updated or self.queued or errors
             else logging.DEBUG,
             "Incremental sync finished in %s - added %d, updated %d, unchanged %d, "
-            "errors %d; queued %d artwork and %d theme downloads (%d failed to queue)",
+            "errors %d; queued %d downloads (%d titles failed to queue)",
             format_duration(duration),
             added,
             updated,
             targets[JobOutcome.UNCHANGED],
             targets[JobOutcome.ERROR],
-            self.queued.art,
-            self.queued.themes,
-            self.queued.errors,
+            self.queued[JobOutcome.QUEUED],
+            self.queued[JobOutcome.ERROR],
         )
         counts = {
             "added": len(self.created),
-            "queued": self.queued.total,
+            "queued": self.queued[JobOutcome.QUEUED],
             "failed": errors,
         }
         return ScheduleRunSummary(
@@ -119,7 +109,7 @@ class _PollTally:
 
 
 class SyncEngine:
-    """Owns the sync slot, its saved schedules, and full and incremental runs."""
+    """Runs syncs by hand or as a schedule says: full ones and polls for new media."""
 
     def __init__(
         self,
@@ -127,9 +117,8 @@ class SyncEngine:
         downloads: DownloadQueue,
         asset_locks: KeyedLock[int | str],
         provider_registry: ProviderRegistry,
-        scheduler: SchedulerService,
         publisher: EventPublisher,
-        library_gate: LibraryGate,
+        jobs: Jobs,
         local_assets: LocalAssets,
         app_config: Settings,
         database: Database,
@@ -138,98 +127,64 @@ class SyncEngine:
         groups: CollectionGroupRunner,
         server_copies: ServerCopies,
     ) -> None:
-        self._groups = groups
         self._database = database
-        self._config_dir = config_dir
-        self._library_gate = library_gate
+        self._publisher = publisher
+        self.jobs = jobs
         self.downloads = downloads
         self._asset_locks = asset_locks
         self.provider_registry = provider_registry
-        self._tmdb_seasons = TmdbSeasonSync(
-            app_config=app_config,
-            database=database,
-            tmdb_client=tmdb_client,
-            publisher=publisher,
-        )
         self._enrichment = TmdbEnrichment(
             app_config=app_config, database=database, tmdb_client=tmdb_client
-        )
-        self._collections = CollectionSync(
-            publisher=publisher,
-            database=database,
-            downloads=downloads,
-            asset_locks=self._asset_locks,
-            provider_registry=provider_registry,
-            checks=server_copies,
         )
         self.reconciler = LibraryReconciler(
             publisher=publisher,
             local_assets=local_assets,
             downloads=downloads,
+            asset_locks=asset_locks,
             app_config=app_config,
             database=database,
         )
-        self.job = ManagedBackgroundJob(JobKind.SYNC, publisher, database=database)
-        self.schedules = NamedSchedules(
-            ScheduleKind.SYNC,
-            config_model=SyncScheduleConfig,
-            response_model=SyncScheduleResponse,
-            run=self._run_schedule,
-            scheduler=scheduler,
-            publisher=publisher,
-            app_config=app_config,
-            database=database,
+        self._full = FullSync(
+            provider_registry=provider_registry,
+            reconciler=self.reconciler,
+            enrichment=self._enrichment,
+            collections=CollectionSync(
+                publisher=publisher,
+                database=database,
+                downloads=downloads,
+                asset_locks=asset_locks,
+                provider_registry=provider_registry,
+                checks=server_copies,
+            ),
+            groups=groups,
+            config_dir=config_dir,
         )
+        #: Held by whichever reconciles the library: a full sync or a poll.
+        self._turn = asyncio.Lock()
 
-    async def start(self) -> None:
-        """Register the saved schedules."""
-        await self.schedules.start()
-
-    async def stop(self) -> None:
-        """Stop scheduled runs and the running sync."""
-        await self.schedules.stop()
-        await self.job.shutdown()
-        logger.debug("Sync stopped")
-
-    async def _run_schedule(
-        self,
-        schedule: NamedSchedule[SyncScheduleConfig],
-        report: WaitReporter,
-        attribution: Attribution,
+    async def run_schedule(
+        self, saved: SavedSchedule, report: WaitReporter, name: str | None
     ) -> ScheduleRunResult:
-        """Run one saved schedule in the sync slot once the slot is free.
+        """Run one saved schedule once nothing it conflicts with is running.
 
-        A full sync also waits for Assets, Renamer and Audit to finish; polling
-        only adds items, so it shares the library with them.
+        A full sync waits for Assets, Renamer and Audit to finish; polling only
+        adds items, so it shares the library with them.
         """
-        config = schedule.config
+        config = SyncScheduleConfig.model_validate(saved.payload)
         if config.mode == "full":
-            await self._library_gate.run(
-                "sync",
-                self.job,
-                attribution(self._full_sync(config)),
-                report=report,
+            ended = await self.jobs.run(
+                JobKind.SYNC, self._full_sync(config), schedule=name, report=report
             )
-            final = self.job.final_snapshot
-            summary = job_run_summary([final], _FULL_SYNC_COUNTERS)
-            await self.job.retire_result(final)
-            return ScheduleRunResult(summary)
+            return ScheduleRunResult(job_run_summary([ended], _FULL_SYNC_COUNTERS))
 
-        state = IncrementalSyncState.model_validate(schedule.state)
-        polled: list[tuple[IncrementalSyncState | None, ScheduleRunSummary]] = []
-
-        async def poll(context: JobContext) -> None:
-            await context.publish_lifecycle(LifecycleStatus.STARTED, quiet=True)
-            polled.append(await self._poll_new_media(config, state))
-            await context.publish_lifecycle(LifecycleStatus.COMPLETED, quiet=True)
-
-        if self.job.running:
-            report(self.job.name)
-        await self.job.run_when_idle(poll, on_start=lambda _task: report(None))
-        # Like any run it replaces the previous result, and as a scheduled one
-        # it leaves none: its schedule reports what it did.
-        await self.job.retire_result(self.job.final_snapshot)
-        [(advanced, summary)] = polled
+        # A poll is no run of its own: its schedule reports what it did.
+        if self._turn.locked():
+            report(JobKind.SYNC.label)
+        async with self._turn:
+            report(None)
+            advanced, summary = await self._poll_new_media(
+                config, IncrementalSyncState.model_validate(saved.state)
+            )
         return ScheduleRunResult(
             summary, None if advanced is None else advanced.model_dump(mode="json")
         )
@@ -259,14 +214,20 @@ class SyncEngine:
                 )
                 checkpoints[provider.server_id] = now
                 continue
-            turn = ServerTurn(provider.server_id, frozenset(server_order[:position]))
             if await self._poll_server(
-                provider, since - POLL_OVERLAP, turn, config, tally
+                provider,
+                since - POLL_OVERLAP,
+                frozenset(server_order[:position]),
+                config,
+                tally,
             ):
                 checkpoints[provider.server_id] = now
         # New titles get their TMDB facts immediately, so criteria match them before
         # the next full sync.
-        await self._enrichment.read_new(tally.created)
+        if await self._enrichment.read_new(tally.created):
+            await emit_library_items_upserted(
+                tally.created, self._publisher, database=self._database
+            )
         summary = tally.summary(max(0.0, time.monotonic() - start_time))
         advanced = IncrementalSyncState(checkpoints=checkpoints)
         return (None if advanced == state else advanced), summary
@@ -275,7 +236,7 @@ class SyncEngine:
         self,
         provider: Provider,
         since: datetime,
-        turn: ServerTurn,
+        earlier: frozenset[int],
         config: SyncScheduleConfig,
         tally: _PollTally,
     ) -> bool:
@@ -294,12 +255,14 @@ class SyncEngine:
                 since=since, library_ids=config.library_ids or None
             ):
                 await self.reconciler.fill_deferred_credits(provider, recent_items)
-                stats = await self.reconciler.sync_recent(
-                    recent_items, turn, report=tally.counts.report
+                run = ServerRun(provider.server_id, tally.counts.report, earlier)
+                await self.reconciler.reconcile(recent_items, run)
+                await emit_library_items_upserted(
+                    run.claimed, self._publisher, database=self._database
                 )
-                tally.created.extend(stats.created_item_ids)
+                tally.created.extend(run.created)
                 tally.queued += await queue_overturedb_downloads_for_items(
-                    stats.created_item_ids,
+                    run.created,
                     include_art=config.download_overturedb_art,
                     theme_order=config.download_themes,
                     downloads=self.downloads,
@@ -326,25 +289,14 @@ class SyncEngine:
             ConflictError: While Assets, Renamer or Audit is running.
         """
         return StatusResponse.start(
-            started=self._library_gate.start("sync", self.job, self._full_sync(body))
+            started=self.jobs.start(JobKind.SYNC, self._full_sync(body))
         )
 
-    def _full_sync(
-        self, body: SyncRunRequest | SyncScheduleConfig
-    ) -> Callable[[JobContext], Coroutine[Any, Any, None]]:
-        """Return the job body for one full sync; no libraries means every one."""
-        return lambda context: _run_sync(
-            context,
-            library_ids=body.library_ids or None,
-            items=body.items,
-            include_collections=body.include_collections,
-            collection_groups=body.collection_groups,
-            collection_ids=body.collection_ids,
-            provider_registry=self.provider_registry,
-            reconciler=self.reconciler,
-            config_dir=self._config_dir,
-            tmdb_seasons=self._tmdb_seasons,
-            enrichment=self._enrichment,
-            collections=self._collections,
-            groups=self._groups,
-        )
+    def _full_sync(self, body: SyncRunRequest) -> JobBody:
+        """Return the job body for the full sync *body* asks for."""
+
+        async def full_sync(job: ManagedJob) -> None:
+            async with self._turn:
+                await self._full.run(job, body)
+
+        return full_sync

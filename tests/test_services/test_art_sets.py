@@ -48,7 +48,6 @@ class Saving(ArtService):
     def __init__(self) -> None:
         self.saved: dict[int, list[ArtChoice]] = {}
         self.failing: set[int] = set()
-        self.collections = self.saved_collections = SavingCollections()
 
     @override
     async def save_each(
@@ -86,7 +85,12 @@ class SavingCollections(CollectionArtService):
 
     @override
     async def save(
-        self, collection_id: int, art_type: ArtType, body: SaveCollectionArtRequest
+        self,
+        collection_id: int,
+        art_type: ArtType,
+        body: SaveCollectionArtRequest,
+        *,
+        wait: bool = False,
     ) -> StatusResponse:
         if art_type in self.failing:
             raise UnavailableError("the server is down")
@@ -103,12 +107,18 @@ class Work:
 
 
 def _work(fake: FakeMediux, database: Database) -> Work:
-    art = Saving()
+    art, collections = Saving(), SavingCollections()
     unstored = SavingUnstored()
     return Work(
-        ArtSets(database=database, mediux=fake.client, art=art, tmdb_items=unstored),
+        ArtSets(
+            database=database,
+            mediux=fake.client,
+            art=art,
+            collection_art=collections,
+            tmdb_items=unstored,
+        ),
         art,
-        art.saved_collections,
+        collections,
         unstored,
     )
 
@@ -225,7 +235,6 @@ async def test_a_set_without_the_title_or_that_is_gone_is_not_found(
             server_item_id="c",
             media_type=MediaType.MOVIE,
             title="Saga",
-            last_synced_at=utc_now(),
         ),
     )
     fake = _dark_on_mediux()
@@ -264,7 +273,6 @@ async def _saga(session: AsyncSession) -> None:
         media_type=MediaType.MOVIE,
         title="Saga",
         tmdb_collection_id=10,
-        last_synced_at=utc_now(),
     )
     movies: list[MediaItem] = [
         served_item(

@@ -15,16 +15,6 @@ describe("serverClock", () => {
     expect(serverClock.isoNow()).toBe("2026-06-02T10:00:02.000Z");
   });
 
-  it("ignores an unreadable server time", () => {
-    vi.useFakeTimers({ now: Date.parse("2026-06-02T10:00:00Z"), toFake: ["Date", "performance"] });
-
-    serverClock.restart("2026-06-02T09:00:00Z");
-    serverClock.restart("invalid");
-    serverClock.observe("invalid");
-
-    expect(serverClock.now).toBe(Date.parse("2026-06-02T09:00:00Z"));
-  });
-
   it("keeps elapsed time steady when the browser wall clock changes", () => {
     vi.useFakeTimers({ now: Date.parse("2026-06-02T10:00:00Z"), toFake: ["Date", "performance"] });
     serverClock.restart("2026-06-02T10:00:00Z");

@@ -1,6 +1,5 @@
 """Nullable defaults for the collections in one group."""
 
-lazy from datetime import datetime
 lazy from typing import Any, ClassVar
 
 lazy from sqlmodel import JSON, Field, Relationship, UniqueConstraint
@@ -21,7 +20,6 @@ class CollectionGroup(PolicyOverrides, table=True):
     #: A ``CollectionGenerator`` that makes the group a collection set.
     generator: dict[str, Any] | None = Field(default=None, sa_type=JSON)
     #: When the set last created and updated its collections.
-    generated_at: datetime | None = None
     #: An empty collection titled after the group heads its collections.
     separator: bool = Field(default=False, nullable=False)
 

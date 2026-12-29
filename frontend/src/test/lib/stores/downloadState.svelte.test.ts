@@ -1,6 +1,7 @@
 import { flushSync } from "svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DownloadJobEvent, DownloadStatus } from "../../../generated/ws";
+import type { DownloadEvent, DownloadStatus } from "../../../generated/rest/types.gen";
+import { itemDownload } from "../../helpers/fixtures";
 import { downloadStageLabel, downloadState } from "../../../lib/stores/downloadState.svelte";
 import { libraryGate } from "../../../lib/stores/libraryGate.svelte";
 import { OPERATIONS } from "../../../lib/stores/operations";
@@ -13,125 +14,93 @@ function itemEvent(
   id: string,
   mediaItemId: number,
   status: DownloadStatus,
-  { percent = null, title = "Alien", jobType = "art", error = null }: ItemEventOptions = {},
-): DownloadJobEvent {
-  return {
-    percent,
-    stage: null,
-    step: null,
-    steps: null,
-    unchanged: false,
-    job: {
-      id,
-      kind: "download",
-      status,
-      target: {
-        target_type: "item",
-        source: null,
-        media_item_id: mediaItemId,
-        title,
-        job_type: jobType,
-        art_type: jobType === "art" ? "poster" : null,
-        season_id: null,
-      },
-      error,
-    },
-  };
+  { title = "Alien", asset = "poster", ...overrides }: ItemEventOptions = {},
+): DownloadEvent {
+  const event = itemDownload(id, mediaItemId, status, overrides);
+  return { ...event, target: { ...event.target, asset, title } };
 }
 
-type ItemEventOptions = {
-  percent?: number | null;
+/** An event of the theme download of a collection called Star Wars. */
+function collectionEvent(id: string, status: DownloadStatus): DownloadEvent {
+  return itemDownload(id, 1, status, {
+    target: {
+      asset: "theme",
+      media_item_id: null,
+      season_id: null,
+      collection_id: 1,
+      title: "Star Wars",
+      source: "YouTube",
+    },
+  });
+}
+
+type ItemEventOptions = Partial<DownloadEvent> & {
   title?: string;
-  jobType?: "art" | "theme";
-  error?: { message: string } | null;
+  asset?: "poster" | "theme";
 };
+
+/** Track a poster download this client queued for item 10. */
+function track(jobId: string): void {
+  downloadState.trackQueued(jobId, { asset: "poster", media_item_id: 10 });
+}
+
+function trackCollection(jobId: string): void {
+  downloadState.trackQueued(jobId, { asset: "theme", collection_id: 1, title: "Star Wars" });
+}
 
 describe("downloadState", () => {
   beforeEach(() => downloadState.replaceSnapshot([]));
 
   it("tracks a running job's progress and drops it once finished", () => {
     downloadState.replaceSnapshot([itemEvent("job-1", 10, "started")]);
-    downloadState.handleProgress({
+    downloadState.apply({
       ...itemEvent("job-1", 10, "progress", { percent: 70 }),
       stage: "writing",
     });
 
     expect(downloadState.activeCount).toBe(1);
-    expect(downloadState.isDownloadingType(10, "art", "poster")).toBe(true);
+    expect(downloadState.isDownloading(10, "poster")).toBe(true);
     expect(downloadState.getJobsForItem(10)[0]).toMatchObject({
       title: "Alien",
       percent: 70,
       stage: "writing",
     });
 
-    downloadState.handleFinished(itemEvent("job-1", 10, "completed"));
+    downloadState.apply(itemEvent("job-1", 10, "completed"));
 
     expect(downloadState.activeCount).toBe(0);
   });
 
   it("announces a collection theme once its download completes", () => {
-    const target = {
-      target_type: "collection",
-      job_type: "collection_theme",
-      art_type: null,
-      source: null,
-      collection_id: 1,
-      title: "Star Wars",
-    } as const;
-    const event = (id: string, status: DownloadStatus): DownloadJobEvent => ({
-      percent: null,
-      stage: null,
-      step: null,
-      steps: null,
-      unchanged: false,
-      job: { id, kind: "download", status, target, error: null },
-    });
     for (const jobId of ["cancelled", "completed"]) {
-      downloadState.trackQueuedCollectionJob({ jobId, collectionId: 1, title: "Star Wars" });
+      trackCollection(jobId);
     }
 
-    downloadState.handleFinished(event("cancelled", "cancelled"));
+    downloadState.apply(collectionEvent("cancelled", "cancelled"));
     expect(notify.success).not.toHaveBeenCalled();
 
-    downloadState.handleFinished(event("completed", "completed"));
+    downloadState.apply(collectionEvent("completed", "completed"));
     expect(notify.success).toHaveBeenCalledExactlyOnceWith("Applied the theme to Star Wars.");
     expect(downloadState.isDownloadingCollection(1)).toBe(false);
   });
 
   it("leaves a collection download another client queued unannounced", () => {
-    downloadState.handleFinished({
-      ...itemEvent("other", 1, "completed"),
-      job: {
-        id: "other",
-        kind: "download",
-        status: "completed",
-        target: {
-          target_type: "collection",
-          job_type: "collection_art",
-          art_type: "poster",
-          source: null,
-          collection_id: 1,
-          title: "Star Wars",
-        },
-        error: null,
-      },
-    });
+    downloadState.apply(collectionEvent("other", "completed"));
 
     expect(notify.success).not.toHaveBeenCalled();
   });
 
   it("announces a download that ends before its request returns, without listing it", () => {
-    downloadState.handleFinished(itemEvent("fast", 10, "completed"));
-    downloadState.trackQueuedItemJob({ jobId: "fast", mediaItemId: 10, jobType: "art" });
+    downloadState.apply(itemEvent("fast", 10, "completed"));
+    track("fast");
 
     expect(downloadState.activeCount).toBe(0);
     expect(notify.success).toHaveBeenCalledExactlyOnceWith("Downloaded the poster for Alien.");
   });
 
   it("does not list a download that failed before its request returned", () => {
-    downloadState.handleFailed(itemEvent("broken", 10, "failed", { error: { message: "gone" } }));
-    downloadState.clearTransientFailures();
-    downloadState.trackQueuedItemJob({ jobId: "broken", mediaItemId: 10, jobType: "art" });
+    downloadState.apply(itemEvent("broken", 10, "failed", { error: "gone" }));
+    track("broken");
 
     expect(downloadState.activeCount).toBe(0);
     expect(notify.success).not.toHaveBeenCalled();
@@ -140,7 +109,7 @@ describe("downloadState", () => {
   it("lists the running downloads of one lane", () => {
     downloadState.replaceSnapshot([
       itemEvent("job-art", 10, "started"),
-      itemEvent("job-theme", 11, "started", { title: "Firefly", jobType: "theme" }),
+      itemEvent("job-theme", 11, "started", { title: "Firefly", asset: "theme" }),
     ]);
 
     expect(downloadState.lane("art").running.map((job) => job.job_id)).toEqual(["job-art"]);
@@ -151,7 +120,7 @@ describe("downloadState", () => {
     downloadState.replaceSnapshot([
       itemEvent("first", 10, "started"),
       itemEvent("second", 11, "started"),
-      itemEvent("theme", 12, "started", { jobType: "theme" }),
+      itemEvent("theme", 12, "started", { asset: "theme" }),
     ]);
     const slots = () => downloadState.lane("art").running.map((job) => [job.job_id, job.slot]);
     expect(slots()).toEqual([
@@ -159,9 +128,9 @@ describe("downloadState", () => {
       ["second", 1],
     ]);
 
-    downloadState.handleFinished(itemEvent("first", 10, "completed"));
-    downloadState.handleProgress(itemEvent("second", 11, "progress", { percent: 50 }));
-    downloadState.handleStarted(itemEvent("third", 13, "started"));
+    downloadState.apply(itemEvent("first", 10, "completed"));
+    downloadState.apply(itemEvent("second", 11, "progress", { percent: 50 }));
+    downloadState.apply(itemEvent("third", 13, "started"));
 
     expect(slots()).toEqual([
       ["third", 0],
@@ -173,24 +142,10 @@ describe("downloadState", () => {
   it("tracks pending downloads separately from the Assets workflows", () => {
     assetsArtState.reset();
     assetsThemesState.reset();
-    const collection: DownloadJobEvent = {
-      ...itemEvent("collection", 1, "pending"),
-      job: {
-        id: "collection",
-        kind: "download",
-        status: "pending",
-        target: {
-          target_type: "collection",
-          job_type: "collection_theme",
-          art_type: null,
-          source: null,
-          collection_id: 1,
-          title: "Movies",
-        },
-        error: null,
-      },
-    };
-    downloadState.replaceSnapshot([itemEvent("art", 10, "pending"), collection]);
+    downloadState.replaceSnapshot([
+      itemEvent("art", 10, "pending"),
+      collectionEvent("collection", "pending"),
+    ]);
 
     expect(downloadState.lane("art")).toEqual({ running: [], waiting: 1 });
     expect(downloadState.lane("theme")).toEqual({ running: [], waiting: 1 });
@@ -199,23 +154,15 @@ describe("downloadState", () => {
     // Downloads run beside every operation.
     expect(libraryGate.blocked("sync")).toBeNull();
 
-    downloadState.handleFinished(itemEvent("art", 10, "cancelled"));
-    downloadState.handleFinished({
-      ...collection,
-      job: { ...collection.job, status: "cancelled" },
-    });
+    downloadState.apply(itemEvent("art", 10, "cancelled"));
+    downloadState.apply(collectionEvent("collection", "cancelled"));
     expect(OPERATIONS.assets.running).toBe(false);
     expect(OPERATIONS.assets.hasRun).toBe(false);
     expect(libraryGate.blocked("sync")).toBeNull();
   });
 
   it("exposes an accepted queued job before realtime starts it", () => {
-    downloadState.trackQueuedItemJob({
-      jobId: "queued-art",
-      mediaItemId: 10,
-      jobType: "art",
-      artType: "poster",
-    });
+    track("queued-art");
 
     expect(downloadState.getJobsForItem(10)).toEqual([
       expect.objectContaining({ job_id: "queued-art", stage: "queued", status: "running" }),
@@ -225,7 +172,7 @@ describe("downloadState", () => {
 
   it("shows a failure briefly, then removes it", () => {
     vi.useFakeTimers();
-    downloadState.handleFailed(itemEvent("job-2", 11, "failed"));
+    downloadState.apply(itemEvent("job-2", 11, "failed"));
 
     expect(downloadState.getJobsForItem(11)[0]?.stage).toBe("failed");
     expect(notify.error).toHaveBeenLastCalledWith("failed", {
@@ -235,17 +182,6 @@ describe("downloadState", () => {
     vi.advanceTimersByTime(5000);
 
     expect(downloadState.getJobsForItem(11)).toEqual([]);
-  });
-
-  it("prefers a failure's typed message", () => {
-    vi.useFakeTimers();
-    downloadState.handleFailed(
-      itemEvent("job-typed", 12, "failed", {
-        error: { message: "typed failed" },
-      }),
-    );
-
-    expect(downloadState.getJobsForItem(12)[0]?.stage).toBe("typed failed");
   });
 
   it("updates an item's downloads only when one of its own changes", () => {
@@ -260,11 +196,11 @@ describe("downloadState", () => {
     flushSync();
     expect(reads).toBe(1);
 
-    downloadState.handleProgress(itemEvent("b", 2, "progress", { percent: 50 }));
+    downloadState.apply(itemEvent("b", 2, "progress", { percent: 50 }));
     flushSync();
     expect(reads).toBe(1);
 
-    downloadState.handleProgress(itemEvent("a", 1, "progress", { percent: 50 }));
+    downloadState.apply(itemEvent("a", 1, "progress", { percent: 50 }));
     flushSync();
     expect(reads).toBe(2);
     expect(downloadState.getJobsForItem(1)[0]?.percent).toBe(50);
@@ -289,87 +225,69 @@ describe("downloadState", () => {
 
   it("lists a failure until its display time ends, unless the download starts again", () => {
     vi.useFakeTimers();
-    downloadState.handleFailed(itemEvent("a", 1, "failed"));
+    downloadState.apply(itemEvent("a", 1, "failed"));
     expect(downloadState.getJobsForItem(1)[0]?.status).toBe("failed");
     expect(downloadState.activeCount).toBe(0);
 
-    downloadState.handleStarted(itemEvent("a", 1, "started"));
+    downloadState.apply(itemEvent("a", 1, "started"));
     vi.advanceTimersByTime(5000);
     expect(downloadState.getJobsForItem(1)[0]?.status).toBe("running");
-    expect(downloadState.isDownloadingType(1, "art", "poster")).toBe(true);
+    expect(downloadState.isDownloading(1, "poster")).toBe(true);
 
-    downloadState.handleFinished(itemEvent("a", 1, "completed"));
+    downloadState.apply(itemEvent("a", 1, "completed"));
     expect(downloadState.getJobsForItem(1)).toEqual([]);
     expect(downloadState.activeCount).toBe(0);
   });
 
   it("prefers a collection's running download to a failed one", () => {
     vi.useFakeTimers();
-    downloadState.trackQueuedCollectionJob({
-      jobId: "old",
-      collectionId: 1,
-      title: "Saga",
-    });
-    downloadState.handleFailed({
-      percent: null,
-      stage: null,
-      step: null,
-      steps: null,
-      unchanged: false,
-      job: {
-        id: "old",
-        kind: "download",
-        status: "failed",
-        target: {
-          target_type: "collection",
-          job_type: "collection_theme",
-          art_type: null,
-          source: null,
-          collection_id: 1,
-          title: "Saga",
-        },
-        error: null,
-      },
-    });
-    downloadState.trackQueuedCollectionJob({
-      jobId: "new",
-      collectionId: 1,
-      title: "Saga",
-    });
+    trackCollection("old");
+    downloadState.apply(collectionEvent("old", "failed"));
+    trackCollection("new");
 
     expect(downloadState.getCollectionJob(1)?.job_id).toBe("new");
     expect(downloadState.isDownloadingCollection(1)).toBe(true);
   });
 
   it("shows a failure's message as its stage", () => {
-    downloadState.handleFailed(
-      itemEvent("job-1", 10, "failed", { title: "", error: { message: "No space left" } }),
-    );
+    downloadState.apply(itemEvent("job-1", 10, "failed", { title: "", error: "No space left" }));
     expect(downloadStageLabel(downloadState.getJobsForItem(10)[0]!)).toBe("No space left");
     expect(notify.error).toHaveBeenCalledWith("No space left", {
       title: "Couldn't download the poster",
     });
   });
 
-  it("forgets failures at sign-out, leaving the downloads under way", () => {
-    downloadState.handleStarted(itemEvent("running", 10, "started"));
-    downloadState.handleFailed(itemEvent("failed", 10, "failed"));
+  it("lists what a snapshot holds, and forgets the failures it does not", () => {
+    downloadState.apply(itemEvent("running", 10, "started"));
+    downloadState.apply(itemEvent("failed", 10, "failed"));
     expect(downloadState.getJobsForItem(10)).toHaveLength(2);
 
-    downloadState.clearTransientFailures();
+    downloadState.replaceSnapshot([itemEvent("running", 10, "started")]);
 
     expect(downloadState.getJobsForItem(10).map((job) => job.job_id)).toEqual(["running"]);
   });
 
+  it("shows the chosen image until the download ends, also when that happens while away", () => {
+    const poster = { asset: "poster", media_item_id: 10 } as const;
+    downloadState.trackQueued("chosen", poster, "https://images.test/chosen.jpg");
+    expect(downloadState.previewFor(10, "poster")).toBe("https://images.test/chosen.jpg");
+    expect(downloadState.previewFor(10, "background")).toBeNull();
+
+    downloadState.replaceSnapshot([itemEvent("chosen", 10, "started")]);
+    expect(downloadState.previewFor(10, "poster")).toBe("https://images.test/chosen.jpg");
+
+    downloadState.replaceSnapshot([]);
+    expect(downloadState.previewFor(10, "poster")).toBeNull();
+
+    downloadState.trackQueued("failing", poster, "https://images.test/failing.jpg");
+    downloadState.apply(itemEvent("failing", 10, "failed"));
+    expect(downloadState.previewFor(10, "poster")).toBeNull();
+  });
+
   it("says when a requested file was already in place, and names no title it lacks", () => {
     notify.success.mockClear();
-    downloadState.trackQueuedItemJob({
-      jobId: "already-there",
-      mediaItemId: 10,
-      jobType: "art",
-      artType: "poster",
-    });
-    downloadState.handleFinished({
+    track("already-there");
+    downloadState.apply({
       ...itemEvent("already-there", 10, "completed", { title: "" }),
       unchanged: true,
     });
@@ -379,11 +297,8 @@ describe("downloadState", () => {
   it("remembers only the latest downloads that ended before their request returned", () => {
     notify.success.mockClear();
     for (let index = 0; index <= 50; index++) {
-      downloadState.handleFinished(itemEvent(`job-${index}`, 10, "completed"));
+      downloadState.apply(itemEvent(`job-${index}`, 10, "completed"));
     }
-    const track = (jobId: string) =>
-      downloadState.trackQueuedItemJob({ jobId, mediaItemId: 10, jobType: "art" });
-
     track("job-50");
     expect(notify.success).toHaveBeenCalledOnce();
     // The oldest is forgotten, so it is listed as queued.
@@ -394,12 +309,12 @@ describe("downloadState", () => {
   it("announces a requested download still under way after a snapshot, not one that is gone", () => {
     notify.success.mockClear();
     for (const jobId of ["kept", "gone"]) {
-      downloadState.trackQueuedItemJob({ jobId, mediaItemId: 10, jobType: "art" });
+      track(jobId);
     }
     downloadState.replaceSnapshot([itemEvent("kept", 10, "pending")]);
-    expect(downloadState.isDownloadingType(10, "art")).toBe(true);
+    expect(downloadState.isDownloading(10, "art")).toBe(true);
     for (const jobId of ["gone", "kept"]) {
-      downloadState.handleFinished(itemEvent(jobId, 10, "completed"));
+      downloadState.apply(itemEvent(jobId, 10, "completed"));
     }
     expect(notify.success).toHaveBeenCalledExactlyOnceWith("Downloaded the poster for Alien.");
   });

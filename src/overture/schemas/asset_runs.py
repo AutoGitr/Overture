@@ -21,13 +21,10 @@ lazy from overture.domain import (
     ArtType,
     RecentUnit,
     RunSource,
-    ScheduleKind,
     ThemeRunSource,
     ThemeSourceStep,
 )
 lazy from overture.schemas.base import PositiveId, StrictBaseModel
-lazy from overture.schemas.common import JobEnvelope
-lazy from overture.schemas.schedules import ScheduleResponseBase, ScheduleWrite
 lazy from overture.schemas.validators import GroupNames, LibraryIds, UniqueList
 
 AssetRunStatus = Literal["started", "already_running", "not_requested"]
@@ -218,38 +215,3 @@ class AssetsRunResponse(StrictBaseModel):
 
     art: AssetRunStatus = "not_requested"
     themes: AssetRunStatus = "not_requested"
-
-
-class AssetsStopRequest(StrictBaseModel):
-    """Selected assets workflows to stop."""
-
-    art: bool = True
-    themes: bool = True
-
-
-class AssetsScheduleWrite(ScheduleWrite[AssetsRequest]):
-    """Create or update a saved assets schedule."""
-
-    @model_validator(mode="after")
-    def validate_schedule_scope(self) -> Self:
-        """Sidebar snapshots are only available for immediate runs."""
-        if self.config.item_ids is not None:
-            raise ValueError(
-                "Scheduled assets require libraries, collections or collection groups"
-            )
-        return self
-
-
-class AssetsScheduleResponse(ScheduleResponseBase):
-    """Saved unified assets schedule response."""
-
-    kind: Literal[ScheduleKind.ASSETS] = ScheduleKind.ASSETS
-    config: AssetsRequest
-
-
-class AssetsJobEvent(JobEnvelope):
-    """WebSocket payload for the lifecycle events of an Assets art or theme run."""
-
-    settled: int = Field(
-        default=0, description="Queued downloads that have ended, saved or failed."
-    )

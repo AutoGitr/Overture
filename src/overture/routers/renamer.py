@@ -3,12 +3,9 @@
 lazy from overture.dependencies import RenamerDep
 lazy from overture.routers.auth import authenticated_router
 lazy from overture.routers.responses import errors
-lazy from overture.schemas.common import StatusResponse
+lazy from overture.schemas.common import Status, StatusResponse
+lazy from overture.schemas.job_snapshots import FindingSelection
 lazy from overture.schemas.renamer import (
-    AssetDeleteResponse,
-    AssetRenameResponse,
-    DeleteRequest,
-    RenameRequest,
     ScanRequest,
 )
 
@@ -24,29 +21,31 @@ async def start_scan(
     return await renamer.start_scan(body)
 
 
-@router.post("/scan/stop")
-async def stop_scan(renamer: RenamerDep) -> StatusResponse:
-    """Stop a running asset scan."""
-    return renamer.stop_scan()
-
-
 @router.post(
     "/rename", responses=errors({409: "The scan it names is stale; scan again"})
 )
 async def rename_assets(
-    body: RenameRequest,
+    body: FindingSelection,
     renamer: RenamerDep,
-) -> AssetRenameResponse:
-    """Rename a list of files. Never overwrites existing targets."""
-    return await renamer.rename_assets(body)
+) -> StatusResponse:
+    """Rename files of a scan as it suggested, and note each outcome in its results.
+
+    Never overwrites another file.
+    """
+    await renamer.rename_assets(body)
+    return StatusResponse(status=Status.OK)
 
 
 @router.post(
     "/delete", responses=errors({409: "The scan it names is stale; scan again"})
 )
 async def delete_assets(
-    body: DeleteRequest,
+    body: FindingSelection,
     renamer: RenamerDep,
-) -> AssetDeleteResponse:
-    """Delete files a scan listed: JPEG, PNG and MP3 files Overture does not read."""
-    return await renamer.delete_assets(body)
+) -> StatusResponse:
+    """Delete files of a scan, and note each outcome in its results.
+
+    Only JPEG, PNG and MP3 files Overture does not read are deleted.
+    """
+    await renamer.delete_assets(body)
+    return StatusResponse(status=Status.OK)

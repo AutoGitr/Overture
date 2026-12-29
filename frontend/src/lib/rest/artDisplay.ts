@@ -2,25 +2,13 @@ import { hasKey } from "../utils/guards";
 import type {
   ArtCandidate,
   CollectionRead,
-  MediaItemRead,
   MediaItemSummary,
   ImageSize,
   SeasonRead,
 } from "../../generated/rest/types.gen";
-import {
-  collectionProviderArtUrl,
-  itemProviderArtUrl,
-  localCollectionImageUrl,
-  localItemImageUrl,
-  localSeasonImageUrl,
-  seasonProviderArtUrl,
-} from "./urls";
+import { apiUrl } from "./urls";
 import { SELECTED_ART_SOURCE_LABELS } from "../../generated/settings";
 
-/** Either the slim library list summary or a full item detail record. */
-export type MediaItemLike = MediaItemSummary | MediaItemRead;
-
-/** The rendition sized for the detail page; no size means the original image. */
 /**
  * How a remote poster (TMDB, fanart.tv, TheTVDB) is shown: by its preview,
  * the size of an art grid card and of the detail poster, when its source has
@@ -49,16 +37,18 @@ export function catalogLocalArtUrl(
   const hash = url ? entry.local_art[url] : undefined;
   if (!hash) return null;
   if (entry.library_item_id !== null) {
-    return localItemImageUrl(
-      { item_id: entry.library_item_id, art_type: artType },
-      { t: hash, size: "display" },
-    );
+    return apiUrl({
+      url: "/api/library/items/{item_id}/local-image/{art_type}",
+      path: { item_id: entry.library_item_id, art_type: artType },
+      query: { t: hash, size: "display" },
+    });
   }
   if (entry.library_collection_id !== null) {
-    return localCollectionImageUrl(
-      { collection_id: entry.library_collection_id, art_type: artType },
-      { t: hash, size: "display" },
-    );
+    return apiUrl({
+      url: "/api/collections/{collection_id}/local-image/{art_type}",
+      path: { collection_id: entry.library_collection_id, art_type: artType },
+      query: { t: hash, size: "display" },
+    });
   }
   return null;
 }
@@ -68,20 +58,28 @@ export function catalogLocalArtUrl(
  * shows, when it shows one. Without a size it is the original image.
  */
 function itemArtUrl(
-  item: MediaItemLike | null,
+  item: MediaItemSummary | null,
   artType: "poster" | "background",
   size?: ImageSize,
 ): string | null {
   if (!item) return null;
   const asset = item.assets[artType];
-  const hash = "file_hash" in asset ? asset.file_hash : asset.file?.hash;
+  const hash = asset.file?.hash;
   if (hash) {
-    return localItemImageUrl({ item_id: item.id, art_type: artType }, { t: hash, size });
+    return apiUrl({
+      url: "/api/library/items/{item_id}/local-image/{art_type}",
+      path: { item_id: item.id, art_type: artType },
+      query: { t: hash, size },
+    });
   }
   const serverVersion =
     artType === "poster" ? item.server_poster_version : item.server_background_version;
   if (serverVersion) {
-    return itemProviderArtUrl({ item_id: item.id }, { type: artType, t: serverVersion, size });
+    return apiUrl({
+      url: "/api/library/items/{item_id}/provider-art",
+      path: { item_id: item.id },
+      query: { type: artType, t: serverVersion, size },
+    });
   }
   // Remote links are never shown in place of a file, except for an item
   // without a folder (chosen from TMDB), which can only ever show its choice.
@@ -97,32 +95,42 @@ function itemArtUrl(
  * uses its preview.
  */
 export function itemArtDisplayUrl(
-  item: MediaItemLike | null,
+  item: MediaItemSummary | null,
   artType: "poster" | "background",
 ): string | null {
   return itemArtUrl(item, artType, "display");
 }
 
 /** The original poster, for opening in a new tab. */
-export function itemPosterOriginalUrl(item: MediaItemLike | null): string | null {
+export function itemPosterOriginalUrl(item: MediaItemSummary | null): string | null {
   return itemArtUrl(item, "poster");
 }
 
 export function seasonPosterUrls(
-  item: MediaItemLike | null,
+  item: MediaItemSummary | null,
   season: SeasonRead,
 ): { src: string | null; fallbackSrc: string | null } {
   if (!item) return { src: null, fallbackSrc: null };
 
   const fileHash = season.poster.file?.hash;
   const localUrl = fileHash
-    ? localSeasonImageUrl({ season_id: season.id }, { t: fileHash, size: "display" })
+    ? apiUrl({
+        url: "/api/library/items/{item_id}/local-image/{art_type}",
+        path: { item_id: item.id, art_type: "season_poster" },
+        query: { season_id: season.id, t: fileHash, size: "display" },
+      })
     : null;
   const serverUrl = season.server_poster_version
-    ? seasonProviderArtUrl(
-        { season_id: season.id },
-        { t: season.server_poster_version, size: "display" },
-      )
+    ? apiUrl({
+        url: "/api/library/items/{item_id}/provider-art",
+        path: { item_id: item.id },
+        query: {
+          type: "season_poster",
+          season_id: season.id,
+          t: season.server_poster_version,
+          size: "display",
+        },
+      })
     : null;
 
   if (localUrl) return { src: localUrl, fallbackSrc: serverUrl };
@@ -137,7 +145,7 @@ export function candidateImageUrl(art: ArtCandidate): string {
 }
 
 /** The detail page's poster and, when it is shown, background for an item. */
-export function itemDetailImageUrls(item: MediaItemLike, withBackground: boolean): string[] {
+export function itemDetailImageUrls(item: MediaItemSummary, withBackground: boolean): string[] {
   return [
     itemArtDisplayUrl(item, "poster"),
     withBackground ? itemArtDisplayUrl(item, "background") : null,
@@ -157,18 +165,20 @@ function collectionArtUrl(
   if (!collection) return null;
   const hash = collection.assets[artType].content_hash;
   if (hash) {
-    return localCollectionImageUrl(
-      { collection_id: collection.id, art_type: artType },
-      { t: hash, size },
-    );
+    return apiUrl({
+      url: "/api/collections/{collection_id}/local-image/{art_type}",
+      path: { collection_id: collection.id, art_type: artType },
+      query: { t: hash, size },
+    });
   }
   const version =
     artType === "poster" ? collection.server_poster_version : collection.server_background_version;
   return version
-    ? collectionProviderArtUrl(
-        { collection_id: collection.id, art_type: artType },
-        { t: version, size },
-      )
+    ? apiUrl({
+        url: "/api/collections/{collection_id}/image/{art_type}",
+        path: { collection_id: collection.id, art_type: artType },
+        query: { t: version, size },
+      })
     : null;
 }
 

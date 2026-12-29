@@ -2,11 +2,6 @@
   import { uiState } from "../../stores/uiState.svelte";
   import { MEDIA_ICONS } from "../../utils/mediaIcons";
 
-  let {
-    message,
-  }: { /** Why nothing is open; else what to pick from the sidebar. */ message?: string } =
-    $props();
-
   let listed = $derived(
     uiState.sidebarMode === "collections" ? ("collection" as const) : uiState.sidebarTab,
   );
@@ -15,7 +10,7 @@
 
 <main class="detail-empty">
   <div class="empty-icon"><Icon size={64} /></div>
-  <p>{message ?? `Select a ${listed} from the sidebar`}</p>
+  <p>Select a {listed} from the sidebar</p>
 </main>
 
 <style>

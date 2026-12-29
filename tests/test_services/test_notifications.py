@@ -2,6 +2,7 @@
 
 lazy import json
 lazy from collections.abc import Callable
+lazy from functools import partial
 lazy from typing import Any
 
 lazy import httpx2
@@ -12,11 +13,11 @@ lazy from overture.catalog_contract.contract import is_object
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
 lazy from overture.domain import (
-    NOTIFIABLE_KINDS,
     JobKind,
     NotifyCompleted,
     NotifyService,
 )
+lazy from overture.integrations.http import JsonClient
 lazy from overture.integrations.notify import (
     NotifyLevel,
     NotifyMessage,
@@ -24,6 +25,7 @@ lazy from overture.integrations.notify import (
     notify_service,
 )
 lazy from overture.schemas.common import Status
+lazy from overture.schemas.jobs import JobEvent
 lazy from overture.schemas.notifications import (
     NotificationRuleWrite,
     NotificationSettingsUpdate,
@@ -34,22 +36,16 @@ lazy from overture.services.notifications import (
     RunNotifier,
 )
 lazy from overture.utils.errors import ConflictError, UnavailableError, UpstreamError
-lazy from tests.helpers.http_mock import mock_client_factory
+lazy from tests.helpers.http_mock import RecordingMockTransport
 lazy from tests.helpers.media_servers import configure
 lazy from tests.helpers.publishers import NullEventPublisher
-lazy from tests.helpers.runtime_helpers import RecordingPublisher, job_payload
+lazy from tests.helpers.runtime_helpers import RecordingPublisher, job_event
 
-_FAILED_SYNC = job_payload(
-    "sync.failed", {"job": {"error": {"message": "Plex refused the key secret-key"}}}
-)
+_FAILED_SYNC = job_event("sync.failed", {"error": "Plex refused the key secret-key"})
 
 
-def _completed(
-    outcomes: dict[str, int], *, schedule: str | None = None
-) -> dict[str, object]:
-    return job_payload(
-        "sync.completed", {"log_targets": outcomes, "schedule": schedule}
-    )
+def _completed(outcomes: dict[str, int], **fields: object) -> JobEvent:
+    return job_event("sync.completed", {"log_targets": outcomes, **fields})
 
 
 @pytest.fixture
@@ -60,8 +56,11 @@ def sent(monkeypatch: pytest.MonkeyPatch) -> list[httpx2.Request]:
         requests.append(request)
         return httpx2.Response(200)
 
-    factory, _transport = mock_client_factory(handle)
-    monkeypatch.setattr("overture.services.notifications.create_client", factory)
+    transport = RecordingMockTransport(handle)
+    monkeypatch.setattr(
+        "overture.services.notifications.JsonClient",
+        partial(JsonClient, transport=transport),
+    )
     return requests
 
 
@@ -81,9 +80,9 @@ async def test_by_default_only_a_failed_run_is_sent_with_its_redacted_error(
     notifier = RunNotifier(app_config=app_config, database=database)
     publisher = NotifyingPublisher(NullEventPublisher(), notifier)
 
-    await publisher.broadcast("sync.completed", _completed({"Added": 2}))
-    await publisher.broadcast("sync.stopped", job_payload("sync.stopped", {}))
-    await publisher.broadcast("sync.failed", _FAILED_SYNC)
+    publisher.publish("job", _completed({"Added": 2}, run_id="1"))
+    publisher.publish("job", job_event("sync.stopped", {"run_id": "2"}))
+    publisher.publish("job", _FAILED_SYNC)
     await notifier.close()
 
     assert [str(request.url) for request in sent] == [
@@ -120,7 +119,7 @@ async def test_a_completed_run_is_sent_when_its_condition_holds(
     notifier = RunNotifier(app_config=app_config, database=database)
     await _save(database, notifier, completed=completed)
 
-    notifier.observe("sync.completed", _completed(outcomes))
+    notifier.observe(_completed(outcomes))
     await notifier.close()
 
     assert bool(sent) is announced
@@ -139,8 +138,7 @@ async def test_a_summary_counts_the_targets_a_line_sums_up(
     await _save(database, notifier, completed=NotifyCompleted.ALWAYS)
 
     notifier.observe(
-        "sync.completed",
-        {**_completed({"Skipped": 94}), "log_outcomes": {"Skipped": 1}},
+        _completed({"Skipped": 94}, log_outcomes={"Skipped": 1}),
     )
     await notifier.close()
 
@@ -156,8 +154,9 @@ async def test_scheduled_only_rules_skip_runs_started_by_hand(
         database, notifier, completed=NotifyCompleted.ALWAYS, scheduled_only=True
     )
 
-    notifier.observe("sync.completed", _completed({"Added": 1}))
-    notifier.observe("sync.completed", _completed({"Added": 1}, schedule="Nightly"))
+    by_hand = _completed({"Added": 1}, run_id="1")
+    notifier.observe(by_hand)
+    notifier.observe(_completed({"Added": 1}, schedule="Nightly"))
     await notifier.close()
 
     assert json.loads(sent[0].content)["body"] == "Added 1"
@@ -171,16 +170,19 @@ async def test_nothing_is_sent_without_a_url_and_a_failing_service_is_only_logge
     app_config: Settings,
     database: Database,
 ) -> None:
-    factory, transport = mock_client_factory(lambda _request: httpx2.Response(500))
-    monkeypatch.setattr("overture.services.notifications.create_client", factory)
+    transport = RecordingMockTransport(lambda _request: httpx2.Response(500))
+    monkeypatch.setattr(
+        "overture.services.notifications.JsonClient",
+        partial(JsonClient, transport=transport),
+    )
     silent = RunNotifier(app_config=app_config, database=database)
-    silent.observe("sync.failed", _FAILED_SYNC)
+    silent.observe(_FAILED_SYNC)
     await silent.close()
     assert not transport.called
 
     app_config.NOTIFY_URL = SecretStr("http://apprise.test/notify/overture?token=x")
     failing = RunNotifier(app_config=app_config, database=database)
-    failing.observe("backup.failed", job_payload("backup.failed", {}))
+    failing.observe(job_event("backup.failed"))
     await failing.close()
     assert transport.call_count == 1
     assert "token=x" not in caplog.text
@@ -196,13 +198,15 @@ async def test_settings_list_every_kind_and_a_test_reports_what_the_service_said
     )
     read = await unset.get()
     assert read.service is None
-    assert [rule.kind for rule in read.rules] == list(NOTIFIABLE_KINDS)
-    assert JobKind.DOWNLOAD not in NOTIFIABLE_KINDS
+    assert [rule.kind for rule in read.rules] == list(JobKind)
     with pytest.raises(ConflictError, match="Set NOTIFY_URL"):
         await unset.test()
 
-    factory, _transport = mock_client_factory(lambda _request: httpx2.Response(403))
-    monkeypatch.setattr("overture.services.notifications.create_client", factory)
+    transport = RecordingMockTransport(lambda _request: httpx2.Response(403))
+    monkeypatch.setattr(
+        "overture.services.notifications.JsonClient",
+        partial(JsonClient, transport=transport),
+    )
     app_config.NOTIFY_URL = SecretStr("https://discord.com/api/webhooks/1/abc")
     notifier = RunNotifier(app_config=app_config, database=database)
     refused = NotificationSettings(database=database, notifier=notifier)
@@ -212,13 +216,11 @@ async def test_settings_list_every_kind_and_a_test_reports_what_the_service_said
     await notifier.close()
 
 
-def test_one_rule_per_kind_and_never_for_single_downloads() -> None:
+def test_one_rule_per_kind() -> None:
     with pytest.raises(ValueError, match="one rule"):
         NotificationSettingsUpdate.model_validate(
             {"rules": [{"kind": "sync"}, {"kind": "sync"}]}
         )
-    with pytest.raises(ValueError, match="queue"):
-        NotificationSettingsUpdate.model_validate({"rules": [{"kind": "download"}]})
 
 
 _MESSAGE = NotifyMessage(title="T", body="B", level=NotifyLevel.FAILURE)
@@ -320,7 +322,7 @@ async def test_a_stopped_run_is_sent_when_its_rule_says_so(
     notifier = RunNotifier(app_config=app_config, database=database)
     await _save(database, notifier, stopped=True)
 
-    notifier.observe("sync.stopped", job_payload("sync.stopped", {}))
+    notifier.observe(job_event("sync.stopped"))
     await notifier.close()
 
     assert [json.loads(request.content)["body"] for request in sent] == [
@@ -336,13 +338,13 @@ async def test_a_result_sent_again_after_its_findings_changed_is_not_announced(
     await _save(database, notifier, completed=NotifyCompleted.ALWAYS)
     hub = RecordingPublisher()
 
-    await NotifyingPublisher(hub, notifier).broadcast_built(
-        lambda: ("sync.completed", _completed({"Added": 1}))
-    )
+    publisher = NotifyingPublisher(hub, notifier)
+    for added in (1, 2):
+        publisher.publish("job", _completed({"Added": added}))
     await notifier.close()
 
-    assert hub.names() == ["sync.completed"]
-    assert sent == []
+    assert hub.names() == ["sync.completed"] * 2
+    assert len(sent) == 1
 
 
 async def test_a_service_that_takes_a_test_notification_says_so_and_one_away_is_named(
@@ -351,8 +353,11 @@ async def test_a_service_that_takes_a_test_notification_says_so_and_one_away_is_
     app_config.NOTIFY_URL = SecretStr("http://apprise.test/notify")
 
     def settings(handler: Callable[[httpx2.Request], httpx2.Response]) -> Any:
-        factory, _ = mock_client_factory(handler)
-        monkeypatch.setattr("overture.services.notifications.create_client", factory)
+        transport = RecordingMockTransport(handler)
+        monkeypatch.setattr(
+            "overture.services.notifications.JsonClient",
+            partial(JsonClient, transport=transport),
+        )
         return NotificationSettings(
             database=database,
             notifier=RunNotifier(app_config=app_config, database=database),
@@ -363,5 +368,5 @@ async def test_a_service_that_takes_a_test_notification_says_so_and_one_away_is_
 
     taken = await settings(lambda _request: httpx2.Response(200)).test()
     assert taken.status is Status.OK
-    with pytest.raises(UnavailableError, match="Could not reach the service"):
+    with pytest.raises(UnavailableError, match="Could not reach Apprise or webhook"):
         await settings(unreachable).test()

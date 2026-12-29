@@ -38,13 +38,18 @@
      shown, so the lists of all of them share the popup's room, each asking
      for its own height and getting its share of what the screen allows. It
      spans as many rows as it may have; one left out takes no room. -->
-<section class={["job-panel", kind]} aria-label={title} style:grid-row="span {children ? 5 : 3}">
+<section
+  class="job-panel"
+  aria-label={title}
+  style:--section-accent={kind && `var(--asset-${kind})`}
+  style:grid-row="span {children ? 5 : 3}"
+>
   <div class="job-panel-top">
     {#if title}
       <header class="job-panel-header">
         <h3>{title}</h3>
         {#if status}
-          <span class="badge badge-muted">{status}</span>
+          <span class="badge" data-tone="muted">{status}</span>
         {/if}
       </header>
     {/if}
@@ -84,14 +89,6 @@
 
   .job-panel:last-child {
     margin-bottom: calc(-1 * var(--space-2));
-  }
-
-  .art {
-    --section-accent: var(--asset-art);
-  }
-
-  .theme {
-    --section-accent: var(--asset-theme);
   }
 
   .job-panel > :global(* + *) {

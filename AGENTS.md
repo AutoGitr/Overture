@@ -41,7 +41,7 @@ this guide differ, this guide holds. Run `npx` commands from skills as `bunx`.
 | Svelte components and `.svelte.ts` modules                 | `svelte-core-bestpractices`, `svelte-code-writer` (in Claude Code, the `svelte-file-editor` subagent applies both) |
 | Server data, mutations and the query cache in the frontend | `svelte-query`                                                                                                     |
 | Unit and component tests                                   | `vitest`                                                                                                           |
-| End-to-end tests and browser checks                        | `playwright-best-practices`, `playwright-cli`                                                                      |
+| End-to-end tests and browser checks                        | `playwright-cli`                                                                                                   |
 | Failed end-to-end runs                                     | `playwright-trace`                                                                                                 |
 
 ## Engineering standards
@@ -52,9 +52,8 @@ this guide differ, this guide holds. Run `npx` commands from skills as `bunx`.
   need that may come. Prefer deleting code to adding it.
 - **One source of truth.** Business rules live in the backend; the frontend
   reads them from the generated contracts. Before adding a component, constant
-  or mapping, find the one that exists and extend it. A constant names one
-  limit: a second limit gets its own, even at the same value. A concern that
-  must stay in one place gets an entry in a homes test.
+  or mapping, find the one that exists and extend it. A primitive whose stray
+  use would lose data or security gets an entry in `test_homes.py`.
 - **Types are checked, not asserted.** Narrow a value whose type is unknown with
   a guard (`is_object` in `catalog_contract/contract.py`, `lib/utils/guards.ts`)
   where it enters, and read another service's JSON into a model there. A value
@@ -97,19 +96,18 @@ messages and the changelog.
   would make a cycle moves down into a package of its own.
 - Keep write transactions short: `Database.write_session()` serialises every
   writer behind SQLite's write lock.
-- Effects others observe (broadcasts, scheduler registration, waking download
-  workers through `DownloadQueue.committed(session)`) happen after the
+- Effects others observe (events, scheduler registration) happen after the
   commit. Work over many rows commits per item or per `CHUNK_SIZE` chunk.
-- Working rows too many to hold in memory go in a scratch database
-  (`utils/scratch.py`).
+- Working rows too many to hold in memory go in a scratch database, as
+  `services/sync/staging.py` keeps a sync's listing.
 
 ### Database migrations
 
 - A new stored format converts existing rows with the rule the app uses,
   including JSON copies in `saved_schedules.payload` and `job_results.payload`.
-- Implement `downgrade()`, or say in it why data stays. The migration's test
-  in `test_migrations.py` seeds the previous revision with rows as the app
-  stores them.
+- A migration only upgrades: going back means restoring the backup made before
+  the upgrade. Its test in `test_migrations.py` seeds the previous revision
+  with rows as the app stores them.
 - The databases in `tests/fixtures/databases/` are what releases wrote;
   `scripts/release.sh` adds them, and they are never edited.
 
@@ -150,7 +148,8 @@ messages and the changelog.
 
 - Statement and branch coverage is 100% in both repositories, and the checks
   fail below it. Reach it by testing behaviour: a test that runs a line asserts
-  what the line is for. Code no input can reach is removed, not excluded.
+  what the line is for. Code no input can reach is removed, not excluded. Only
+  OvertureDB tests and covers the contract Overture copies.
 - Backend tests use the real services and test database, replacing only the
   network and collaborators a test is not about.
 - Shared builders and fakes live in `tests/helpers/`, shared fixtures in a
@@ -160,9 +159,9 @@ messages and the changelog.
   only for a change you meant.
 - When a guard fails, fix the cause. Raise a budget or limit only for a change
   that earns it. Split a function over a complexity limit where it has a real
-  seam; one that reads better whole keeps an inline exception. Add a new write
-  path or background operation to `OPERATIONS` in `test_workloads.py`. An
-  exception a guard allows names why.
+  seam; one that reads better whole keeps an inline exception. Add an
+  operation whose work grows with the library to `OPERATIONS` in
+  `test_workloads.py`. An exception a guard allows names why.
 
 ## Environment and finishing
 

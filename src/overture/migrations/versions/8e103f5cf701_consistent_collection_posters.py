@@ -63,17 +63,3 @@ def upgrade() -> None:
         batch_op.add_column(
             sa.Column("consistent_poster_url", sa.String(), nullable=True)
         )
-
-
-def downgrade() -> None:
-    with op.batch_alter_table("public_dataset_collections") as batch_op:
-        batch_op.drop_column("consistent_poster_url")
-    for table in _OVERRIDES:
-        with op.batch_alter_table(table) as batch_op:
-            batch_op.drop_constraint(f"ck_{table}_overturedb_posters", type_="check")
-            batch_op.drop_column("overturedb_posters")
-    with op.batch_alter_table("app_settings") as batch_op:
-        batch_op.drop_constraint(
-            "ck_app_settings_collection_overturedb_posters", type_="check"
-        )
-        batch_op.drop_column("collection_overturedb_posters")

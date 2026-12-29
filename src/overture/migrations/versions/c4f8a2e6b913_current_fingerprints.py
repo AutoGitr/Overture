@@ -26,7 +26,3 @@ def upgrade() -> None:
         "UPDATE art_slots SET phash = NULL WHERE phash IS NOT NULL "
         "AND length(phash) != 64"
     )
-
-
-def downgrade() -> None:
-    """Keep the fingerprints: the earlier schema reads the same column."""

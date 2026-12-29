@@ -63,7 +63,7 @@ async def test_reconcile_local_theme_files_tracks_additions_and_removals(
     await db_session.commit()
 
     await make_local_assets(app_config=app_config, database=database).reconcile(
-        kinds={ServerAsset.THEME}, source="renamer.scan"
+        kinds={ServerAsset.THEME}
     )
 
     await db_session.refresh(added)
@@ -108,7 +108,7 @@ async def test_reconcile_local_theme_files_recovers_id3_provenance(
     )
 
     await make_local_assets(app_config=app_config, database=database).reconcile(
-        kinds={ServerAsset.THEME}, source="renamer.scan"
+        kinds={ServerAsset.THEME}
     )
 
     await db_session.refresh(item)

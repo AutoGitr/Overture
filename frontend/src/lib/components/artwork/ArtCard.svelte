@@ -2,7 +2,7 @@
   import { COLLECTION_POSTER_LABELS } from "../../../generated/settings";
   import type { ArtCandidate } from "../../../generated/rest/types.gen";
   import { candidateSourceLabel } from "../../rest/artDisplay";
-  import { distanceBand } from "../../utils/artwork/matchStatus";
+  import { distanceBand } from "../../utils/artwork/matchDistance";
   import FallbackImage from "../ui/FallbackImage.svelte";
 
   let {
@@ -56,13 +56,13 @@
 
     <div class="card-overlays">
       {#if infoBadge}
-        <span class="badge badge-muted info-badge">{infoBadge}</span>
+        <span class="badge info-badge">{infoBadge}</span>
       {/if}
 
       {#if art.perfect_match}
-        <span class="badge badge-success">Perfect match</span>
+        <span class="badge" data-tone="success">Perfect match</span>
       {:else if art.hamming !== null}
-        <span class={["badge", `badge-${distanceBand(art.hamming).tone}`]}>
+        <span class="badge" data-tone={distanceBand(art.hamming).tone}>
           d={art.hamming}
         </span>
       {/if}
@@ -133,7 +133,7 @@
 
   .card-overlays :global(.badge) {
     background: var(--image-scrim);
-    color: oklch(100% 0 0);
+    color: var(--tone, oklch(100% 0 0));
     border: none;
     box-shadow: none;
     white-space: nowrap;
@@ -147,17 +147,5 @@
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-
-  .card-overlays :global(.badge-success) {
-    color: var(--success);
-  }
-
-  .card-overlays :global(.badge-warning) {
-    color: var(--warning);
-  }
-
-  .card-overlays :global(.badge-danger) {
-    color: var(--danger);
   }
 </style>

@@ -190,15 +190,7 @@ describe("StatsPopup", () => {
     expect(await screen.findByText("Total footprint")).toBeInTheDocument();
   });
 
-  it("closes popup when close button is clicked", async () => {
-    renderWithQueryClient(StatsPopup);
-
-    await fireEvent.click(await screen.findByRole("button", { name: "Close" }));
-
-    expect(uiState.openPopup).toBeNull();
-  });
-
-  it("reads the statistics again when asked, then closes from its header", async () => {
+  it("reads the statistics again when asked, then closes from its header and its footer", async () => {
     renderWithQueryClient(StatsPopup);
     await screen.findByText("Total footprint");
     getStats.mockClear();
@@ -206,8 +198,11 @@ describe("StatsPopup", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
     expect(getStats).toHaveBeenCalledOnce();
 
-    await fireEvent.click(screen.getByRole("button", { name: "Close popup" }));
-    expect(uiState.openPopup).toBeNull();
+    for (const name of ["Close popup", "Close"]) {
+      uiState.openPopupByName("stats");
+      await fireEvent.click(screen.getByRole("button", { name }));
+      expect(uiState.openPopup).toBeNull();
+    }
   });
 
   it("describes an install that holds nothing yet", async () => {

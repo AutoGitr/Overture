@@ -186,9 +186,9 @@ class ImageWorkers:
         """Return the perceptual hash of encoded image bytes."""
         return await self._submit(compute_phash_from_bytes, image_bytes)
 
-    async def compute_from_file(self, file_path: str) -> str:
+    async def compute_from_file(self, path: Path) -> str:
         """Hash in the worker without materializing the file in the API."""
-        return await self._submit(compute_phash_from_file, str(Path(file_path)))
+        return await self._submit(compute_phash_from_file, path)
 
     async def render_thumb(self, path: Path, bounds: tuple[int, int]) -> bytes:
         """Return the image at *path* shrunk to fit *bounds*, as AVIF.

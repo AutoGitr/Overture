@@ -5,19 +5,16 @@ lazy from pathlib import Path
 lazy from typing import Any
 
 lazy import pytest
-lazy from sqlalchemy.exc import InvalidRequestError
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from overture.db.ledger import find_asset, place_local, select_art
+lazy from overture.db.ledger import place_local, select_art
 lazy from overture.db.models.library import Library
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.media_item_copy import MediaItemCopy
 lazy from overture.db.models.media_server import MediaServer
 lazy from overture.db.models.season import Season
-lazy from overture.db.session import Database
 lazy from overture.domain import (
     CREDIT_KINDS,
-    ArtType,
     MediaType,
     ServerAsset,
     ServerType,
@@ -28,58 +25,13 @@ lazy from overture.repositories.media_items import MediaItemRepository
 lazy from overture.utils.art_urls import PublicArtUrl
 lazy from overture.utils.time import utc_now
 lazy from tests.helpers.factories import (
-    MediaItemFactory,
-    SeasonFactory,
-    file_hash_of,
+    make_season,
     seed_asset,
     seed_theme,
 )
-lazy from tests.helpers.media_servers import TEST_SERVER_ID, served_item
+lazy from tests.helpers.media_servers import TEST_SERVER_ID, make_item, served_item
 lazy from tests.helpers.runtime_helpers import row_id
 lazy from tests.helpers.term_helpers import assign
-
-
-async def test_a_match_only_lookup_finds_the_row_but_refuses_its_artwork(
-    db_session: AsyncSession, database: Database
-) -> None:
-    item = served_item(
-        title="Movie",
-        media_type=MediaType.MOVIE,
-        folder_path="/media/Movie",
-        server_item_id="server-1",
-        tmdb_id=603,
-    )
-    seed_asset(item, ArtType.POSTER, file_hash="hash")
-    db_session.add(item)
-    await db_session.commit()
-
-    async with database.read_session() as session:
-        repo = MediaItemRepository(session)
-        found = [
-            await repo.find_by_folder_path(
-                "/media/Movie/", MediaType.MOVIE, for_update=False
-            ),
-            await repo.find_by_copy(
-                TEST_SERVER_ID, "server-1", MediaType.MOVIE, for_update=False
-            ),
-            await repo.find_by_external_guids(
-                {"tmdb": "603"}, MediaType.MOVIE, for_update=False
-            ),
-        ]
-    async with database.read_session() as session:
-        loaded = await MediaItemRepository(session).find_by_folder_path(
-            "/media/Movie", MediaType.MOVIE
-        )
-
-    assert [row.id if row else None for row in found] == [item.id] * 3
-    for row in found:
-        assert row is not None
-        with pytest.raises(InvalidRequestError):
-            find_asset(row, ServerAsset.POSTER)
-    assert loaded is not None
-    slot = find_asset(loaded, ServerAsset.POSTER)
-    assert slot is not None
-    assert file_hash_of(slot) == "hash"
 
 
 @pytest.fixture
@@ -145,45 +97,30 @@ async def populated_repository(
     return MediaItemRepository(db_session)
 
 
-async def test_lookup_preference_exclusions_and_provider_priority(
+async def test_lookups_list_present_titles_before_removed_ones(
     populated_repository: MediaItemRepository, tmp_path: Path
 ) -> None:
     repo = populated_repository
     found = await repo.find_by_copy(TEST_SERVER_ID, "one", MediaType.MOVIE)
     assert found is not None
     assert found.id == 1
-    assert (
-        await repo.find_by_copy(
-            TEST_SERVER_ID, "one", MediaType.MOVIE, exclude_item_ids={1}
-        )
-        is None
-    )
     assert await repo.find_by_copy(TEST_SERVER_ID, "one", MediaType.SHOW) is None
     assert await repo.find_by_copy(2, "one", MediaType.MOVIE) is None
-    found = await repo.find_by_folder_path(
-        str(tmp_path / "movies" / "Zulu"), MediaType.MOVIE, exclude_item_ids={1}
+
+    async def named(ids: dict[str, int | str], **by: Any) -> list[int | None]:
+        items = await repo.find_by_external_ids(ids, MediaType.MOVIE, **by)
+        return [item.id for item in items]
+
+    in_folder = await repo.find_by_folder_path(
+        str(tmp_path / "movies" / "Zulu"), MediaType.MOVIE
     )
-    assert found is not None
-    assert found.id == 4
-    assert (
-        await repo.find_by_external_guids({"tmdb": "invalid"}, MediaType.MOVIE) is None
-    )
-    found = await repo.find_by_external_guids(
-        {"tmdb": "10"}, MediaType.MOVIE, exclude_item_ids={1}
-    )
-    assert found is not None
-    assert found.id == 4
-    found = await repo.find_by_external_guids(
-        {"tmdb": "10", "imdb": "tt30"}, MediaType.MOVIE, server_id=TEST_SERVER_ID
-    )
-    assert found is not None
-    assert found.id == 1
+    assert [item.id for item in in_folder] == [1, 4]
+    here = {"server_id": TEST_SERVER_ID, "folder_path": None}
+    assert await named({}, **here) == []
+    assert await named({"tmdb_id": 10, "imdb_id": "tt30"}, **here) == [1, 4]
     # Another server's copy in another folder is another title.
     assert (
-        await repo.find_by_external_guids(
-            {"tmdb": "10"}, MediaType.MOVIE, server_id=2, folder_path="/elsewhere/Zulu"
-        )
-        is None
+        await named({"tmdb_id": 10}, server_id=2, folder_path="/elsewhere/Zulu") == []
     )
 
 
@@ -257,7 +194,6 @@ async def test_folder_queries_page_through_their_scope_and_include_unmonitored(
             TEST_SERVER_ID, None, after_id=0, limit=10
         )
     ] == [1, 2, 3, 5]
-    assert [item.id for item in await repo.list_unconnected_tmdb_shows()] == [6]
 
 
 async def test_counts_folders_and_visible_lists_respect_removal(
@@ -293,14 +229,11 @@ async def test_stamps_only_update_the_requested_rows(
 ) -> None:
     repo = populated_repository
     when = datetime(2026, 2, 1, tzinfo=UTC)
-    await repo.mark_matched(set(), when)
-    await repo.mark_synced([], 1, when)
-    await repo.mark_matched({1, 2, 999}, when)
-    await repo.mark_synced([1, 3, 999], 1, when)
+    await repo.mark_synced([], when)
+    await repo.mark_synced([1, 3, 999], when)
     await db_session.commit()
     db_session.expire_all()
     rows = {item.id: item for item in await repo.list_visible()}
-    assert {key for key, item in rows.items() if item.last_matched_at == when} == {1, 2}
     assert {key for key, item in rows.items() if item.last_synced_at == when} == {1, 3}
 
 
@@ -432,18 +365,16 @@ async def test_a_title_another_copy_still_holds_is_not_marked_removed(
 
 async def test_a_season_the_server_dropped_loses_its_copy(
     db_session: AsyncSession,
-    media_item_factory: MediaItemFactory,
-    season_factory: SeasonFactory,
 ) -> None:
-    db_session.add(media_item_factory(id=1, media_type=MediaType.SHOW))
-    db_session.add(season_factory(id=10))
+    db_session.add(make_item(id=1, media_type=MediaType.SHOW))
+    db_session.add(make_season(id=10))
     await db_session.flush()
     copies = CopyRepository(db_session)
 
-    await copies.set_season_copy(10, TEST_SERVER_ID, "s1", "v1")
-    await copies.set_season_copy(10, TEST_SERVER_ID, "s2", "v2")
+    await copies.set_season_copies(TEST_SERVER_ID, {10: ("s1", "v1")})
+    await copies.set_season_copies(TEST_SERVER_ID, {10: ("s2", "v2")})
     assert await copies.season_copies(10) == {TEST_SERVER_ID: "s2"}
-    await copies.set_season_copy(10, TEST_SERVER_ID, None, None)
+    await copies.set_season_copies(TEST_SERVER_ID, {10: None})
     assert await copies.season_copies(10) == {}
 
 

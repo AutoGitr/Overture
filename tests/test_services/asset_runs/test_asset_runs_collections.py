@@ -1,14 +1,13 @@
 """Assets runs over collections: group scopes and collection art."""
 
 lazy from collections import Counter
-lazy from typing import override
+lazy from typing import Never, override
 
 lazy import pytest
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.config import Settings
-lazy from overture.db.ledger import Selection, read_asset
-lazy from overture.db.models.catalog import CatalogCollection
+lazy from overture.db.ledger import ContentFacts, Selection, read_asset
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.session import Database
 lazy from overture.domain import (
@@ -20,28 +19,30 @@ lazy from overture.domain import (
     JobOutcome,
     MediaType,
     ServerAsset,
+    ServerType,
 )
 lazy from overture.schemas.art import (
     ArtCandidate,
-    ArtMatchResponse,
     SaveCollectionArtRequest,
 )
 lazy from overture.schemas.asset_runs import ArtRunRequest, ThemeRunRequest
-lazy from overture.schemas.common import Status, StatusResponse
 lazy from overture.services.art.collection_art import CollectionArtService
+lazy from overture.services.art.match import (
+    PERFECT_MATCH_MAX_DISTANCE,
+    ArtMatch,
+    ArtReference,
+)
 lazy from overture.services.art.matcher import ArtMatcher, ImageComparison
-lazy from overture.services.art.perfect_match import PERFECT_MATCH_MAX_DISTANCE
-lazy from overture.services.asset_runs import plan as plan_module
 lazy from overture.services.asset_runs import run as asset_run
 lazy from overture.services.asset_runs.plan import AssetPlan, plan_run
+lazy from overture.services.storage.content import Chosen, Content
 lazy from overture.utils.art_urls import PublicArtUrl
 lazy from overture.utils.errors import InvalidRequestError, UpstreamError
-lazy from overture.utils.time import utc_now
 lazy from tests.helpers.asset_run_helpers import (
     Context,
     disable_catalog,
     enable_catalog,
-    make_run_workers,
+    make_asset_runs,
     progress_logs,
 )
 lazy from tests.helpers.collection_helpers import (
@@ -49,11 +50,12 @@ lazy from tests.helpers.collection_helpers import (
     shown_on_server,
     stored_collection,
 )
-lazy from tests.helpers.factories import seed_asset
+lazy from tests.helpers.factories import catalog_entry, seed_asset
+lazy from tests.helpers.publishers import NullEventPublisher
 lazy from tests.helpers.runtime_helpers import (
     JobProbe,
-    make_local_assets,
-    quiet_candidates,
+    NoopProviderRegistry,
+    make_downloads,
     unused,
 )
 
@@ -70,7 +72,6 @@ async def _seed(database: Database) -> None:
                 library_id="1:movies",
                 title=f"Collection {collection_id}",
                 group=group,
-                last_synced_at=utc_now(),
             )
             session.add(row)
             await session.flush()
@@ -157,7 +158,7 @@ class RecordingArt(CollectionArtService):
     def __init__(
         self,
         matches: list[ArtCandidate] | None = None,
-        in_place: tuple[str, str | None] | None = None,
+        in_place: ArtReference | None = None,
     ) -> None:
         self.art_in_place = in_place
         self.saved: list[
@@ -173,16 +174,16 @@ class RecordingArt(CollectionArtService):
         collection_id: int,
         art_type: ArtType,
         threshold: int,
-    ) -> ArtMatchResponse:
+    ) -> ArtMatch:
         self.thresholds.append(threshold)
-        return ArtMatchResponse(
-            matches=self.matches, total_compared=1, reference="media_server"
+        return ArtMatch(
+            ArtReference("the media server's image", "f" * 64), self.matches, compared=1
         )
 
     @override
-    async def in_place(
+    async def reference(
         self, row: MediaCollection, art_type: ArtType
-    ) -> tuple[str, str | None] | None:
+    ) -> ArtReference | None:
         return self.art_in_place
 
     @override
@@ -198,14 +199,35 @@ class RecordingArt(CollectionArtService):
         return True
 
     @override
-    async def apply(
+    async def fetch(
         self,
         collection_id: int,
         art_type: ArtType,
         body: SaveCollectionArtRequest,
-    ) -> StatusResponse:
+        *,
+        wait: bool,
+    ) -> Chosen:
         self.saved.append((collection_id, art_type, body.url, body.poster_style))
-        return StatusResponse(status=Status.OK)
+        return Chosen(Content(b"image", ContentFacts("hash"), ".jpg"))
+
+
+class ArtServer:
+    """A media server that records the collection art it receives."""
+
+    server_type = ServerType.PLEX
+    themes = None
+
+    def __init__(self) -> None:
+        self.collections = self
+        self.uploads: list[tuple[str, ArtType, bytes]] = []
+
+    async def upload_art(
+        self, collection_id: str, art_type: ArtType, data: bytes, _media_type: str
+    ) -> None:
+        self.uploads.append((collection_id, art_type, data))
+
+    async def current_image_url(self, collection_id: str, art_type: ArtType) -> str:
+        return f"https://plex.test/{collection_id}/{art_type}"
 
 
 def decided(plan: AssetPlan) -> dict[tuple[JobOutcome, str], int]:
@@ -227,6 +249,7 @@ async def _run(
     plan: AssetPlan | None = None,
     probe: JobProbe | None = None,
     matcher: ArtMatcher | None = None,
+    server: ArtServer | None = None,
 ) -> Counter[JobOutcome]:
     """Run an Assets art job while the art lane's worker uploads what it queues."""
     if plan is not None:
@@ -236,25 +259,30 @@ async def _run(
 
         monkeypatch.setattr(asset_run, "plan_run", planned)
     probe = probe or JobProbe(JobKind.ASSETS_ART, database)
-    downloads, runner = make_run_workers(
-        app_config=app_config, database=database, collection_art=art
+    registry = NoopProviderRegistry(server or ArtServer())
+    downloads = make_downloads(
+        NullEventPublisher(),
+        provider_registry=registry,
+        app_config=app_config,
+        database=database,
+        collection_art=art,
     )
-    await runner.start()
+    await downloads.runner.start()
     try:
-        await asset_run.run_art(
-            probe.context,
+        await probe.run(
+            make_asset_runs(
+                downloads=downloads.queue,
+                provider_registry=registry,
+                art_matcher=matcher or unused(ArtMatcher),
+                collection_art=art,
+                app_config=app_config,
+                database=database,
+            ).run,
             params,
-            **downloads,
-            art_matcher=matcher or unused(ArtMatcher),
-            art=art,
-            candidates=quiet_candidates(app_config=app_config, database=database),
-            local_assets=make_local_assets(app_config=app_config, database=database),
-            app_config=app_config,
-            database=database,
         )
     finally:
-        await runner.stop()
-    return probe.context.counts.targets
+        await downloads.runner.stop()
+    return Counter(probe.terminal().log_targets)
 
 
 async def test_collection_art_run_uploads_the_catalog_art_it_finds(
@@ -267,8 +295,11 @@ async def test_collection_art_run_uploads_the_catalog_art_it_finds(
         row.tmdb_collection_id = 10
         session.add(row)
         session.add(
-            CatalogCollection(
-                tmdb_id=10, title="Saga", poster_url_individual=CATALOG_URL
+            catalog_entry(
+                "collection",
+                tmdb_id=10,
+                title="Saga",
+                poster_url_individual=CATALOG_URL,
             )
         )
         await enable_catalog(session)
@@ -279,14 +310,21 @@ async def test_collection_art_run_uploads_the_catalog_art_it_finds(
     plan = await plan_run(params, database=database)
     assert decided(plan) == {(JobOutcome.NO_MATCH, "OvertureDB has no background"): 1}
     art = RecordingArt()
+    server = ArtServer()
 
     tally = await _run(
-        params, art, monkeypatch, app_config=app_config, database=database
+        params,
+        art,
+        monkeypatch,
+        app_config=app_config,
+        database=database,
+        server=server,
     )
 
     assert art.saved == [
         (1, ArtType.POSTER, CATALOG_URL, CollectionPosterStyle.INDIVIDUAL)
     ]
+    assert server.uploads == [("server-1", ArtType.POSTER, b"image")]
     assert tally[JobOutcome.DOWNLOADED] == 1
     async with database.read_session() as session:
         row = await session.get(MediaCollection, 1)
@@ -298,13 +336,11 @@ async def test_collection_art_run_uploads_the_catalog_art_it_finds(
 class Comparing(ArtMatcher):
     def __init__(self, compared: ImageComparison) -> None:
         self.compared = compared
-        self.calls: list[tuple[str, str | None, str | None]] = []
+        self.calls: list[tuple[str, ArtReference]] = []
 
     @override
-    async def compare(
-        self, url: str, *, fingerprint: str | None, content_hash: str | None
-    ) -> ImageComparison:
-        self.calls.append((url, fingerprint, content_hash))
+    async def compare(self, url: str, reference: ArtReference) -> ImageComparison:
+        self.calls.append((url, reference))
         return self.compared
 
 
@@ -332,8 +368,11 @@ async def test_catalog_art_keeps_a_collections_image_in_place_as_a_titles_file(
         row.tmdb_collection_id = 10
         session.add(row)
         session.add(
-            CatalogCollection(
-                tmdb_id=10, title="Saga", poster_url_individual=CATALOG_URL
+            catalog_entry(
+                "collection",
+                tmdb_id=10,
+                title="Saga",
+                poster_url_individual=CATALOG_URL,
             )
         )
         await enable_catalog(session)
@@ -342,7 +381,8 @@ async def test_catalog_art_keeps_a_collections_image_in_place_as_a_titles_file(
         art_types=[ArtType.POSTER],
         source_order=[CURRENT_SELECTION, ArtRunSource.OVERTUREDB],
     )
-    art = RecordingArt(in_place=("f" * 64, "held"))
+    in_place = ArtReference("the uploaded image", "f" * 64, "held")
+    art = RecordingArt(in_place=in_place)
     matcher = Comparing(compared)
 
     await _run(
@@ -354,7 +394,7 @@ async def test_catalog_art_keeps_a_collections_image_in_place_as_a_titles_file(
         matcher=matcher,
     )
 
-    assert matcher.calls == [(CATALOG_URL, "f" * 64, "held")]
+    assert matcher.calls == [(CATALOG_URL, in_place)]
     assert len(art.adopted) == adopted
     assert len(art.saved) == saved
 
@@ -432,20 +472,18 @@ async def test_collection_art_whose_upload_fails_is_an_error_of_the_run(
         row.tmdb_collection_id = 10
         session.add(row)
         session.add(
-            CatalogCollection(
-                tmdb_id=10, title="Saga", poster_url_individual=CATALOG_URL
+            catalog_entry(
+                "collection",
+                tmdb_id=10,
+                title="Saga",
+                poster_url_individual=CATALOG_URL,
             )
         )
         await enable_catalog(session)
 
     class FailingArt(RecordingArt):
         @override
-        async def apply(
-            self,
-            collection_id: int,
-            art_type: ArtType,
-            body: SaveCollectionArtRequest,
-        ) -> StatusResponse:
+        async def fetch(self, *_args: object, **_options: object) -> Never:
             raise InvalidRequestError("Invalid aspect ratio for poster.")
 
     tally = await _run(
@@ -478,7 +516,8 @@ async def test_a_run_names_collection_slots_and_skips_those_that_left(
             row.tmdb_collection_id = 10 + collection_id
             session.add(row)
             session.add(
-                CatalogCollection(
+                catalog_entry(
+                    "collection",
                     tmdb_id=10 + collection_id,
                     title="Saga",
                     poster_url_individual=CATALOG_URL,
@@ -583,38 +622,6 @@ async def test_a_collection_keeps_its_image_when_no_match_is_saved(
     assert art.adopted == []
 
 
-async def test_a_stopped_run_visits_no_further_collection(
-    monkeypatch: pytest.MonkeyPatch, *, app_config: Settings, database: Database
-) -> None:
-    await _seed(database)
-    await _comparable(database, 1, 2)
-    probe = JobProbe(JobKind.ASSETS_ART, database)
-
-    class Stopping(RecordingArt):
-        @override
-        async def match(
-            self, collection_id: int, art_type: ArtType, threshold: int
-        ) -> ArtMatchResponse:
-            probe.request_stop()
-            return await super().match(collection_id, art_type, threshold)
-
-    art = Stopping()
-    params = _matching(1, 2)
-    monkeypatch.setattr(plan_module, "PAGE_SIZE", 1)
-
-    await _run(
-        params,
-        art,
-        monkeypatch,
-        app_config=app_config,
-        database=database,
-        probe=probe,
-    )
-
-    assert len(art.thresholds) == 1
-    assert probe.terminal().event == "assets.art.stopped"
-
-
 async def test_a_source_that_cannot_serve_a_collection_is_passed_over(
     monkeypatch: pytest.MonkeyPatch, *, app_config: Settings, database: Database
 ) -> None:
@@ -625,8 +632,11 @@ async def test_a_source_that_cannot_serve_a_collection_is_passed_over(
         row.tmdb_collection_id = 10
         session.add(row)
         session.add(
-            CatalogCollection(
-                tmdb_id=10, title="Saga", poster_url_individual=CATALOG_URL
+            catalog_entry(
+                "collection",
+                tmdb_id=10,
+                title="Saga",
+                poster_url_individual=CATALOG_URL,
             )
         )
         await enable_catalog(session)

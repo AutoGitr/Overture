@@ -19,30 +19,23 @@ lazy from overture.domain import (
     ThemeRunSource,
 )
 lazy from overture.schemas.asset_runs import ArtRunRequest, ThemeRunRequest
-lazy from overture.services.art.collection_art import CollectionArtService
-lazy from overture.services.asset_runs import run as asset_run
 lazy from overture.services.asset_runs.plan import SAVED_SELECTION
-lazy from overture.services.downloads.queue import JobTarget
-lazy from overture.services.downloads.youtube import YouTubeResolver
 lazy from overture.services.local_assets.service import LocalAssets
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.utils.art_urls import PublicArtUrl
 lazy from overture.utils.hashing import compute_bytes_hash
 lazy from tests.helpers.asset_run_helpers import (
     Context,
-    art_matcher,
-    as_job_context,
     fast_fingerprints,
-    make_run_downloads,
+    make_asset_runs,
     no_tags,
     progress_logs,
+    record_downloads,
 )
 lazy from tests.helpers.factories import seed_asset, seed_theme
 lazy from tests.helpers.media_servers import served_item
 lazy from tests.helpers.runtime_helpers import (
     make_local_assets,
-    quiet_candidates,
-    unused,
 )
 
 SAVED_URL = PublicArtUrl("https://saved.test/poster.jpg")
@@ -95,23 +88,15 @@ def _local_assets(
     )
 
 
-def _capture_queue(monkeypatch: pytest.MonkeyPatch, module: object) -> list[str]:
-    queued: list[str] = []
-
-    async def queue(target: JobTarget, **_kwargs: Any) -> bool:
-        queued.append(str(target.target_url))
-        return True
-
-    monkeypatch.setattr(module, "queue_download", queue)
-    return queued
-
-
 def _expected_lines(case: str, target: str) -> list[str]:
     """The same lines for art and themes, as one rule decides both."""
     if case == "unchanged":
         return [f"Skipped 1 asset - {SAVED_SELECTION}"]
     how = "missing" if case == "deleted" else "replaced outside Overture"
-    return [f"Queued {target} - restores the saved selection; local file {how}"]
+    return [
+        f"Queued {target} - restores the saved selection; local file {how}",
+        f"Downloaded {target} - written to disk",
+    ]
 
 
 @pytest.mark.parametrize("case", CASES)
@@ -130,27 +115,26 @@ async def test_a_saved_poster_is_restored_unless_its_file_is_the_one_overture_wr
         item, ArtType.POSTER, content_hash=compute_bytes_hash(WRITTEN), **recorded
     )
     await db_session.commit()
-    queued = _capture_queue(monkeypatch, asset_run)
+    queued = record_downloads(monkeypatch)
 
     context = Context(database)
-    await asset_run.run_art(
-        as_job_context(context),
+    await context.run(
+        make_asset_runs(
+            local_assets=_local_assets(
+                monkeypatch, app_config=app_config, database=database
+            ),
+            app_config=app_config,
+            database=database,
+        ).run,
         ArtRunRequest(
             source_order=[CURRENT_SELECTION, ArtRunSource.LOCAL_ART_MATCHING],
             art_types=[ArtType.POSTER],
         ),
-        **make_run_downloads(app_config=app_config, database=database),
-        art_matcher=art_matcher(app_config=app_config, database=database),
-        art=unused(CollectionArtService),
-        candidates=quiet_candidates(app_config=app_config, database=database),
-        local_assets=_local_assets(
-            monkeypatch, app_config=app_config, database=database
-        ),
-        app_config=app_config,
-        database=database,
     )
 
-    assert queued == ([] if case == "unchanged" else [SAVED_URL])
+    assert [target.source for target in queued] == (
+        [] if case == "unchanged" else [SAVED_URL]
+    )
     assert progress_logs(context) == _expected_lines(case, "Movie (poster)")
 
 
@@ -173,22 +157,23 @@ async def test_a_saved_theme_is_restored_unless_its_file_is_the_one_overture_wro
         **recorded,
     )
     await db_session.commit()
-    queued = _capture_queue(monkeypatch, asset_run)
+    queued = record_downloads(monkeypatch)
 
     context = Context(database)
-    await asset_run.run_themes(
-        as_job_context(context),
+    await context.run(
+        make_asset_runs(
+            app_config=app_config,
+            local_assets=_local_assets(
+                monkeypatch, app_config=app_config, database=database
+            ),
+            database=database,
+        ).run,
         ThemeRunRequest(
             source_order=[CURRENT_SELECTION, ThemeRunSource.YOUTUBE_SEARCH]
         ),
-        **make_run_downloads(app_config=app_config, database=database),
-        youtube_resolver=unused(YouTubeResolver),
-        app_config=app_config,
-        local_assets=_local_assets(
-            monkeypatch, app_config=app_config, database=database
-        ),
-        database=database,
     )
 
-    assert queued == ([] if case == "unchanged" else ["savedVideo1"])
+    assert [target.source for target in queued] == (
+        [] if case == "unchanged" else ["savedVideo1"]
+    )
     assert progress_logs(context) == _expected_lines(case, "Movie (theme)")

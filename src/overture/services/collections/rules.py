@@ -127,13 +127,15 @@ def rule_read(row: MediaCollection) -> CollectionRuleRead:
     )
 
 
-def rule_row(collection_id: int, body: CollectionRuleWrite) -> CollectionRule:
-    """Return the rule *body* writes for the collection."""
-    return CollectionRule(
-        collection_id=collection_id,
-        item_limit=body.limit,
+def rule_columns(body: CollectionRuleWrite) -> dict[str, object]:
+    """What saving *body* stores on the collection's rule, as one no sync has run."""
+    return {
         **body.model_dump(exclude={"libraries", "limit"}),
-    )
+        "item_limit": body.limit,
+        "source_summary": None,
+        "last_synced_at": None,
+        "last_error": None,
+    }
 
 
 def outdates_server(row: MediaCollection) -> bool:

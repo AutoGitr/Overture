@@ -1,7 +1,9 @@
 """Reusable audio duration inspection helpers."""
 
+lazy import asyncio
 lazy import json
 lazy import logging
+lazy import os
 lazy import re
 lazy from collections.abc import AsyncGenerator
 lazy from contextlib import asynccontextmanager
@@ -14,13 +16,15 @@ lazy import httpx2
 lazy from overture.catalog_contract.contract import YOUTUBE_ID_PATTERN, is_object
 lazy from overture.domain import ThemeIdSource
 lazy from overture.utils.errors import OvertureError, UpstreamError
-lazy from overture.utils.process import PROBE_SLOTS, run_process
+lazy from overture.utils.process import run_process
 lazy from overture.utils.temporary import operation_directory
 lazy from overture.utils.threads import owned_thread
 
 logger = logging.getLogger(__name__)
 
 FFPROBE_TIMEOUT_SECONDS = 20
+#: ffprobe and audio fingerprint processes at once; they are CPU bound.
+_PROBE_SLOTS = asyncio.Semaphore(os.process_cpu_count() or 2)
 MAX_REMOTE_AUDIO_BYTES = 50 * 1024 * 1024
 
 #: A YouTube ID inside longer text: the contract's pattern without its anchors.
@@ -87,7 +91,7 @@ def extract_youtube_source_from_tags(
 async def ffprobe_theme_metadata(path: Path) -> ThemeAudioMetadata | None:
     """Read audio duration and metadata tags with ffprobe."""
     try:
-        async with PROBE_SLOTS:
+        async with _PROBE_SLOTS:
             result = await run_process(
                 [
                     "ffprobe",
@@ -142,7 +146,7 @@ async def audio_hash(path: Path) -> str | None:
     The result depends on the ffmpeg build, so compare it only within a run.
     """
     try:
-        async with PROBE_SLOTS:
+        async with _PROBE_SLOTS:
             result = await run_process(
                 [
                     "ffmpeg",
@@ -207,6 +211,6 @@ async def downloaded_audio(
         OSError: The temporary file could not be written.
     """
     with operation_directory(config_dir) as tmp:
-        path = tmp / "theme.mp3"
+        path = Path(tmp) / "theme.mp3"
         await _save_audio(client, url, headers, path)
         yield path

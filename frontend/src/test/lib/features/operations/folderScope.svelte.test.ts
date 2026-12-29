@@ -9,19 +9,17 @@ import { uiState } from "../../../../lib/stores/uiState.svelte";
 import { renderWithQueryClient } from "../../../helpers/render";
 import { showInSidebar } from "../../../helpers/sidebar";
 
-const { getFolderRoots, startScan, startAudit, stopScan, stopAudit } = vi.hoisted(() => ({
+const { getFolderRoots, startScan, startAudit, stopJob } = vi.hoisted(() => ({
   getFolderRoots: vi.fn(),
   startScan: vi.fn(),
   startAudit: vi.fn(),
-  stopScan: vi.fn(),
-  stopAudit: vi.fn(),
+  stopJob: vi.fn(),
 }));
 vi.mock("../../../../generated/rest/sdk.gen", () => ({
   getFolderRoots,
   startScan,
   startAudit,
-  stopScan,
-  stopAudit,
+  stopJob,
 }));
 
 // The folder-based jobs share one scope: library roots or the sidebar's items.
@@ -32,7 +30,6 @@ describe.each([
     initialTab: "renamer" as const,
     state: renamerState,
     start: startScan,
-    stop: stopScan,
     startLabel: "Scan",
     selectionKey: "assetPopup_selectedMovieFolders",
     sidebarKey: "assetPopup_useSidebarItems",
@@ -42,14 +39,13 @@ describe.each([
     initialTab: "audit" as const,
     state: auditState,
     start: startAudit,
-    stop: stopAudit,
     startLabel: "Audit server",
     selectionKey: "audit_selectedMovieFolders",
     sidebarKey: "audit_useSidebarItems",
   },
 ])(
   "folder scope of the $name",
-  ({ initialTab, state, start, stop, startLabel, selectionKey, sidebarKey }) => {
+  ({ initialTab, state, start, startLabel, selectionKey, sidebarKey }) => {
     beforeEach(() => {
       vi.resetAllMocks();
       queryClient.clear();
@@ -58,7 +54,7 @@ describe.each([
       state.reset();
       getFolderRoots.mockResolvedValue({ movies: ["/movies"], shows: [] });
       start.mockResolvedValue({ status: "started" });
-      stop.mockResolvedValue({ status: "stopping" });
+      stopJob.mockResolvedValue({ status: "stopping" });
     });
 
     it("keeps failed folder loading distinct from empty folders and permits retry", async () => {
@@ -74,14 +70,14 @@ describe.each([
 
     it("shows a failed stop request without claiming the job stopped and permits retry", async () => {
       state.markStartAccepted();
-      stop.mockRejectedValueOnce(new ApiError("Stop unavailable", 503));
+      stopJob.mockRejectedValueOnce(new ApiError("Stop unavailable", 503));
       renderWithQueryClient(OperationsPopup);
       await fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
       expect(await screen.findByRole("alert")).toHaveTextContent("Stop unavailable");
       expect(state.running).toBe(true);
       await fireEvent.click(screen.getByRole("button", { name: "Stop" }));
       await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
-      expect(stop).toHaveBeenCalledTimes(2);
+      expect(stopJob).toHaveBeenCalledTimes(2);
       expect(state.running).toBe(true);
     });
 

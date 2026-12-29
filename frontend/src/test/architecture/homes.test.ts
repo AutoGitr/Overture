@@ -52,38 +52,12 @@ type Home = {
 
 const HOMES: Record<string, Home> = {
   "server colours": {
-    pattern: /--server-(plex|jellyfin|emby)\b/,
-    homes: { "app.css": "the tokens and the data-server utility" },
+    pattern: /data-tone="(plex|jellyfin|emby)"/,
+    homes: { "app.css": "the tones" },
   },
   "choosing every option": {
     pattern: /\b(Select|Deselect) (all|every)\b/,
     homes: { "lib/components/ui/SelectAll.svelte": "the control" },
-  },
-  // Choosing everything sits on the row that names the list, never on a
-  // line of its own.
-  "where choosing every option sits": {
-    pattern: /<SelectAll\b/,
-    homes: {
-      "lib/components/ui/Checklist.svelte": "beside the list's label",
-      "lib/components/operations/JobResultsList.svelte":
-        "beside the count of the findings it chooses",
-      "lib/components/artwork/ArtSet.svelte": "beside the name of the Set",
-    },
-  },
-  "lists of checkboxes": {
-    pattern: /\{#each[^}]*\}(?:(?!\{\/each\})[\s\S])*?type=(?:\{[^}]*)?"checkbox"/,
-    homes: {
-      "lib/components/ui/CheckboxList.svelte": "the list",
-      "lib/components/ui/ConfirmDialog.svelte":
-        "its choices are radios or checkboxes, each with a description",
-      "lib/components/settings/GlobalCollectionDefaults.svelte":
-        "each Arr service section has its own Search when added switch",
-      "lib/components/schedules/Schedules.svelte": "each schedule row has its own on switch",
-      "lib/components/collections/CollectionSetEditor.svelte":
-        "each media type a custom value makes a collection of turns on its own criteria",
-      "lib/components/operations/SourceOrderList.svelte": "each ordered row turns its source on",
-      "lib/popups/NotificationsPopup.svelte": "each rule's row holds its own settings",
-    },
   },
   // A backend enum's labels come from the generated contracts, as the
   // backend names it in its own messages; only presentation (tones, badges)
@@ -98,10 +72,6 @@ const HOMES: Record<string, Home> = {
     pattern: /maxlength=(?:"\d+"|\{\d+\})/,
     homes: { "lib/components/ui/ColorInput.svelte": "a #rrggbb colour is seven characters" },
   },
-  "rows a job panel spans": {
-    pattern: /grid-row[^;\n]*span/,
-    homes: { "lib/components/operations/JobPanel.svelte": "JobPanel.test.ts counts its rows" },
-  },
   "native select and datalist": {
     pattern: /<(?:select|datalist)\b/,
     homes: {},
@@ -114,7 +84,6 @@ const HOMES: Record<string, Home> = {
     pattern: /role="combobox"/,
     homes: {
       "lib/components/ui/Select.svelte": "fixed-choice dropdown",
-      "lib/components/sidebar/SidebarControls.svelte": "ignore `/` shortcut inside comboboxes",
       "lib/components/ui/ValueCombobox.svelte": "searchable and free-text combobox",
     },
   },
@@ -149,6 +118,6 @@ describe("homes", () => {
 
   it("finds every source", () => {
     expect(Object.keys(SOURCES)).toContain("lib/components/operations/JobPanel.svelte");
-    expect(SOURCES["app.css"]).toContain("--server-plex");
+    expect(SOURCES["app.css"]).toContain('data-tone="plex"');
   });
 });

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack, type Snippet } from "svelte";
+  import DataStatus from "../../components/ui/DataStatus.svelte";
   import { CatalogBrowsing } from "../../features/catalog/catalogBrowsing.svelte";
   import { goToLibrary, routeScope } from "../routes";
 
@@ -13,6 +14,7 @@
   });
 </script>
 
+<DataStatus label="OvertureDB" query={catalog.status} />
 {#if catalog.browsable}
   {@render children()}
 {/if}

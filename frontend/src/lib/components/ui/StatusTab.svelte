@@ -68,7 +68,7 @@
 </div>
 
 {#snippet content()}
-  <Icon size={16} class="status-icon" data-status={status} />
+  <Icon size={16} class="status-icon" data-tone={status} />
   <span>{label}</span>
 {/snippet}
 

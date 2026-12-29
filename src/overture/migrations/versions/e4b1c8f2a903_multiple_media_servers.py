@@ -38,10 +38,6 @@ def _scoped(key: str) -> str:
     return f"{_SERVER}:{key}"
 
 
-def _unscoped(library_id: str) -> str:
-    return library_id.partition(":")[2] or library_id
-
-
 def _rewrite(value: object, library: Callable[[str], str]) -> object:
     """Rewrite every library ID a stored payload holds."""
     if isinstance(value, dict):
@@ -103,16 +99,6 @@ def _per_server_checkpoint(state: object) -> object:
         return fields
     checkpoint = fields["checkpoint"]
     return {"checkpoints": {str(_SERVER): checkpoint} if checkpoint else {}}
-
-
-def _single_checkpoint(state: object) -> object:
-    if not isinstance(state, dict):
-        return state
-    fields = cast("dict[str, dict[str, str]]", state)
-    if "checkpoints" not in fields:
-        return fields
-    checkpoints = fields["checkpoints"]
-    return {"checkpoint": min(checkpoints.values(), default=None)}
 
 
 def upgrade() -> None:
@@ -349,142 +335,3 @@ def upgrade() -> None:
             "WHERE kind IN ('server_audit', 'server_audit_fix')"
         )
     )
-
-
-def downgrade() -> None:
-    """Keep the lead copy of each title and the libraries of server 1.
-
-    One server's facts fit the earlier schema; another server's copies,
-    libraries and collection parts are let go, as a change of media server
-    would.
-    """
-    connection = op.get_bind()
-    _rewrite_payloads(_unscoped)
-    _rewrite_json("state", "saved_schedules", _single_checkpoint)
-    lead = (
-        connection.execute(
-            sa.text(
-                "SELECT id FROM media_servers WHERE position IS NOT NULL "
-                "ORDER BY position LIMIT 1"
-            )
-        ).scalar()
-        or _SERVER
-    )
-
-    with op.batch_alter_table("media_items") as batch_op:
-        batch_op.add_column(sa.Column("director_etag", auto_string(), nullable=True))
-        batch_op.add_column(sa.Column("server_item_id", auto_string(), nullable=True))
-        batch_op.add_column(sa.Column("library_id", auto_string(), nullable=True))
-        batch_op.add_column(
-            sa.Column("server_verified_at", sa.DateTime(), nullable=True)
-        )
-        batch_op.drop_constraint("ck_media_items_movie_fields", type_="check")
-        batch_op.create_check_constraint(
-            "ck_media_items_movie_fields",
-            "media_type = 'movie' OR (tmdb_collection_id IS NULL AND edition IS NULL"
-            " AND versions IS NULL AND director_etag IS NULL)",
-        )
-    connection.execute(
-        sa.text(
-            "UPDATE media_items SET (server_item_id, library_id, server_verified_at, "
-            "director_etag) = (SELECT c.server_item_id, substr(c.library_id, "
-            "instr(c.library_id, ':') + 1), c.verified_at, c.director_etag "
-            "FROM media_item_copies AS c WHERE c.media_item_id = media_items.id "
-            "AND c.server_id = :lead)"
-        ),
-        {"lead": lead},
-    )
-    with op.batch_alter_table("media_items") as batch_op:
-        batch_op.create_foreign_key(
-            "fk_media_items_library",
-            "libraries",
-            ["library_id", "media_type"],
-            ["id", "media_type"],
-            ondelete="RESTRICT",
-        )
-        batch_op.create_index(
-            "ix_media_items_visible_library",
-            ["server_removed_at", "library_id"],
-            unique=False,
-        )
-        batch_op.create_index(
-            "ix_media_items_server_item_id", ["server_item_id"], unique=False
-        )
-        batch_op.create_index(
-            "ix_media_items_server_identity",
-            ["media_type", "server_item_id"],
-            unique=False,
-        )
-        batch_op.create_index(
-            "ix_media_items_monitored_library",
-            ["monitored", "library_id"],
-            unique=False,
-        )
-        batch_op.create_index("ix_media_items_library_id", ["library_id"], unique=False)
-
-    with op.batch_alter_table("seasons") as batch_op:
-        batch_op.add_column(sa.Column("server_item_id", auto_string(), nullable=True))
-    connection.execute(
-        sa.text(
-            "UPDATE seasons SET server_item_id = (SELECT server_item_id "
-            "FROM season_copies AS c WHERE c.season_id = seasons.id "
-            "AND c.server_id = :lead)"
-        ),
-        {"lead": lead},
-    )
-    op.drop_table("season_copies")
-    op.drop_table("media_item_copies")
-
-    with op.batch_alter_table("media_collections") as batch_op:
-        batch_op.add_column(sa.Column("server_path", auto_string(), nullable=True))
-    connection.execute(
-        sa.text(
-            "UPDATE media_collections SET server_path = (SELECT server_path "
-            "FROM collection_libraries AS p "
-            "WHERE p.collection_id = media_collections.id "
-            "AND p.server_id = :lead AND p.server_path IS NOT NULL "
-            "ORDER BY p.id LIMIT 1)"
-        ),
-        {"lead": lead},
-    )
-    connection.execute(
-        sa.text("DELETE FROM collection_libraries WHERE server_id != :lead"),
-        {"lead": lead},
-    )
-    connection.execute(
-        sa.text(
-            "UPDATE collection_libraries SET library_id = "
-            "substr(library_id, instr(library_id, ':') + 1)"
-        )
-    )
-    with op.batch_alter_table("collection_libraries") as batch_op:
-        batch_op.drop_constraint("fk_collection_libraries_server", type_="foreignkey")
-        batch_op.drop_column("server_path")
-        batch_op.drop_column("server_id")
-
-    connection.execute(
-        sa.text("DELETE FROM libraries WHERE server_id != :lead"), {"lead": lead}
-    )
-    connection.execute(
-        sa.text("UPDATE libraries SET id = substr(id, instr(id, ':') + 1)")
-    )
-    with op.batch_alter_table("libraries") as batch_op:
-        batch_op.drop_constraint("fk_libraries_server", type_="foreignkey")
-        batch_op.drop_index("ix_libraries_server_id")
-        batch_op.drop_column("server_id")
-
-    identity = connection.execute(
-        sa.text("SELECT identity FROM media_servers WHERE id = :lead"), {"lead": lead}
-    ).scalar()
-    if identity:
-        connection.execute(
-            sa.text(
-                "INSERT OR REPLACE INTO task_schedule (task_name, enabled, "
-                "cron_expression, payload) VALUES (:name, 0, '', :payload)"
-            ),
-            {
-                "name": _SERVER_TASK,
-                "payload": json.dumps({"last_media_server": identity}),
-            },
-        )
-    op.drop_table("media_servers")

@@ -1,80 +1,64 @@
-import { artPasteState } from "../../../../lib/stores/artPasteState.svelte";
 import { fireEvent, screen, waitFor } from "@testing-library/svelte";
-import { tick } from "svelte";
+import { tick, type ComponentProps } from "svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ArtPanel from "../../../../lib/components/artwork/ArtPanel.svelte";
 import PasteArtButton from "../../../../lib/components/artwork/PasteArtButton.svelte";
 import UploadArtButton from "../../../../lib/components/artwork/UploadArtButton.svelte";
 import { queryClient } from "../../../../lib/rest/queryClient";
-import { goToItemArt, route, type ItemView } from "../../../../lib/router/routes";
-import { artPreviewState } from "../../../../lib/stores/artPreviewState.svelte";
+import { navigate, route } from "../../../../lib/router/routes";
+import { downloadState } from "../../../../lib/stores/downloadState.svelte";
 import { settingsState } from "../../../../lib/stores/settingsState.svelte";
-import type { MediaItemRead, TmdbItemPreview } from "../../../../generated/rest/types.gen";
+import { heldRoute, mockFetchRoutes, sent } from "../../../helpers/fetch";
 import {
   appSettings,
   artCandidate,
   artMatchResponse,
+  itemSubject,
   mediaItem,
   season,
+  tmdbPreview,
 } from "../../../helpers/fixtures";
 import { renderWithQueryClient } from "../../../helpers/render";
 
-const {
-  getArtSources,
-  getSeasons,
-  getTmdbArtSources,
-  matchArt,
-  saveArt,
-  saveTmdbArt,
+// jsdom's own File does not let fetch read its bytes.
+const uploadArt = vi.hoisted(() => vi.fn());
+vi.mock("../../../../generated/rest/sdk.gen", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../../generated/rest/sdk.gen")>()),
   uploadArt,
-  upsertLibraryItem,
-  invalidateSeasons,
-  trackQueuedItemJob,
-  openPersistedItem,
-  routed,
-} = vi.hoisted(() => ({
-  getArtSources: vi.fn(),
-  getSeasons: vi.fn(),
-  getTmdbArtSources: vi.fn(),
-  matchArt: vi.fn(),
-  saveArt: vi.fn(),
-  saveTmdbArt: vi.fn(),
-  uploadArt: vi.fn(),
-  upsertLibraryItem: vi.fn(),
-  invalidateSeasons: vi.fn(),
-  trackQueuedItemJob: vi.fn(),
-  openPersistedItem: vi.fn(),
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion -- widens the literal, as a test routes to no item
-  routed: { itemId: 1 as number | null },
 }));
 
-vi.mock("../../../../generated/rest/sdk.gen", () => ({
-  getArtSources,
-  getSeasons,
-  getTmdbArtSources,
-  matchArt,
-  saveArt,
-  saveTmdbArt,
-  uploadArt,
-}));
-vi.mock("../../../../lib/features/tmdbItems", () => ({ openPersistedItem }));
-vi.mock("../../../../lib/rest/cache", () => ({ upsertLibraryItem, invalidateSeasons }));
-vi.mock("../../../../lib/router/routes", () => ({
-  goToItemArt: vi.fn(),
-  goToItemThemes: vi.fn(),
-  goToSeason: vi.fn(),
-  seasonView: vi.fn(),
-  route: { pathname: "/movies/1-test/art/poster" },
-  navigationCount: () => 0,
-  routedItemId: () => routed.itemId,
-  routedItem: () => ({ kind: "item", id: routed.itemId }),
-  routeScope: () => ({ source: "library", tab: "movie", mode: "items" }),
-  routedCatalogEntry: () => null,
-  routedCollectionId: () => null,
-}));
-vi.mock("../../../../lib/stores/downloadState.svelte", () => ({
-  downloadState: { trackQueuedItemJob },
-}));
+const POSTER = "/api/library/items/1/art/poster";
+const SEASON_POSTER = "/api/library/items/1/art/season_poster";
+const LINK = "https://images.test/poster.jpg";
+
+/** What saving a choice answers, with the title as the server then stores it. */
+function selection(jobId: string | null, item = mediaItem({ id: 1, title: "Saved" })) {
+  return { selection: { job_id: jobId, status: jobId ? "enqueued" : "selected" }, item };
+}
+
+/** The art panel with the header's buttons, as DetailPanel shows them, answering *routes*. */
+function open(
+  routes: Record<string, unknown>,
+  props: Partial<ComponentProps<typeof ArtPanel>> = {},
+) {
+  const api = mockFetchRoutes({
+    [`${POSTER}/sources`]: { sources: {} },
+    [`${SEASON_POSTER}/sources`]: { sources: {} },
+    [`${POSTER}/match`]: artMatchResponse(),
+    [POSTER]: selection("art-job"),
+    ...routes,
+  });
+  const shown: ComponentProps<typeof ArtPanel> = {
+    subject: itemSubject(mediaItem({ id: 1 })),
+    view: "poster",
+    onopen: vi.fn(),
+    ...props,
+  };
+  const view = renderWithQueryClient(ArtPanel, shown);
+  renderWithQueryClient(PasteArtButton);
+  renderWithQueryClient(UploadArtButton);
+  return { ...api, ...view, props: shown };
+}
 
 function stubClipboard(readText?: () => Promise<string>) {
   Object.defineProperty(navigator, "clipboard", {
@@ -84,8 +68,8 @@ function stubClipboard(readText?: () => Promise<string>) {
 }
 
 /** Ctrl+V outside any input on the art tab. */
-async function pasteUrl(url: string) {
-  await fireEvent.paste(document.body, { clipboardData: { files: [], getData: () => url } });
+async function paste(url: string, files: File[] = []) {
+  await fireEvent.paste(document.body, { clipboardData: { files, getData: () => url } });
 }
 
 /** Clipboard unreadable (e.g. plain HTTP): the button opens a URL field instead. */
@@ -97,286 +81,167 @@ async function enterUrl(url: string) {
   return input;
 }
 
-type ArtTab = {
-  item: MediaItemRead | null;
-  preview: TmdbItemPreview | null;
-  artType: "poster" | "season_poster";
-  drillSeasonNum: number | null;
-  onview: (view: ItemView) => void;
-};
+const saves = (calls: { init: RequestInit }[]) =>
+  calls.filter((call) => call.init.method === "PUT").length;
 
-/** The art panel plus the header's paste button, as DetailPanel shows them. */
-function renderArtTab(tab: Partial<ArtTab> = {}) {
-  const props: ArtTab = {
-    item: mediaItem({ id: 1 }),
-    preview: null,
-    artType: "poster",
-    drillSeasonNum: null,
-    onview: vi.fn<ArtTab["onview"]>(),
-    ...tab,
-  };
-  const view = renderWithQueryClient(ArtPanel, props);
-  renderWithQueryClient(PasteArtButton);
-  renderWithQueryClient(UploadArtButton);
-  return { ...view, props };
-}
-
-/** The item as the server stores it after a save. */
-const saved = mediaItem({ id: 1, title: "Saved" });
-
-function selected(jobId: string | null) {
-  return { selection: { job_id: jobId, status: jobId ? "enqueued" : "selected" }, item: saved };
-}
-
-describe("ArtPanel request ownership", () => {
-  beforeEach(() => {
-    vi.resetAllMocks();
+describe("ArtPanel", () => {
+  beforeEach(async () => {
     queryClient.clear();
-    artPreviewState.reset();
+    uploadArt.mockReset();
+    downloadState.replaceSnapshot([]);
     settingsState.load(appSettings({ auto_match_art: false }));
-    routed.itemId = 1;
-    route.pathname = "/movies/1-test/art/poster";
-    getArtSources.mockResolvedValue({ sources: {} });
-    getSeasons.mockResolvedValue([]);
-    saveArt.mockResolvedValue(selected("art-job"));
+    await navigate("/movies/1-test/art/poster" as "/movies");
     stubClipboard();
   });
 
   it("shows all source candidates with lazy images and highlights local matches", async () => {
     settingsState.load(appSettings({ auto_match_art: true }));
-    getArtSources.mockResolvedValue({
-      sources: {
-        tmdb: Array.from({ length: 7 }, (_, n) =>
-          artCandidate({ url: `https://image.tmdb.org/t/p/original/${n}.jpg` }),
-        ),
-      },
+    const art = (name: string | number) =>
+      artCandidate({ url: `https://image.tmdb.org/t/p/original/${name}.jpg` });
+    const view = open({
+      [`${POSTER}/sources`]: { sources: { tmdb: Array.from({ length: 7 }, (_, n) => art(n)) } },
+      [`${POSTER}/match`]: artMatchResponse({ matches: [art("matched")] }),
     });
-    matchArt.mockResolvedValue({
-      matches: [artCandidate({ url: "https://image.tmdb.org/t/p/original/matched.jpg" })],
-    });
-    const view = renderArtTab();
     await waitFor(() =>
       expect(view.getAllByRole("button", { name: /^Use artwork/ })).toHaveLength(8),
     );
     expect(screen.getByRole("heading", { name: "TMDB" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "MATCHED" })).toBeInTheDocument();
-    expect(screen.getByText("7")).toHaveClass("badge-muted");
-    expect(screen.getByText("1", { selector: "span.badge" })).toHaveClass("badge-success");
+    expect(screen.getByText("7")).toHaveAttribute("data-tone", "muted");
+    expect(screen.getByText("1", { selector: "span.badge" })).toHaveAttribute(
+      "data-tone",
+      "success",
+    );
     const cards = view.getAllByRole("button", { name: /^Use artwork/ });
     for (const card of cards) expect(card.querySelector("img")).toHaveAttribute("loading", "lazy");
   });
 
   it("loads the media servers' art the settings leave out, keeping TMDB's shown", async () => {
     const tmdb = [artCandidate({ url: "https://image.tmdb.org/t/p/original/a.jpg" })];
-    getArtSources.mockImplementation(async ({ query }: { query: { media_servers: boolean } }) =>
-      query.media_servers
-        ? {
-            sources: { tmdb, Plex: [artCandidate({ url: "https://plex.test/b.jpg" })] },
-            media_servers_left_out: false,
-          }
-        : { sources: { tmdb }, media_servers_left_out: true },
-    );
-    const view = renderArtTab();
+    const Plex = [artCandidate({ url: "https://plex.test/b.jpg" })];
+    open({
+      [`${POSTER}/sources`]: ({ url }: { url: string }) =>
+        Response.json(
+          url.includes("media_servers=true")
+            ? { sources: { tmdb, Plex }, media_servers_left_out: false }
+            : { sources: { tmdb }, media_servers_left_out: true },
+        ),
+    });
 
     await fireEvent.click(await screen.findByRole("button", { name: "Load from media servers" }));
 
     expect(await screen.findByRole("heading", { name: "PLEX" })).toBeInTheDocument();
-    expect(view.getAllByRole("button", { name: /^Use artwork/ })).toHaveLength(2);
-    expect(screen.queryByRole("button", { name: "Load from media servers" })).toBeNull();
-  });
-
-  it("offers no media servers' art the settings did not leave out", async () => {
-    getArtSources.mockResolvedValue({ sources: {}, media_servers_left_out: false });
-    renderArtTab();
-    await screen.findByText("No art sources found.");
+    expect(screen.getAllByRole("button", { name: /^Use artwork/ })).toHaveLength(2);
     expect(screen.queryByRole("button", { name: "Load from media servers" })).toBeNull();
   });
 
   it("advances only after a successful artwork selection", async () => {
-    settingsState.load(
-      appSettings({
-        auto_match_art: false,
-        auto_advance: "slots_and_items",
-      }),
-    );
-    renderArtTab();
-    await pasteUrl("https://images.test/poster.jpg");
-    await waitFor(() =>
-      expect(goToItemArt).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 1 }), {
-        subtab: "background",
-      }),
-    );
-  });
-
-  it("does not redirect after a manual tab change during a save", async () => {
-    settingsState.load(
-      appSettings({
-        auto_match_art: false,
-        auto_advance: "slots_and_items",
-      }),
-    );
-    const pending = Promise.withResolvers<ReturnType<typeof selected>>();
-    saveArt.mockReturnValueOnce(pending.promise);
-    renderArtTab();
-    await pasteUrl("https://images.test/poster.jpg");
-    route.pathname = "/movies/1-test/themes";
-    pending.resolve(selected("art-job"));
-    await waitFor(() => expect(screen.getByRole("button", { name: /Paste URL/ })).toBeEnabled());
-    expect(upsertLibraryItem).toHaveBeenCalledWith(saved);
-    expect(goToItemArt).not.toHaveBeenCalled();
+    settingsState.load(appSettings({ auto_match_art: false, auto_advance: "slots_and_items" }));
+    open({});
+    await paste(LINK);
+    await expect.poll(() => route.pathname).toBe("/movies/1-saved/art/background");
   });
 
   it("matches the selected slot independently of a previous pending match", async () => {
-    settingsState.current.auto_match_art = true;
-    const first = Promise.withResolvers<object>();
-    const second = Promise.withResolvers<object>();
-    matchArt.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
-    const { rerender, props } = renderArtTab();
-    await waitFor(() => expect(matchArt).toHaveBeenCalledTimes(1));
+    settingsState.load(appSettings({ auto_match_art: true }));
+    const [first, second] = [heldRoute(), heldRoute()];
+    const { rerender, props, calls } = open({
+      [`${POSTER}/match`]: first.route,
+      "/api/library/items/2/art/poster/sources": { sources: {} },
+      "/api/library/items/2/art/poster/match": second.route,
+    });
+    const asked = (id: number) =>
+      calls.some((call) => call.url.startsWith(`/api/library/items/${id}/art/poster/match`));
+    await waitFor(() => expect(asked(1)).toBe(true));
 
-    await rerender({ ...props, item: mediaItem({ id: 2 }) });
-    await waitFor(() => expect(matchArt).toHaveBeenCalledTimes(2));
-    expect(matchArt).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({ path: { item_id: 2, art_type: "poster" } }),
-    );
-    second.resolve(artMatchResponse({ total_compared: 1 }));
+    await rerender({ ...props, subject: itemSubject(mediaItem({ id: 2 })) });
+    await waitFor(() => expect(asked(2)).toBe(true));
+    second.answer(artMatchResponse());
     expect(await screen.findByText(/No match - nothing within distance/)).toBeInTheDocument();
 
-    first.resolve(
-      artMatchResponse({
-        matches: [artCandidate({ url: "https://images.test/first.jpg", source: "tmdb" })],
-        total_compared: 1,
-      }),
-    );
-    await first.promise;
+    first.answer(artMatchResponse({ matches: [artCandidate({ url: LINK, source: "tmdb" })] }));
+    await first.route();
     await tick();
     expect(screen.queryByText("MATCHED")).not.toBeInTheDocument();
     expect(screen.getByText(/No match - nothing within distance/)).toBeInTheDocument();
   });
 
   it("keeps a queued download attached to the season that requested it", async () => {
-    const pending = Promise.withResolvers<ReturnType<typeof selected>>();
-    saveArt.mockReturnValue(pending.promise);
-    getSeasons.mockResolvedValue([
-      season({ id: 11, media_item_id: 1, season_num: 1, title: "Season One" }),
-      season({ id: 12, media_item_id: 1, season_num: 2, title: "Season Two" }),
-    ]);
-    const { rerender, props } = renderArtTab({
-      item: mediaItem({ id: 1, media_type: "show" }),
-      artType: "season_poster",
-      drillSeasonNum: 1,
-    });
+    const held = heldRoute();
+    const { rerender, props, calls } = open(
+      {
+        "/api/library/items/1/seasons": [
+          season({ id: 11, media_item_id: 1, season_num: 1, title: "Season One" }),
+          season({ id: 12, media_item_id: 1, season_num: 2, title: "Season Two" }),
+        ],
+        [SEASON_POSTER]: held.route,
+      },
+      { subject: itemSubject(mediaItem({ id: 1, media_type: "show" })), view: "season:1" },
+    );
     await screen.findByRole("button", { name: "Paste URL & save as season poster" });
-    await pasteUrl("https://images.test/one.jpg");
-    await waitFor(() => expect(saveArt).toHaveBeenCalledTimes(1));
+    await paste("https://images.test/one.jpg");
+    await waitFor(() => expect(saves(calls)).toBe(1));
 
-    await rerender({ ...props, drillSeasonNum: 2 });
+    await rerender({ ...props, view: "season:2" });
     await screen.findByText("Season Two");
     await fireEvent.click(screen.getByRole("button", { name: /Paste URL/ }));
     const input = await screen.findByLabelText("Image URL");
     await fireEvent.input(input, { target: { value: "https://images.test/two.jpg" } });
     expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
 
-    pending.resolve(selected("download-1"));
-    await waitFor(() => {
-      expect(trackQueuedItemJob).toHaveBeenCalledWith({
-        jobId: "download-1",
-        mediaItemId: 1,
-        jobType: "art",
-        artType: "season_poster",
-        seasonId: 11,
-      });
-      expect(invalidateSeasons).toHaveBeenCalledWith(1);
-    });
+    held.answer(selection("download-1"));
+    await waitFor(() =>
+      expect(downloadState.getJobsForItem(1)).toMatchObject([
+        { job_id: "download-1", asset: "season_poster", season_id: 11 },
+      ]),
+    );
     expect(screen.getByLabelText("Image URL")).toHaveValue("https://images.test/two.jpg");
-  });
-
-  it("preserves a custom URL for retry after a failed save", async () => {
-    saveArt.mockRejectedValue(new Error("Cannot queue image"));
-    renderArtTab();
-    const input = await enterUrl("https://images.test/poster.jpg");
-
-    expect(await screen.findByText("Cannot queue image")).toBeInTheDocument();
-    expect(input).toHaveValue("https://images.test/poster.jpg");
-    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
   });
 
   it("saves the clipboard URL in one click when the clipboard is readable", async () => {
     // The backend canonicalises the link; the panel only trims it.
     stubClipboard(async () => " https://theposterdb.com/poster/207889 ");
-    renderArtTab();
+    const { calls } = open({});
     await fireEvent.click(screen.getByRole("button", { name: "Paste URL & save as poster" }));
     await waitFor(() =>
-      expect(saveArt).toHaveBeenCalledWith(
-        expect.objectContaining({
-          body: expect.objectContaining({ url: "https://theposterdb.com/poster/207889" }),
-        }),
-      ),
+      expect(sent(calls, "PUT")).toEqual({ url: "https://theposterdb.com/poster/207889" }),
     );
     expect(screen.queryByLabelText("Image URL")).not.toBeInTheDocument();
   });
 
-  it("uploads a chosen image file and saves it into the slot", async () => {
-    const hash = "b".repeat(64);
-    uploadArt.mockResolvedValue({ upload_hash: hash, width: 1000, height: 1500 });
-    saveArt.mockResolvedValue(selected("download-2"));
-    const { container } = renderArtTab();
+  it.each([
+    [
+      "chosen",
+      async (file: File) => {
+        await fireEvent.click(screen.getByRole("button", { name: "Upload image as poster" }));
+        await fireEvent.change(document.querySelector("input[type=file]")!, {
+          target: { files: [file] },
+        });
+      },
+    ],
+    ["pasted", async (file: File) => paste("", [file])],
+    [
+      "dropped",
+      async (file: File) => {
+        const dataTransfer = { types: ["Files"], files: [file], getData: () => "" };
+        expect(await fireEvent.dragOver(document.body, { dataTransfer })).toBe(false);
+        await fireEvent.drop(document.body, { dataTransfer });
+      },
+    ],
+  ])("uploads an image file %s on the art tab, and saves it into the slot", async (_how, give) => {
+    const uploaded = { upload_hash: "b".repeat(64), width: 1000, height: 1500 };
+    uploadArt.mockResolvedValue(uploaded);
+    const { calls } = open({});
     const file = new File(["png"], "poster.png", { type: "image/png" });
 
-    await fireEvent.click(screen.getByRole("button", { name: "Upload image as poster" }));
-    const input = container.ownerDocument.querySelector<HTMLInputElement>('input[type="file"]');
-    if (!input) throw new Error("The upload button has no file input");
-    await fireEvent.change(input, { target: { files: [file] } });
+    await give(file);
 
-    await waitFor(() =>
-      expect(saveArt).toHaveBeenCalledWith(
-        expect.objectContaining({
-          body: { upload_hash: hash, width: 1000, height: 1500 },
-          path: { item_id: 1, art_type: "poster" },
-        }),
-      ),
-    );
+    await waitFor(() => expect(sent(calls, POSTER)).toEqual(uploaded));
     expect(uploadArt).toHaveBeenCalledWith(expect.objectContaining({ body: file }));
-  });
-
-  it("uploads an image pasted on the art tab", async () => {
-    uploadArt.mockResolvedValue({ upload_hash: "c".repeat(64), width: 10, height: 15 });
-    saveArt.mockResolvedValue(selected(null));
-    renderArtTab();
-    const file = new File(["jpg"], "poster.jpg", { type: "image/jpeg" });
-
-    await fireEvent.paste(document.body, {
-      clipboardData: { files: [file], getData: () => "" },
-    });
-
-    await waitFor(() =>
-      expect(saveArt).toHaveBeenCalledWith(
-        expect.objectContaining({ body: { upload_hash: "c".repeat(64), width: 10, height: 15 } }),
-      ),
-    );
-  });
-
-  it("uploads an image file dropped on the art tab", async () => {
-    uploadArt.mockResolvedValue({ upload_hash: "d".repeat(64), width: 10, height: 15 });
-    saveArt.mockResolvedValue(selected(null));
-    renderArtTab();
-    const file = new File(["png"], "poster.png", { type: "image/png" });
-    const dataTransfer = { types: ["Files"], files: [file], getData: () => "" };
-
-    expect(await fireEvent.dragOver(document.body, { dataTransfer })).toBe(false);
-    await fireEvent.drop(document.body, { dataTransfer });
-
-    expect(uploadArt).toHaveBeenCalledWith(expect.objectContaining({ body: file }));
-    await waitFor(() =>
-      expect(saveArt).toHaveBeenCalledWith(
-        expect.objectContaining({ body: { upload_hash: "d".repeat(64), width: 10, height: 15 } }),
-      ),
-    );
   });
 
   it("saves the first link of an image dragged in from another page", async () => {
-    renderArtTab();
+    const { calls } = open({});
     const links =
       "# from a page\r\nhttps://images.test/dragged.jpg\r\nhttps://images.test/other.jpg";
     await fireEvent.drop(document.body, {
@@ -386,256 +251,158 @@ describe("ArtPanel request ownership", () => {
         getData: (type: string) => (type === "text/uri-list" ? links : ""),
       },
     });
-
     await waitFor(() =>
-      expect(saveArt).toHaveBeenCalledWith(
-        expect.objectContaining({ body: { url: "https://images.test/dragged.jpg" } }),
-      ),
+      expect(sent(calls, "PUT")).toEqual({ url: "https://images.test/dragged.jpg" }),
     );
   });
 
-  it("saves nothing for a drag started on the page itself", async () => {
-    renderArtTab();
-    const dataTransfer = {
-      types: ["text/uri-list"],
-      files: [],
-      getData: () => "https://images.test/thumbnail.jpg",
-    };
+  it("saves nothing for a drag within the page, a paste into a field or text that is no link", async () => {
+    stubClipboard(async () => "Alien (1979)");
+    const { calls } = open({});
+    const dataTransfer = { types: ["text/uri-list"], files: [], getData: () => LINK };
     await fireEvent.dragStart(document.body);
     expect(await fireEvent.dragOver(document.body, { dataTransfer })).toBe(true);
     await fireEvent.drop(document.body, { dataTransfer });
     await fireEvent.dragEnd(document.body);
 
-    expect(saveArt).not.toHaveBeenCalled();
-  });
+    await fireEvent.paste(screen.getByRole("spinbutton"), {
+      clipboardData: { files: [], getData: () => LINK },
+    });
 
-  it("warns instead of saving when the clipboard holds no image URL", async () => {
-    stubClipboard(async () => "Alien (1979)");
-    renderArtTab();
     await fireEvent.click(screen.getByRole("button", { name: /Paste URL/ }));
     expect(await screen.findByText("That is not an image URL")).toBeInTheDocument();
-    expect(saveArt).not.toHaveBeenCalled();
-  });
-
-  it("ignores pastes into other fields", async () => {
-    renderArtTab();
-    await fireEvent.paste(screen.getByRole("spinbutton"), {
-      clipboardData: { files: [], getData: () => "https://images.test/poster.jpg" },
-    });
-    expect(saveArt).not.toHaveBeenCalled();
-  });
-
-  it("queues the selected source artwork and refreshes the item", async () => {
-    getArtSources.mockResolvedValue({
-      sources: {
-        tmdb: [artCandidate({ preview_url: "https://images.test/preview.jpg" })],
-      },
-    });
-    renderArtTab();
-
-    const candidate = await screen.findByRole("button", { name: /^Use artwork/ });
-    await fireEvent.click(candidate);
-
-    await waitFor(() => {
-      expect(saveArt).toHaveBeenCalledWith(
-        expect.objectContaining({
-          body: {
-            height: 1500,
-            url: "https://images.test/poster.jpg",
-            width: 1000,
-          },
-          path: { item_id: 1, art_type: "poster" },
-          query: { season_id: null },
-        }),
-      );
-      expect(trackQueuedItemJob).toHaveBeenCalledWith({
-        jobId: "art-job",
-        mediaItemId: 1,
-        jobType: "art",
-        artType: "poster",
-        seasonId: null,
-      });
-      expect(upsertLibraryItem).toHaveBeenCalledWith(saved);
-    });
+    expect(saves(calls)).toBe(0);
   });
 
   it("shows the chosen candidate on the detail page only once the server accepts it", async () => {
-    getArtSources.mockResolvedValue({
-      sources: {
-        tmdb: [artCandidate({ preview_url: "https://images.test/preview.jpg" })],
-      },
+    const preview_url = "https://images.test/preview.jpg";
+    const held = heldRoute();
+    const { calls } = open({
+      [`${POSTER}/sources`]: { sources: { tmdb: [artCandidate({ url: LINK, preview_url })] } },
+      [POSTER]: held.route,
     });
-    const accepted = Promise.withResolvers<ReturnType<typeof selected>>();
-    saveArt.mockReturnValueOnce(accepted.promise);
-    const item = mediaItem({ id: 1 });
-    renderArtTab({ item });
-    const candidate = await screen.findByRole("button", { name: /^Use artwork/ });
+    await fireEvent.click(await screen.findByRole("button", { name: /^Use artwork/ }));
+    await waitFor(() =>
+      expect(sent(calls, "PUT")).toEqual({ url: LINK, width: 1000, height: 1500 }),
+    );
+    expect(downloadState.previewFor(1, "poster")).toBeNull();
 
-    await fireEvent.click(candidate);
-    expect(artPreviewState.previewFor(item, "poster")).toBeNull();
-
-    accepted.resolve(selected("art-job"));
-    await waitFor(() => {
-      expect(artPreviewState.previewFor(item, "poster")).toBe("https://images.test/preview.jpg");
-    });
+    held.answer(selection("art-job"));
+    await waitFor(() => expect(downloadState.previewFor(1, "poster")).toBe(preview_url));
+    expect(downloadState.getJobsForItem(1)).toMatchObject([
+      { job_id: "art-job", asset: "poster", season_id: null },
+    ]);
   });
 
-  it("shows no preview for a pasted URL or a rejected choice", async () => {
-    saveArt.mockRejectedValueOnce(new Error("Cannot queue image"));
-    const item = mediaItem({ id: 1 });
-    renderArtTab({ item });
-    await enterUrl("https://images.test/rejected.jpg");
-    await waitFor(() => expect(saveArt).toHaveBeenCalledTimes(1));
-    await enterUrl("https://images.test/pasted.jpg");
-    await waitFor(() => expect(upsertLibraryItem).toHaveBeenCalledWith(saved));
+  it("keeps a refused link for another try, and previews no link", async () => {
+    let refused = true;
+    const { calls } = open({
+      [POSTER]: () =>
+        refused
+          ? Response.json({ detail: "Cannot queue image" }, { status: 400 })
+          : Response.json(selection("art-job")),
+    });
+    const input = await enterUrl(LINK);
+    expect(await screen.findByText("Cannot queue image")).toBeInTheDocument();
+    expect(input).toHaveValue(LINK);
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toBeEnabled();
 
-    expect(artPreviewState.previewFor(item, "poster")).toBeNull();
+    refused = false;
+    await fireEvent.click(save);
+    await waitFor(() => expect(downloadState.getJobsForItem(1)).toHaveLength(1));
+    expect(saves(calls)).toBe(2);
+    expect(downloadState.previewFor(1, "poster")).toBeNull();
   });
 
-  it("renders Distance <= label, clamps threshold input within 0..10, and runs match with clamped threshold", async () => {
-    matchArt.mockResolvedValue({ matches: [] });
-    renderArtTab();
+  it("matches within the distance entered, which is at most 10", async () => {
+    const { calls } = open({});
+    expect((await screen.findByText(/Distance/)).textContent).toContain("≤");
+    const threshold = screen.getByLabelText(/Distance/);
+    expect(threshold).toHaveValue(3);
+    await fireEvent.input(threshold, { target: { value: "15" } });
+    await fireEvent.change(threshold);
+    expect(threshold).toHaveValue(10);
 
-    const label = await screen.findByText(/Distance/);
-    expect(label).toBeInTheDocument();
-    expect(label.textContent).toContain("≤");
+    await fireEvent.click(screen.getByRole("button", { name: "Match poster" }));
+    await waitFor(() =>
+      expect(calls.some((call) => call.url === `${POSTER}/match?threshold=10`)).toBe(true),
+    );
+  });
 
-    const thresholdInput = screen.getByLabelText(/Distance/);
-    expect(thresholdInput).toBeInTheDocument();
-    expect(thresholdInput).toHaveValue(3);
-
-    await fireEvent.input(thresholdInput, { target: { value: "15" } });
-    await fireEvent.change(thresholdInput);
-    expect(thresholdInput).toHaveValue(10);
-
-    const matchButton = screen.getByRole("button", { name: "Match poster" });
-    expect(matchButton).toBeInTheDocument();
-    await fireEvent.click(matchButton);
-
-    await waitFor(() => {
-      expect(matchArt).toHaveBeenCalledWith(
-        expect.objectContaining({
-          path: { item_id: 1, art_type: "poster" },
-          query: { season_id: null, threshold: 10 },
-        }),
-      );
+  it("says why a match failed, and offers another", async () => {
+    open({
+      [`${POSTER}/match`]: () => Response.json({ detail: "server unavailable" }, { status: 400 }),
     });
+    const match = await screen.findByRole("button", { name: "Match poster" });
+    await fireEvent.click(match);
+    expect(await screen.findByText("Error - server unavailable")).toBeInTheDocument();
+    expect(match).toBeEnabled();
+  });
+
+  it("uploads nothing when the file choice is cancelled", async () => {
+    const { calls } = open({});
+    await screen.findByRole("button", { name: "Upload image as poster" });
+    await fireEvent.change(document.querySelector("input[type=file]")!, { target: { files: [] } });
+    expect(uploadArt).not.toHaveBeenCalled();
+    expect(saves(calls)).toBe(0);
   });
 });
 
 describe("ArtPanel for TMDB titles", () => {
-  const preview = {
+  const TMDB = "/api/tmdb/show/1399/art";
+  const preview = tmdbPreview({
     media_type: "show" as const,
     tmdb_id: 1399,
     title: "Show",
     year: 2011,
-    tvdb_id: null,
-    imdb_id: null,
-    poster_url: null,
-    poster_preview_url: null,
-    background_url: null,
-    existing_item_id: null,
     seasons: [{ season_num: 1, title: "Season 1", poster_url: null, poster_preview_url: null }],
-  };
+  });
+  const sources = { sources: { tmdb: [artCandidate({ url: "https://images.test/tmdb.jpg" })] } };
 
-  beforeEach(() => {
-    vi.resetAllMocks();
+  beforeEach(async () => {
     queryClient.clear();
+    downloadState.replaceSnapshot([]);
     settingsState.load(appSettings({ auto_match_art: true }));
-    routed.itemId = null;
-    route.pathname = "/shows/tmdb-1399-show/art/poster";
-    getTmdbArtSources.mockResolvedValue({
-      sources: { tmdb: [{ url: "https://images.test/tmdb.jpg", width: 2, height: 3 }] },
-    });
+    await navigate("/shows/tmdb-1399-show/art/poster" as "/shows");
     stubClipboard();
   });
 
   it("lists sources by TMDB ID and never matches", async () => {
-    renderArtTab({ item: null, preview });
-    expect(await screen.findByText("TMDB")).toBeInTheDocument();
-    expect(getTmdbArtSources).toHaveBeenCalledWith(
-      expect.objectContaining({
-        path: { media_type: "show", tmdb_id: 1399, art_type: "poster" },
-        query: { season_num: null },
-      }),
+    const { calls } = open(
+      { [`${TMDB}/poster/sources`]: sources },
+      { subject: { kind: "tmdb", preview } },
     );
-    expect(getArtSources).not.toHaveBeenCalled();
-    expect(matchArt).not.toHaveBeenCalled();
+    expect(await screen.findByText("TMDB")).toBeInTheDocument();
+    expect(calls.map((call) => call.url)).toEqual([`${TMDB}/poster/sources`]);
     expect(screen.queryByRole("button", { name: /Match poster/ })).not.toBeInTheDocument();
   });
 
   it("stores the title with its first season poster and opens the stored item", async () => {
-    const stored = mediaItem({ id: 7, media_type: "show" });
-    saveTmdbArt.mockResolvedValue({
-      selection: { job_id: null, status: "selected" },
-      item: stored,
-    });
-    renderArtTab({ item: null, preview, artType: "season_poster", drillSeasonNum: 1 });
+    const { calls } = open(
+      {
+        [`${TMDB}/season_poster/sources`]: sources,
+        [`${TMDB}/season_poster`]: selection(null, mediaItem({ id: 7, media_type: "show" })),
+      },
+      { subject: { kind: "tmdb", preview }, view: "season:1" },
+    );
     await screen.findByText("Season 1");
-    await pasteUrl("https://images.test/one.jpg");
+    await paste("https://images.test/one.jpg");
 
-    await waitFor(() =>
-      expect(openPersistedItem).toHaveBeenCalledWith(
-        stored,
-        { artType: "season_poster", seasonNum: 1 },
-        expect.objectContaining({ pathname: route.pathname }),
-      ),
-    );
-    expect(saveTmdbArt).toHaveBeenCalledWith(
-      expect.objectContaining({
-        path: { media_type: "show", tmdb_id: 1399, art_type: "season_poster" },
-        query: { season_num: 1 },
-      }),
-    );
-    expect(trackQueuedItemJob).not.toHaveBeenCalled();
+    await expect.poll(() => route.pathname).toMatch(/^\/shows\/7-.*\/art\/seasons\/1$/);
+    expect(calls.some((call) => call.url === `${TMDB}/season_poster?season_num=1`)).toBe(true);
+    expect(downloadState.activeCount).toBe(0);
   });
 
   it("resets a slot when a movie and show share a TMDB ID", async () => {
-    const { rerender, props } = renderArtTab({ item: null, preview });
+    const { rerender, props, calls } = open({}, { subject: { kind: "tmdb", preview } });
     await fireEvent.click(screen.getByRole("button", { name: /Paste URL/ }));
     expect(await screen.findByLabelText("Image URL")).toBeInTheDocument();
 
-    await rerender({
-      ...props,
-      preview: { ...preview, media_type: "movie", title: "Different movie" },
-    });
+    const movie = { ...preview, media_type: "movie" as const, title: "Different movie" };
+    await rerender({ ...props, subject: { kind: "tmdb", preview: movie } });
 
     await waitFor(() => expect(screen.queryByLabelText("Image URL")).not.toBeInTheDocument());
-    expect(getTmdbArtSources).toHaveBeenCalledWith(
-      expect.objectContaining({
-        path: { media_type: "movie", tmdb_id: 1399, art_type: "poster" },
-      }),
-    );
+    expect(calls.some((call) => call.url === "/api/tmdb/movie/1399/art/poster/sources")).toBe(true);
   });
-});
-
-describe("ArtPanel for items without a folder", () => {
-  beforeEach(() => {
-    vi.resetAllMocks();
-    queryClient.clear();
-    artPreviewState.reset();
-    settingsState.load(appSettings({ auto_match_art: false }));
-    routed.itemId = 1;
-    route.pathname = "/movies/1-test/art/poster";
-    getArtSources.mockResolvedValue({ sources: {} });
-    stubClipboard();
-  });
-
-  it("tracks no download when only the choice was recorded", async () => {
-    saveArt.mockResolvedValue(selected(null));
-    renderArtTab();
-    await pasteUrl("https://images.test/poster.jpg");
-
-    await waitFor(() => expect(upsertLibraryItem).toHaveBeenCalledWith(saved));
-    expect(trackQueuedItemJob).not.toHaveBeenCalled();
-  });
-});
-
-it("uploads nothing when the file choice is cancelled", async () => {
-  const upload = vi.fn(async () => {});
-  artPasteState.target = { label: "poster", busy: false, paste: async () => {}, upload };
-  const { container } = renderWithQueryClient(UploadArtButton);
-  await fireEvent.change(container.querySelector("input")!, { target: { files: [] } });
-  expect(upload).not.toHaveBeenCalled();
-  artPasteState.target = null;
 });

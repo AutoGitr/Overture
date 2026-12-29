@@ -1,11 +1,10 @@
 import { isRecord, isString } from "../utils/guards";
 import { createRouter, searchParams } from "sv-router";
-import type { ArtType } from "../../generated/rest/types.gen";
 import type { CatalogTarget } from "../rest/cache";
 import { notify } from "../stores/notificationState.svelte";
 import { settingsState } from "../stores/settingsState.svelte";
 import type { SidebarMode, SidebarSource, SidebarTab } from "../utils/sidebar/sidebarShared";
-import type { AssetMode } from "../utils/artTypes";
+import { slotSeason, type Slot } from "../utils/artTypes";
 import { buildIdSlug, parseCatalogSlug, parseItemSlug, type ItemSlug } from "../utils/slug";
 
 /**
@@ -41,14 +40,14 @@ import { buildIdSlug, parseCatalogSlug, parseItemSlug, type ItemSlug } from "../
  * Route components are imported lazily, so the `goTo*` helpers stay cheap to load.
  */
 
-export type ArtSubTab = "poster" | "background" | "seasons";
+/** What a library collection's page shows, which also has its settings. */
+export type CollectionView = "configure" | Slot;
 
 /** A stored item, or a TMDB title that its first selection stores. */
 type SelectableItem = { title: string; media_type: SidebarTab } & (
   { id: number } | { id?: never; tmdb_id: number }
 );
 type SelectableCollection = { id: number; title: string };
-type SelectableSeason = { season_num: number };
 
 const loadLibraryPage = async () => import("./pages/LibraryPage.svelte");
 const loadCollectionPage = async () => import("./pages/CollectionPage.svelte");
@@ -56,50 +55,33 @@ const loadCollectionGroupPage = async () => import("./pages/CollectionGroupPage.
 const loadItemPage = async () => import("./pages/ItemPage.svelte");
 const loadRedirectToLibrary = async () => import("./pages/RedirectToLibrary.svelte");
 
-const itemSubroutes = {
-  "/": loadItemPage,
-  "/art": loadItemPage,
-  "/art/:subtab": loadItemPage,
-  "/art/seasons/:seasonNum": loadItemPage,
-  "/themes": loadItemPage,
-};
+/** The addresses of a title, collection or catalog entry and its slots, all shown by *page*. */
+function slotRoutes<T>(page: T) {
+  return {
+    "/": page,
+    "/art": page,
+    "/art/:subtab": page,
+    "/art/seasons/:seasonNum": page,
+    "/themes": page,
+  };
+}
 
 const collectionSubroutes = {
   "/new": loadCollectionPage,
   "/": loadCollectionPage,
   "/groups/:groupName": loadCollectionGroupPage,
-  "/:collectionSlug": {
-    "/": loadCollectionPage,
-    "/art": loadCollectionPage,
-    "/art/:subtab": loadCollectionPage,
-    "/themes": loadCollectionPage,
-  },
+  "/:collectionSlug": slotRoutes(loadCollectionPage),
 };
 
 const mediaTypeRoutes = {
   "/": loadLibraryPage,
-  "/:itemSlug": itemSubroutes,
+  "/:itemSlug": slotRoutes(loadItemPage),
 };
 
-const loadCatalogPage = async () => import("./pages/CatalogPage.svelte");
-const loadCatalogEntryPage = async () => import("./pages/CatalogEntryPage.svelte");
-
-// A catalog collection has no seasons; library collections also have a rule and
-// settings, which OvertureDB has no part in.
-const catalogCollectionSubroutes = {
-  "/": loadCatalogEntryPage,
-  "/art": loadCatalogEntryPage,
-  "/art/:subtab": loadCatalogEntryPage,
-  "/themes": loadCatalogEntryPage,
+const catalogTypeRoutes = {
+  "/": loadLibraryPage,
+  "/:entrySlug": slotRoutes(async () => import("./pages/CatalogEntryPage.svelte")),
 };
-const catalogEntrySubroutes = {
-  ...catalogCollectionSubroutes,
-  "/art/seasons/:seasonNum": loadCatalogEntryPage,
-};
-
-function catalogTypeRoutes<T>(entryRoutes: T) {
-  return { "/": loadCatalogPage, "/:entrySlug": entryRoutes };
-}
 
 let navigations = 0;
 
@@ -122,9 +104,9 @@ const router = createRouter({
   "/collections": collectionSubroutes,
   "/overturedb": {
     layout: async () => import("./pages/CatalogLayout.svelte"),
-    "/movies": catalogTypeRoutes(catalogEntrySubroutes),
-    "/shows": catalogTypeRoutes(catalogEntrySubroutes),
-    "/collections": catalogTypeRoutes(catalogCollectionSubroutes),
+    "/movies": catalogTypeRoutes,
+    "/shows": catalogTypeRoutes,
+    "/collections": catalogTypeRoutes,
   },
   // Anything unmatched (including a bare "/") opens an available library.
   "*": loadRedirectToLibrary,
@@ -145,16 +127,6 @@ export function navigationCount(): number {
   return navigations;
 }
 
-/** Whether a navigation replaces the current history entry. */
-type NavigateOptions = { replace?: boolean };
-
-/** The detail view an item route shows. */
-export type ItemView = {
-  mode: AssetMode;
-  artSubTab: ArtSubTab;
-  drillSeasonNum: number | null;
-};
-
 /** The stored item or TMDB title the URL opens. */
 export function routedItem(): ItemSlug | null {
   return parseItemSlug(route.params.itemSlug);
@@ -172,49 +144,59 @@ export function routedCollectionId(): number | null {
   return slug?.kind === "item" ? slug.id : null;
 }
 
-export type CollectionView = "configure" | AssetMode;
+/** The slot the URL names, or null on a bare address. */
+function namedSlot(): Slot | null {
+  const { pathname, params } = route;
+  if (pathname.endsWith("/themes")) return "theme";
+  if (!pathname.includes("/art")) return null;
+  if (params.seasonNum) return `season:${Number(params.seasonNum)}`;
+  return params.subtab === "background" || params.subtab === "seasons" ? params.subtab : "poster";
+}
+
+/** The slot a title or catalog entry is open on; a bare address opens the configured tab. */
+export function routedSlot(): Slot {
+  return namedSlot() ?? settingsState.initial_slot;
+}
 
 export function routedCollectionView(): CollectionView {
-  if (route.pathname.includes("/art")) return "art";
-  if (route.pathname.endsWith("/themes")) return "themes";
-  return "configure";
+  return namedSlot() ?? "configure";
 }
 
-export function routedCollectionArtType(): "poster" | "background" {
-  return route.params.subtab === "background" ? "background" : "poster";
+/** Where *slot* is under its title, collection or catalog entry; null is the bare address. */
+function slotPath(slot: Slot | null) {
+  if (slot === null) return "";
+  if (slot === "theme") return "/themes";
+  return slotSeason(slot) === null ? "/art/:subtab" : "/art/seasons/:seasonNum";
 }
 
-const COLLECTION_VIEW_PATHS = {
-  configure: "/collections/:collectionSlug",
-  art: "/collections/:collectionSlug/art/:subtab",
-  themes: "/collections/:collectionSlug/themes",
-} as const;
-
-function collectionParams(collection: SelectableCollection, subtab: "poster" | "background") {
-  return { collectionSlug: buildIdSlug(collection.id, collection.title), subtab };
+/** What {@link slotPath} names in its address. */
+function slotParams(slot: Slot | null) {
+  return { subtab: String(slot), seasonNum: String(slot && slotSeason(slot)) };
 }
 
-/** Open a collection's view; `hash` names a configure section to show. */
-export function goToCollectionView(
+function collectionRoute(collection: SelectableCollection, view: CollectionView) {
+  const slot = view === "configure" ? null : view;
+  const collectionSlug = buildIdSlug(collection.id, collection.title);
+  return {
+    path: `/collections/:collectionSlug${slotPath(slot)}`,
+    params: { collectionSlug, ...slotParams(slot) },
+  } as const;
+}
+
+/** Open a collection, on its settings unless a slot is named; `hash` names a section of them. */
+export function goToCollection(
   collection: SelectableCollection,
-  view: CollectionView,
-  subtab: "poster" | "background" = "poster",
+  view: CollectionView = "configure",
   hash?: string,
 ): void {
-  void navigate(COLLECTION_VIEW_PATHS[view], {
-    params: collectionParams(collection, subtab),
-    search: sidebarSearch(),
-    hash,
-  });
+  const { path, params } = collectionRoute(collection, view);
+  void navigate(path, { params, search: sidebarSearch(), hash });
 }
 
-/** A link to a collection's view. */
-export function collectionViewHref(
-  collection: SelectableCollection,
-  view: CollectionView,
-  subtab: "poster" | "background" = "poster",
-): string {
-  return p(COLLECTION_VIEW_PATHS[view], { params: collectionParams(collection, subtab) });
+/** A link to a collection's slot or settings. */
+export function collectionHref(collection: SelectableCollection, view: CollectionView): string {
+  const { path, params } = collectionRoute(collection, view);
+  return p(path, { params });
 }
 
 /** The URL owns the sidebar's source, tab and mode together. */
@@ -252,44 +234,11 @@ export function goToCatalog(tab: SidebarTab, mode: SidebarMode = "items"): void 
 }
 
 /** Open a catalog identity, whose key remains resolvable when another ID is added. */
-export function goToCatalogEntry(entry: CatalogTarget, view?: ItemView): void {
-  const base = catalogBase(entry.media_type);
-  const options = {
-    params: {
-      entrySlug: entry.entry_key,
-      subtab: view?.artSubTab ?? "poster",
-      seasonNum: String(view?.drillSeasonNum ?? 0),
-    },
+export function goToCatalogEntry(entry: CatalogTarget, slot: Slot | null = null): void {
+  void navigate(`${catalogBase(entry.media_type)}/:entrySlug${slotPath(slot)}`, {
+    params: { entrySlug: entry.entry_key, ...slotParams(slot) },
     search: sidebarSearch(),
-  };
-  if (!view) void navigate(`${base}/:entrySlug`, options);
-  else if (view.mode === "themes") void navigate(`${base}/:entrySlug/themes`, options);
-  else if (view.drillSeasonNum !== null && entry.media_type === "show") {
-    void navigate("/overturedb/shows/:entrySlug/art/seasons/:seasonNum", options);
-  } else void navigate(`${base}/:entrySlug/art/:subtab`, options);
-}
-
-/** The detail view the URL names; a bare item route opens the configured tab. */
-export function routedItemView(): ItemView {
-  const { pathname } = route;
-  if (pathname.endsWith("/themes")) {
-    return { mode: "themes", artSubTab: "poster", drillSeasonNum: null };
-  }
-  if (!pathname.includes("/art")) {
-    return { mode: settingsState.initial_tab, artSubTab: "poster", drillSeasonNum: null };
-  }
-  const { seasonNum, subtab } = route.params;
-  if (seasonNum) return { mode: "art", artSubTab: "seasons", drillSeasonNum: Number(seasonNum) };
-  return {
-    mode: "art",
-    artSubTab: subtab === "background" || subtab === "seasons" ? subtab : "poster",
-    drillSeasonNum: null,
-  };
-}
-
-/** The artwork slot type an art view shows. */
-export function viewArtType(view: ItemView): ArtType {
-  return view.artSubTab === "seasons" ? "season_poster" : view.artSubTab;
+  });
 }
 
 function tabBase(tab: SidebarTab): "/movies" | "/shows" {
@@ -384,80 +333,33 @@ function sidebarSearch(): Record<string, string> {
   return search;
 }
 
-/** Navigate to a specific collection. */
-export function goToCollection(collection: SelectableCollection): void {
-  void navigate("/collections/:collectionSlug", {
-    params: { collectionSlug: buildIdSlug(collection.id, collection.title) },
-    search: sidebarSearch(),
-  });
+/** The address of *item*, on *slot* when one is named. */
+function itemRoute(item: SelectableItem, slot: Slot | null) {
+  return {
+    path: `${tabBase(item.media_type)}/:itemSlug${slotPath(slot)}`,
+    params: { itemSlug: itemSlug(item), ...slotParams(slot) },
+  } as const;
 }
 
-/** Open *item*'s detail view; resolves once its route, loaded lazily, is shown. */
-export async function goToItem(
-  item: SelectableItem,
-  { replace }: NavigateOptions = {},
-): Promise<unknown> {
-  return navigate(`${tabBase(item.media_type)}/:itemSlug`, {
-    params: { itemSlug: itemSlug(item) },
-    replace,
-    search: sidebarSearch(),
-  });
+/**
+ * Open *item*, on *slot* when one is named; resolves once its route, loaded
+ * lazily, is shown.
+ */
+export async function goToItem(item: SelectableItem, slot: Slot | null = null): Promise<unknown> {
+  const { path, params } = itemRoute(item, slot);
+  return navigate(path, { params, search: sidebarSearch() });
 }
 
-/** The route and parameters of *item* in *view*. */
-function itemViewRoute(item: SelectableItem, view: ItemView) {
-  const base = `${tabBase(item.media_type)}/:itemSlug` as const;
-  const params = {
-    itemSlug: itemSlug(item),
-    subtab: view.artSubTab,
-    seasonNum: String(view.drillSeasonNum),
-  };
-  if (view.mode === "themes") return { path: `${base}/themes`, params } as const;
-  if (view.drillSeasonNum === null) return { path: `${base}/art/:subtab`, params } as const;
-  return { path: `${base}/art/seasons/:seasonNum`, params } as const;
+/** Show *item* on *slot* in place of the current history entry. */
+export function replaceWithItem(item: SelectableItem, slot: Slot): void {
+  const { path, params } = itemRoute(item, slot);
+  void navigate(path, { params, replace: true, search: sidebarSearch() });
 }
 
-/** Show *item* in *view*, as when a TMDB title opens as the item it became. */
-export function goToItemView(
-  item: SelectableItem,
-  view: ItemView,
-  { replace }: NavigateOptions = {},
-): void {
-  const { path, params } = itemViewRoute(item, view);
-  void navigate(path, { params, replace, search: sidebarSearch() });
-}
-
-/** A link to *item* in *view*. */
-export function itemViewHref(item: SelectableItem, view: ItemView): string {
-  const { path, params } = itemViewRoute(item, view);
+/** A link to *item* on *slot*. */
+export function itemHref(item: SelectableItem, slot: Slot): string {
+  const { path, params } = itemRoute(item, slot);
   return p(path, { params });
-}
-
-/** Navigate to an item's Art tab, on its poster unless another sub-tab is named. */
-export function goToItemArt(
-  item: SelectableItem,
-  { subtab = "poster", ...options }: NavigateOptions & { subtab?: ArtSubTab } = {},
-): void {
-  goToItemView(item, { mode: "art", artSubTab: subtab, drillSeasonNum: null }, options);
-}
-
-/** Navigate to an item's Themes tab. */
-export function goToItemThemes(item: SelectableItem, options?: NavigateOptions): void {
-  goToItemView(item, { mode: "themes", artSubTab: "poster", drillSeasonNum: null }, options);
-}
-
-/** The view of one season's art, or with no season of a show's seasons. */
-export function seasonView(seasonNum: number | null): ItemView {
-  return { mode: "art", artSubTab: "seasons", drillSeasonNum: seasonNum };
-}
-
-/** Drill into a specific season's art for a show. */
-export function goToSeason(
-  item: SelectableItem,
-  season: SelectableSeason,
-  options?: NavigateOptions,
-): void {
-  goToItemView(item, seasonView(season.season_num), options);
 }
 
 export { searchParams } from "sv-router";

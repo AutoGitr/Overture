@@ -78,16 +78,3 @@ def upgrade() -> None:
         }
 
     _rewrite_summaries(count_targets)
-
-
-def downgrade() -> None:
-    def restore_counters(kind: str, summary: dict[str, Any]) -> None:
-        targets: dict[str, int] = summary.pop("log_targets", None) or {}
-        for field, outcome in _COUNTERS.get(kind, {}).items():
-            summary[field] = targets.get(outcome, 0)
-        if isinstance(summary.get("log"), dict):
-            summary["log"].pop("count", None)
-
-    _rewrite_summaries(restore_counters)
-    # The earlier entries name no count, and the earlier app refuses one.
-    op.execute("UPDATE job_log_lines SET entry = json_remove(entry, '$.count')")

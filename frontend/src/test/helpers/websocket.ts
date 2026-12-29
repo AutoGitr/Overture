@@ -3,7 +3,6 @@ export class FakeWebSocket extends EventTarget {
   static readonly instances: FakeWebSocket[] = [];
 
   readonly url: string;
-  sent: string[] = [];
   closed = false;
 
   constructor(url: string) {
@@ -12,18 +11,10 @@ export class FakeWebSocket extends EventTarget {
     FakeWebSocket.instances.push(this);
   }
 
-  send(data: string): void {
-    this.sent.push(data);
-  }
-
   close(code = 1000): void {
     if (this.closed) return;
     this.closed = true;
     this.dispatchEvent(new CloseEvent("close", { code }));
-  }
-
-  open(): void {
-    this.dispatchEvent(new Event("open"));
   }
 
   receive(data: unknown): void {

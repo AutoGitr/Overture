@@ -1134,28 +1134,3 @@ def upgrade() -> None:
     op.create_index(
         "ix_download_jobs_status_created", "download_jobs", ["status", "created_at"]
     )
-
-
-def downgrade() -> None:
-    """Downgrade schema."""
-    op.drop_table("download_jobs")
-    op.drop_table("art_slots")
-    op.drop_table("seasons")
-    op.drop_table("public_dataset_seasons")
-    op.drop_table("media_collection_members")
-    op.drop_table("job_results")
-    op.drop_table("job_log_lines")
-    op.drop_table("collection_rules")
-    op.drop_table("task_schedule")
-    op.drop_table("saved_schedules")
-    op.drop_table("public_dataset_items")
-    op.drop_table("public_dataset_drafts")
-    op.drop_table("public_dataset_collections")
-    op.drop_table("media_items")
-    op.drop_table("media_collections")
-    op.drop_table("job_runs")
-    op.drop_table("collection_presets")
-    op.drop_table("collection_groups")
-    op.drop_table("auth_sessions")
-    op.drop_table("app_settings")
-    op.drop_table("api_keys")

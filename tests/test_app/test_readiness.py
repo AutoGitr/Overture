@@ -12,8 +12,6 @@ lazy from overture.config import Settings
 lazy from overture.db.session import Database
 lazy from overture.runtime import RuntimeServices
 lazy from overture.schemas.app import ReadinessResponse
-lazy from overture.services.image_workers import ImageWorkers
-lazy from tests.helpers.runtime_helpers import NoopAssets, make_runtime
 
 
 class FakeRuntime:
@@ -33,7 +31,6 @@ async def test_ready_returns_200_when_all_checks_pass() -> None:
             "RuntimeServices",
             FakeRuntime(
                 {
-                    "config": True,
                     "database": True,
                     "downloads": True,
                     "collection_theme_manager": True,
@@ -48,7 +45,6 @@ async def test_ready_returns_200_when_all_checks_pass() -> None:
     assert body == ReadinessResponse(
         status="ready",
         checks={
-            "config": True,
             "database": True,
             "downloads": True,
             "collection_theme_manager": True,
@@ -67,7 +63,6 @@ async def test_ready_returns_503_when_database_check_fails() -> None:
             "RuntimeServices",
             FakeRuntime(
                 {
-                    "config": True,
                     "database": False,
                     "downloads": True,
                     "collection_theme_manager": True,
@@ -87,23 +82,15 @@ async def test_readiness_reports_exactly_the_runtime_capabilities(
     tmp_path: Path, *, app_config: Settings, database: Database
 ) -> None:
     """The probe's keys must track the runtime, not a list that drifts from it."""
-    runtime = make_runtime(
-        config_dir=tmp_path,
-        app_config=app_config,
-        database=database,
-        assets=NoopAssets(app_config=app_config),
-    )
+    runtime = RuntimeServices(app_config, database=database, config_dir=tmp_path)
 
-    runtime.image_workers = ImageWorkers(app_config.IMAGE_WORKERS)
     checks = await runtime.readiness_checks()
 
     assert set(checks) == {
-        "config",
         "database",
         "theme_runtime",
         "image_workers",
-        "asset_schedules",
-        "sync_schedules",
+        "schedules",
         "downloads",
         "scheduler",
         "websocket_ping",
@@ -117,13 +104,7 @@ async def test_a_database_that_cannot_be_reached_is_not_ready(
     app_config: Settings,
     database: Database,
 ) -> None:
-    runtime = make_runtime(
-        config_dir=tmp_path,
-        app_config=app_config,
-        database=database,
-        assets=NoopAssets(app_config=app_config),
-    )
-    runtime.image_workers = ImageWorkers(app_config.IMAGE_WORKERS)
+    runtime = RuntimeServices(app_config, database=database, config_dir=tmp_path)
 
     def unreachable(_engine: AsyncEngine) -> None:
         raise OSError("disk unplugged")

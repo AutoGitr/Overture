@@ -8,31 +8,31 @@
 </script>
 
 <script lang="ts">
-  import { inPlace } from "../../utils/draft.svelte";
   import type {
     CollectionDetail,
     MediaItemSummary,
     LibrarySectionRead,
   } from "../../../generated/rest/types.gen";
-  import { route } from "../../router/routes";
-  import { revealSection } from "../../utils/collections/revealSection";
+  import { getSectionView } from "../../stores/sectionState.svelte";
+  import { revealLinked } from "./ConfigureNavigation.svelte";
   import { CollectionDraft } from "../../features/collections/collectionDraft.svelte";
   import { CollectionEditor } from "../../features/collections/collectionEditor.svelte";
   import { CollectionGroupEditor } from "../../features/collections/collectionGroupEditor.svelte";
+  import { CollectionGroupForm } from "../../features/collections/collectionGroupForm.svelte";
+  import { CollectionRuleForm } from "../../features/collections/collectionFormShared.svelte";
   import { settingsState } from "../../stores/settingsState.svelte";
   import CollectionDefinition from "./CollectionDefinition.svelte";
   import CollectionGroupDefinition from "./CollectionGroupDefinition.svelte";
   import CollectionGroupMembers from "./CollectionGroupMembers.svelte";
   import CollectionRulePanel from "./CollectionRulePanel.svelte";
-  import CollectionSettings from "./CollectionSettings.svelte";
   import CollectionMissing from "./CollectionMissing.svelte";
   import CollectionPolicyFields from "./CollectionPolicyFields.svelte";
   import CollectionScheduleFields from "./CollectionScheduleFields.svelte";
-  import CollectionSchedule from "./CollectionSchedule.svelte";
   import CollectionSetEditor from "./CollectionSetEditor.svelte";
   import CollectionMembers from "./CollectionMembers.svelte";
   import DetailForm from "../detail/DetailForm.svelte";
   import FieldRow from "../ui/FieldRow.svelte";
+  import SourcePicker from "./SourcePicker.svelte";
   import WorkflowSections from "./WorkflowSections.svelte";
   import PresetUseNotice from "./PresetUseNotice.svelte";
   import DataStatus from "../ui/DataStatus.svelte";
@@ -53,27 +53,25 @@
     libraries: LibrarySectionRead[];
   } = $props();
 
+  const id = $props.id();
   let noun = $derived(editor instanceof CollectionGroupEditor ? "Group" : "Collection");
-  /** One collection, or what a group page and a new set edit alike: a group's defaults and its set. */
-  let target = $derived.by(() => {
-    if (editor instanceof CollectionGroupEditor) {
-      return { group: true, form: editor.form, name: editor.name } as const;
-    }
-    if (editor instanceof CollectionDraft && editor.kind === "set") {
-      return { group: true, form: editor.set, name: editor.setGroup } as const;
-    }
-    return { group: false, editor } as const;
+  /** One collection's rule, or what a group page and a new set edit alike: a group's defaults and its set. */
+  let form = $derived.by(() => {
+    if (editor instanceof CollectionGroupEditor) return editor.form;
+    return editor instanceof CollectionDraft && editor.kind === "set" ? editor.set : editor;
   });
+  let group = $derived(form instanceof CollectionGroupForm);
+  /** A collection is kept in libraries, so its settings wait until one is chosen. */
+  let unplaced = $derived(!group && form.libraryIds.length === 0);
 
   // A section link may open this view, so show the section it names once it renders.
-  $effect(() => {
-    if (route.hash.startsWith(`#${formId}-`)) void revealSection(route.hash.slice(1));
-  });
+  const view = getSectionView();
+  $effect(() => revealLinked(formId, view));
 </script>
 
 <WorkflowSections>
-  <DataStatus label="collection defaults" query={editor.defaults} />
-  <DataStatus label="collection options" query={editor.capabilities} />
+  <DataStatus label="collection defaults" query={form.defaults} />
+  <DataStatus label="collection options" query={form.options.for(form.mediaTypes[0] ?? "movie")} />
   <form
     id={formId}
     aria-label="Configure {noun.toLowerCase()}"
@@ -105,27 +103,22 @@
       {/if}
     </section>
 
-    {#if target.group && target.form.generator}
-      {const form = $derived(target.form)}
-      {const generator = $derived(target.form.generator)}
+    {#if form instanceof CollectionRuleForm}
+      <section id="{formId}-content" aria-label="{noun} content" tabindex="-1">
+        <CollectionRulePanel editor={form} {libraries} />
+      </section>
+    {:else if form.generator && !(editor instanceof CollectionEditor)}
       <section id="{formId}-content" aria-label="{noun} content" tabindex="-1">
         <DetailForm
-          collapsible
           title="Content"
           description="What the set makes a collection for, and what every one needs."
           busy={editor.busy}
           disabled={form.libraryIds.length === 0}
         >
           <CollectionSetEditor
-            generator={inPlace(() => generator)}
-            libraryIds={form.libraryIds}
+            {form}
+            name={editor instanceof CollectionDraft ? editor.setGroup : editor.name}
             {libraries}
-            capabilities={form.capabilities}
-            capabilitiesFor={(mediaType) => form.options.for(mediaType).data}
-            mediaTypes={form.mediaTypes}
-            group={target.name}
-            minimum={form.current.minimum_items ?? null}
-            onkindchange={(smart) => form.switchKind(smart)}
           />
           {#if editor instanceof CollectionGroupEditor}
             <div class="actions-row">
@@ -138,10 +131,6 @@
             </div>
           {/if}
         </DetailForm>
-      </section>
-    {:else if !target.group}
-      <section id="{formId}-content" aria-label="{noun} content" tabindex="-1">
-        <CollectionRulePanel editor={target.editor} {libraries} />
       </section>
     {/if}
 
@@ -163,56 +152,94 @@
     {/if}
 
     <section id="{formId}-settings" aria-label="{noun} settings" tabindex="-1">
-      {#if target.group}
-        {const form = $derived(target.form)}
-        <DetailForm
-          collapsible
-          title="Settings"
-          description="The group's defaults, which each of its collections inherits unless it sets its own."
-          busy={editor.busy}
+      <DetailForm
+        title="Settings"
+        description={group
+          ? "The group's defaults, which each of its collections inherits unless it sets its own."
+          : "Sorting, syncing and how the server shows the collection."}
+        busy={editor.busy}
+        disabled={unplaced}
+      >
+        <CollectionPolicyFields
+          policy={form}
+          level={group ? "group" : "collection"}
+          defaults={form.defaults.data}
+          plex={form.plex}
+          orders={form.orders}
+          sortHint={group
+            ? undefined
+            : form.smart
+              ? "Plex sorts smart collections itself."
+              : "Custom keeps the order of the first list the criteria use."}
+          arr={form.arr}
+          smart={form.smart}
         >
-          <CollectionPolicyFields
-            policy={form}
-            level="group"
-            defaults={form.defaults.data}
-            plex={form.capabilities?.visibility ?? false}
-            orders={form.orders}
-            arr={form.arr}
-            memberLabels={form.capabilities?.member_labels ?? false}
-            filtering={!!form.generator?.smart}
-          />
-          <!-- Only Plex keeps empty collections, which a separator is. -->
-          {#if settingsState.hasServerType("plex")}
+          {#if form instanceof CollectionRuleForm}
+            {const rule = $derived(form.rule)}
             <FieldRow
-              label="Separator"
-              hint="An empty collection titled after the group, with generated art, right before the group's collections. Turning it on sets the Sort title to {'{group} {title}'} when the group's sort titles do not start with its name, since a collection sorting by its own name, as Plex's letter bar does, leaves nothing to head."
+              label="Limit"
+              for="{id}-limit"
+              hint="Keeps the first members of each library in the chosen sort."
             >
-              <input type="checkbox" aria-label="Separator" bind:checked={form.current.separator} />
+              <input
+                id="{id}-limit"
+                type="number"
+                min="1"
+                max="10000"
+                placeholder="All matches"
+                disabled={form.generated}
+                value={rule.limit ?? ""}
+                oninput={(event) =>
+                  (rule.limit = event.currentTarget.value
+                    ? event.currentTarget.valueAsNumber
+                    : null)}
+              />
             </FieldRow>
           {/if}
-        </DetailForm>
-      {:else}
-        <CollectionSettings editor={target.editor} />
-      {/if}
+        </CollectionPolicyFields>
+        {#if form instanceof CollectionRuleForm}
+          {const ruled = $derived(form)}
+          {#if form.mediaTypes.includes("movie")}
+            <FieldRow
+              label="TMDB collection ID"
+              hint="Used for art and themes; Content decides the members."
+            >
+              <SourcePicker
+                kind="franchise"
+                label="Collection"
+                id={form.tmdbCollectionId}
+                onpick={(picked) => (ruled.tmdbCollectionId = picked)}
+                onclear={() => (ruled.tmdbCollectionId = null)}
+              />
+            </FieldRow>
+          {/if}
+          <!-- Only Plex keeps empty collections, which a separator is. -->
+        {:else if settingsState.hasServerType("plex")}
+          <FieldRow
+            label="Separator"
+            hint="An empty collection titled after the group, with generated art, right before the group's collections. Turning it on sets the Sort title to {'{group} {title}'} when the group's sort titles do not start with its name, since a collection sorting by its own name, as Plex's letter bar does, leaves nothing to head."
+          >
+            <input type="checkbox" aria-label="Separator" bind:checked={form.current.separator} />
+          </FieldRow>
+        {/if}
+      </DetailForm>
     </section>
 
     <section id="{formId}-schedule" aria-label="{noun} schedule" tabindex="-1">
-      {#if target.group}
-        <DetailForm
-          collapsible
-          title="Active dates"
-          description="When the group's collections are on the server each year."
-          busy={editor.busy}
-        >
-          <CollectionScheduleFields
-            policy={target.form}
-            level="group"
-            defaults={target.form.defaults.data}
-          />
-        </DetailForm>
-      {:else}
-        <CollectionSchedule editor={target.editor} />
-      {/if}
+      <DetailForm
+        title="Active dates"
+        description={group
+          ? "When the group's collections are on the server each year."
+          : "When the collection is on the server each year."}
+        busy={editor.busy}
+        disabled={unplaced}
+      >
+        <CollectionScheduleFields
+          policy={form}
+          level={group ? "group" : "collection"}
+          defaults={form.defaults.data}
+        />
+      </DetailForm>
     </section>
   </form>
 </WorkflowSections>

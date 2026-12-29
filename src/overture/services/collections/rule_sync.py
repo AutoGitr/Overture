@@ -1,30 +1,19 @@
 """Bringing one managed collection's server copies in line with its rule."""
 
-lazy from collections.abc import Mapping
-
 lazy from overture.db.models.collection_rule import CollectionRule
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.stored import stored_id
 lazy from overture.domain import CollectionKind, SyncMode
-lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.repositories.collection_items import (
-    CollectionItem,
     CollectionItemRepository,
 )
 lazy from overture.repositories.collections import CollectionRepository
-lazy from overture.services.collection_policy.copies import (
-    CollectionCopy,
-    CopyKey,
-    copy_keys,
+lazy from overture.services.collection_policy.effective import (
+    CollectionPolicy,
+    out_of_season,
 )
-lazy from overture.services.collection_policy.destinations import place_collection
-lazy from overture.services.collection_policy.effective import CollectionPolicy
 lazy from overture.services.collections.access import CollectionAccess, LibraryScope
-lazy from overture.services.collections.editor import (
-    CollectionEditor,
-    Held,
-    save_placement,
-)
+lazy from overture.services.collections.copies import CollectionCopies
 lazy from overture.services.collections.membership import Membership
 lazy from overture.services.collections.post_sync import PostSync
 lazy from overture.services.collections.rules import (
@@ -33,9 +22,9 @@ lazy from overture.services.collections.rules import (
     managed_rule,
 )
 lazy from overture.services.collections.sources import SourceResolver
-lazy from overture.services.collections.sync_outcome import CopyChange, SyncOutcome
+lazy from overture.services.collections.sync_outcome import SyncOutcome
 lazy from overture.utils.failures import Failure, attempt, failure_reason
-lazy from overture.utils.time import utc_now
+lazy from overture.utils.time import local_now, utc_now
 
 
 class RuleSync:
@@ -46,13 +35,13 @@ class RuleSync:
         *,
         access: CollectionAccess,
         membership: Membership,
-        editor: CollectionEditor,
+        copies: CollectionCopies,
         post_sync: PostSync,
         sources: SourceResolver,
     ) -> None:
         self._access = access
         self._membership = membership
-        self._editor = editor
+        self._copies = copies
         self._post_sync = post_sync
         self._sources = sources
 
@@ -84,8 +73,7 @@ class RuleSync:
             changed = row.unsynced or not rule.last_synced_at or rule.last_error
             try:
                 await self._refresh_source_summary(rule, row)
-                await self._forget_gone_copies(row)
-                await self._take_over_copies(row)
+                await self._copies.refresh(row)
                 result = await self._apply(row, rule, policy, scopes)
                 result.library_names = await self._access.libraries.library_names(
                     part.library_id for part in parts
@@ -100,13 +88,10 @@ class RuleSync:
             except Exception as exc:
                 await self._record(collection_id, failure_reason(exc), synced=False)
                 raise
-            finally:
-                await self._access.updated(collection_id, titles=True)
         if not result.skipped and not result.withheld:
             result.failed_steps = await self._post_sync.run(collection_id)
             if result.failed_steps:
                 await self._record(collection_id, result.errors, synced=False)
-                await self._access.updated(collection_id, titles=False)
         return result
 
     async def _record(
@@ -136,7 +121,8 @@ class RuleSync:
     ) -> SyncOutcome:
         """Withhold a collection its set or season leaves out, else sync it."""
         start, end = policy.active_start_mmdd, policy.active_end_mmdd
-        inactive = not self._access.active(start, end)
+        today = local_now(self._access.app_config.tzinfo).date()
+        inactive = out_of_season(policy, today)
         if inactive and not policy.delete_when_inactive and not row.deselected:
             return SyncOutcome(
                 skipped=True,
@@ -145,7 +131,7 @@ class RuleSync:
             )
         outcome = SyncOutcome()
         outcome.deleted(
-            await self._editor.retire_libraries(row),
+            await self._copies.retire_libraries(row),
             "the collection no longer spans that library",
         )
         if row.deselected:
@@ -155,13 +141,13 @@ class RuleSync:
                 row, outcome, f"out of season, as it runs {start} to {end}"
             )
         elif row.kind is CollectionKind.SEPARATOR:
-            await self._sync_separator(row, outcome)
+            await self._copies.place_empty(row, outcome)
         elif rule.smart:
             await self._sync_smart(row, rule, policy, scopes, outcome)
         else:
             await self._sync_regular(row, rule, policy, scopes, outcome)
         if not outcome.skipped and not outcome.withheld:
-            outcome.record(await self._editor.send_locked(row, policy))
+            outcome.record(await self._copies.send(row, policy))
         return outcome
 
     async def _withhold(
@@ -170,30 +156,9 @@ class RuleSync:
         """Take the collection off every server for *reason*, keeping it in Overture."""
         outcome.withheld = True
         if row.copies:
-            outcome.deleted(await self._editor.withhold_locked(row), reason)
+            outcome.deleted(await self._copies.withhold(row), reason)
         else:
             outcome.held_back = f"kept off the servers: {reason}"
-
-    async def _sync_separator(self, row: MediaCollection, outcome: SyncOutcome) -> None:
-        """Keep an empty copy in each library, whatever the minimum."""
-        for copy in self._access.servers.copies(row):
-            created = copy.server_item_id is None
-            if created:
-                lead = copy.lead
-                try:
-                    created = not await self._editor.existing(row, copy, smart=False)
-                    if created:
-                        server = await self._access.provider_registry.collections(
-                            copy.server_id
-                        ).create(lead.library_id, row.title, lead.media_type, [])
-                        copy.place(server.id, server.path)
-                except MediaServerError as exc:
-                    outcome.changes.append(CopyChange.failed(copy, exc))
-                    continue
-            outcome.changes.append(
-                CopyChange(copy.server_id, copy.library_order, created=created)
-            )
-        await self._editor.record_placement(row)
 
     async def _sync_smart(
         self,
@@ -208,23 +173,20 @@ class RuleSync:
         Only Plex keeps smart collections, so on another server the collection
         is a regular one holding what the same criteria select.
         """
-        await self._editor.replace_kind(row, smart=True)
+        await self._copies.replace_kind(row, smart=True)
         by_library = {scope.library_id: scope for scope in scopes}
         copies = self._access.servers.copies(row)
         smart = [
             copy for copy in copies if self._access.servers.plex(copy.lead.library_id)
         ]
         regular = [copy for copy in copies if copy not in smart]
-        members: list[Held] = []
-        for copy in smart:
-            try:
-                query = await self._membership.smart_query(
-                    by_library[copy.lead.library_id], policy.order_type, rule.item_limit
-                )
-                members += await self._place_smart(row, copy, query, outcome)
-            except MediaServerError as exc:
-                outcome.changes.append(CopyChange.failed(copy, exc))
-                members += await self._editor.stored_members(row, copy)
+
+        async def query(library_id: str) -> str:
+            return await self._membership.smart_query(
+                by_library[library_id], policy.order_type, rule.item_limit
+            )
+
+        members = await self._copies.place_smart(row, smart, query, outcome)
         if regular:
             libraries = {library for copy in regular for library in copy.library_ids}
             wanted = await self._membership.wanted_in(
@@ -232,52 +194,11 @@ class RuleSync:
                 order=policy.order_type,
                 limit=rule.item_limit,
             )
-            placed, changes = await self._editor.place_members(
-                row, regular, wanted, policy.order_type, append=False
+            members += await self._copies.place_members(
+                row, regular, wanted, policy.order_type, outcome, append=False
             )
-            members += placed
-            outcome.changes += changes
         kind = CollectionKind.SMART if smart else CollectionKind.REGULAR
-        await self._editor.store_members(row, members, policy.order_type, kind=kind)
-
-    async def _place_smart(
-        self,
-        row: MediaCollection,
-        copy: CollectionCopy,
-        query: str,
-        outcome: SyncOutcome,
-    ) -> list[Held]:
-        """Make Plex's smart *copy* select by *query*; return what it holds."""
-        collections = self._access.provider_registry.collections(copy.server_id)
-        lead = copy.lead
-        smart = self._access.servers.smart(lead.library_id)
-        before: set[str] = set()
-        target = copy.server_item_id or await self._editor.existing(
-            row, copy, smart=True
-        )
-        created = target is None
-        if target is None:
-            server = await smart.create(
-                lead.library_id, row.title, lead.media_type, query
-            )
-            target = server.id
-            copy.place(target, server.path)
-        else:
-            before = set(await collections.member_ids(target))
-            await smart.update_filter(target, lead.library_id, lead.media_type, query)
-        held = await collections.member_ids(target)
-        after = set(held)
-        outcome.changes.append(
-            CopyChange(
-                copy.server_id,
-                copy.library_order,
-                created=created,
-                added=len(after - before),
-                removed=len(before - after),
-                held=len(after),
-            )
-        )
-        return await self._editor.held(copy.server_id, held)
+        await self._copies.store_members(row, members, policy.order_type, kind=kind)
 
     async def _sync_regular(
         self,
@@ -307,7 +228,8 @@ class RuleSync:
             append = False
         member_count = len({item.id for items in wanted.values() for item in items})
         if append and member_count < policy.minimum_items:
-            member_count = await self._appended_count(row, wanted)
+            titles = {item.id for items in wanted.values() for item in items}
+            member_count = len(titles | await self._copies.held_titles(row))
         if member_count < policy.minimum_items:
             below = (
                 f"{member_count} of the {policy.minimum_items} titles its minimum needs"
@@ -320,32 +242,18 @@ class RuleSync:
                 "left on the servers as it is" if row.copies else "not created"
             )
             return
-        await self._editor.replace_kind(row, smart=False)
-        members, changes = await self._editor.place_members(
+        await self._copies.replace_kind(row, smart=False)
+        members = await self._copies.place_members(
             row,
             self._access.servers.copies(row),
             wanted,
             policy.order_type,
+            outcome,
             append=append,
         )
-        outcome.changes += changes
-        await self._editor.store_members(
+        await self._copies.store_members(
             row, members, policy.order_type, kind=CollectionKind.REGULAR
         )
-
-    async def _appended_count(
-        self, row: MediaCollection, wanted: Mapping[str, list[CollectionItem]]
-    ) -> int:
-        """How many titles *wanted* and what the servers hold make together."""
-        titles: set[Held] = {item.id for items in wanted.values() for item in items}
-        for server_id, server_item_id in copy_keys(row.copies):
-            if not self._access.provider_registry.configured_server_id(server_id):
-                continue
-            held = await self._access.provider_registry.collections(
-                server_id
-            ).member_ids(server_item_id)
-            titles.update(await self._editor.held(server_id, held))
-        return len(titles)
 
     async def _refresh_source_summary(
         self, rule: CollectionRule, row: MediaCollection
@@ -365,82 +273,3 @@ class RuleSync:
             saved = await session.get_one(CollectionRule, rule.id)
             saved.source_summary = summary
             session.add(saved)
-
-    async def _forget_gone_copies(self, row: MediaCollection) -> None:
-        """Forget the copies deleted on their server, so this sync makes them anew.
-
-        A server sync forgets them too, but a collection's own sync may come
-        first. Only a server's answer forgets a copy: one that cannot answer
-        keeps it, and the sync's write to it reports why.
-        """
-        gone: set[CopyKey] = set()
-        for key in copy_keys(row.copies):
-            if not self._access.provider_registry.configured_server_id(key.server_id):
-                continue
-            try:
-                held = await self._access.provider_registry.collections(
-                    key.server_id
-                ).exists(key.server_item_id)
-            except MediaServerError:
-                continue
-            if not held:
-                gone.add(key)
-        if gone:
-            await self._editor.forget_copies(row, gone)
-
-    async def _take_over_copies(self, row: MediaCollection) -> None:
-        """Hold, where the collection has no copy, the server's one of it.
-
-        A server keeps the collections Overture made on it, such as before it
-        left MEDIA_SERVERS, and a title names one collection in a library.
-        Jellyfin and Emby also make a collection for each TMDB franchise
-        themselves, under their own name for it. The unmanaged collection the
-        last sync listed with the title or franchise goes, so the server has
-        one collection, and the sync sends it this one's choices.
-        """
-        waiting = {part.library_id for part in row.libraries if not part.server_item_id}
-        if not waiting:
-            return
-        title = row.title.casefold()
-        franchise = row.tmdb_collection_id
-        async with self._access.database.read_session() as session:
-            others = [
-                other
-                for other in await CollectionRepository(session).list_listed()
-                if other.rule is None
-                and (
-                    other.title.casefold() == title
-                    or (franchise is not None and other.tmdb_collection_id == franchise)
-                )
-                and not waiting.isdisjoint(other.library_ids)
-            ]
-        for listed in others:
-            async with (
-                self._access.asset_locks.acquire(f"collection:{listed.id}"),
-                self._access.database.write_session() as session,
-            ):
-                # Read again under its lock: a sync may have moved or adopted it.
-                other = await CollectionRepository(session).get(stored_id(listed))
-                if other is None or other.rule is not None:
-                    continue
-                saved = await self._access.require(session, stored_id(row))
-                held = {
-                    part.library_id: (part.server_item_id, part.server_path)
-                    for part in other.libraries
-                    if part.library_id in waiting and part.server_item_id
-                }
-                if not held:
-                    continue
-                for part in saved.libraries:
-                    if part.library_id in held:
-                        part.server_item_id, part.server_path = held[part.library_id]
-                if row.kind is not CollectionKind.SEPARATOR and any(
-                    map(self._access.servers.plex, held)
-                ):
-                    # Plex's one of the other kind is replaced, not converted.
-                    row.kind = saved.kind = other.kind
-                place_collection(saved, self._access.provider_registry)
-                session.add(saved)
-                await CollectionRepository(session).delete_ids([stored_id(other)])
-                save_placement(row, saved)
-            waiting -= held.keys()

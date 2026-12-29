@@ -1,217 +1,117 @@
-"""Artwork download handling."""
+"""Fetching the artwork a download brings."""
 
 lazy from collections.abc import Collection
+lazy from functools import partial
 
 lazy from overture.config import Settings
-lazy from overture.db.models.download_job import DownloadJob
+lazy from overture.db.ledger import clear_selection, select_art, select_upload
 lazy from overture.db.models.media_item import MediaItem
-lazy from overture.db.models.season import Season
 lazy from overture.db.session import Database
-lazy from overture.domain import ServerType
-lazy from overture.integrations.proxy import ProxyClientManager
-lazy from overture.media_servers.registry import ProviderRegistry
+lazy from overture.db.stored import stored_id
+lazy from overture.domain import ArtType, ServerType
 lazy from overture.repositories.seasons import SeasonRepository
-lazy from overture.services.downloads.results import (
-    DownloadedArt,
-    DownloadTarget,
-    PreparedDownload,
-)
-lazy from overture.services.downloads.youtube import DownloadError
-lazy from overture.services.image_workers import ImageWorkers
+lazy from overture.services.downloads.queue import JobTarget, TargetGoneError
+lazy from overture.services.servers.images import RemoteImages
 lazy from overture.services.storage.assets import AssetStorage, require_folder_path
+lazy from overture.services.storage.content import Chosen
 lazy from overture.services.storage.image_cache import ImageCache
-lazy from overture.services.storage.uploads import UPLOAD_GONE
-lazy from overture.utils.art_urls import PublicArtUrl, public_art_url
-lazy from overture.utils.image_fetch import (
-    RATE_LIMIT_RETRIES,
-    ImageHostUnreachableError,
-    fetch_image,
-)
+lazy from overture.utils.art_urls import public_art_url
 lazy from overture.utils.progress import ProgressCallback, StepProgress
 lazy from overture.utils.security import remove_sensitive_url_params
-lazy from overture.utils.ssrf import is_private_url
 lazy from overture.utils.threads import owned_thread
 
 
 class DownloadArtHandler:
-    """Fetch remote artwork, write local files, and update normalized assets."""
+    """Fetch the artwork chosen for titles and seasons, and say where it goes."""
 
     def __init__(
         self,
         *,
-        provider_registry: ProviderRegistry,
         asset_storage: AssetStorage,
         image_cache: ImageCache,
-        image_workers: ImageWorkers,
-        image_clients: ProxyClientManager,
+        images: RemoteImages,
         app_config: Settings,
         database: Database,
     ) -> None:
         self._app_config = app_config
         self._database = database
-        self.provider_registry = provider_registry
         self.asset_storage = asset_storage
         self._image_cache = image_cache
-        self.image_workers = image_workers
-        self._image_clients = image_clients
+        self._images = images
 
-    async def _fetch_source_image(
+    async def paths(
         self,
-        target_url: str,
-        *,
-        trusted_media_server: bool,
-        progress: StepProgress,
-    ) -> bytes:
-        """Download the chosen artwork, reporting the bytes as they arrive.
-
-        Raises:
-            DownloadError: When the URL is private, or its media server is down.
-            RemoteImageError: When the fetch fails.
-        """
-        if not trusted_media_server and await is_private_url(target_url):
-            raise DownloadError(
-                "Download blocked: target URL resolves to a private address"
-            )
-
-        server = self.provider_registry.for_url(target_url)
-        headers = {} if server is None else server.get_download_headers(target_url)
-        await progress.enter("downloading")
-        try:
-            fetched = await fetch_image(
-                target_url,
-                await self._image_clients.get_client(target_url),
-                allow_private=trusted_media_server,
-                headers=headers,
-                on_progress=progress.report_bytes,
-                # ART_DOWNLOAD_WORKERS bounds the art lane; an Assets art run's
-                # comparisons must not hold its downloads back.
-                transfer_slots=None,
-                rate_limit_retries=RATE_LIMIT_RETRIES,
-            )
-        except ImageHostUnreachableError as exc:
-            if server is not None and server.health.current.down:
-                raise DownloadError(server.health.current.message) from exc
-            raise
-        return fetched.data
-
-    async def _uploaded_image(self, upload_hash: str, progress: StepProgress) -> bytes:
-        """Read an uploaded image back from the image cache.
-
-        Raises:
-            DownloadError: When the cache no longer keeps the upload.
-        """
-        await progress.enter("downloading")
-        original = await self._image_cache.original(upload_hash)
-        if original is None:
-            raise DownloadError(UPLOAD_GONE)
-        return await owned_thread(original.path.read_bytes)
-
-    async def _season(self, job: DownloadJob, item: MediaItem) -> Season | None:
-        """Return the season a season poster belongs to.
-
-        Raises:
-            DownloadError: When the job names a season that is not the item's.
-        """
-        if job.art_type is None or not job.art_type.owned_by_season:
-            return None
-        async with self._database.read_session() as session:
-            owner = await SeasonRepository(session).art_owner(
-                item, job.art_type, job.season_id
-            )
-        if not isinstance(owner, Season):
-            raise DownloadError("Season not found")
-        return owner
-
-    async def target(
-        self,
-        job: DownloadJob,
+        target: JobTarget,
         item: MediaItem,
-        prepared: PreparedDownload,
+        extension: str,
         naming: Collection[ServerType],
-    ) -> DownloadTarget:
-        """Return where *prepared* goes for the item and season as they are now.
+    ) -> list[str]:
+        """Return each file an image goes to, for the title and season as they are.
 
-        *naming* are the kinds of server holding the item, whose file names it
-        is written under.
+        *naming* are the kinds of server holding the title, whose file names it
+        is written under; the first is the one recorded.
 
         Raises:
-            DownloadError: When the item has no folder or the season is gone.
+            ConflictError: When the title has no folder.
+            TargetGoneError: When the season is gone.
         """
-        if not job.art_type or not prepared.extension:
-            raise DownloadError("No art type specified")
-        folder_path = require_folder_path(item)
-        season = await self._season(job, item)
-        paths = await owned_thread(
+        season = None
+        if target.season_id is not None:
+            async with self._database.read_session() as session:
+                season = await SeasonRepository(session).get_for_item(
+                    target.season_id, stored_id(item)
+                )
+            if season is None:
+                raise TargetGoneError
+        return await owned_thread(
             self.asset_storage.resolve_art_paths,
-            folder_path=folder_path,
-            art_type=job.art_type,
-            ext=prepared.extension,
+            folder_path=require_folder_path(item),
+            art_type=ArtType(target.asset),
+            ext=extension,
             season_folder_path=season.folder_path if season else None,
             season_num=season.season_num if season else None,
             naming=naming,
         )
-        return DownloadTarget(paths=tuple(paths), trusted_root=folder_path)
 
-    async def download(
-        self,
-        job: DownloadJob,
-        item: MediaItem,
-        progress_cb: ProgressCallback,
-    ) -> PreparedDownload:
-        """Fetch and validate artwork without modifying the destination.
+    async def fetch(self, target: JobTarget, progress_cb: ProgressCallback) -> Chosen:
+        """Fetch the artwork of *target*, and keep it in the image cache.
 
-        Nothing here writes to the database: the caller records the result in
-        a transaction of its own once the slow part is over. The image is kept
-        in the image cache, which no job result depends on.
+        A media server's image has no link to record, so it leaves the slot
+        without a selection: the old one names other art.
 
         Raises:
-            DownloadError: When the job is incomplete or the download fails.
+            OvertureError: When it cannot be fetched, or an upload is no longer
+                kept.
         """
-        if not job.art_type:
-            raise DownloadError("No art type specified")
-        require_folder_path(item)
-        art_type = job.art_type
-        season = await self._season(job, item)
         progress = StepProgress(progress_cb, ("downloading", "hashing", "writing"))
-        url: PublicArtUrl | None = None
-        if job.upload_hash:
-            image_data = await self._uploaded_image(job.upload_hash, progress)
-        elif job.target_url:
-            target_url = remove_sensitive_url_params(job.target_url)
-            trusted_media_server = self._app_config.is_trusted_media_server_url(
-                target_url
+        await progress.enter("downloading")
+        kind = target.asset
+        if target.uploaded:
+            content = await self._image_cache.read(target.source)
+            select = partial(select_upload, kind=kind, upload_hash=target.source)
+        else:
+            link = remove_sensitive_url_params(target.source)
+            image = await self._images.fetch(
+                link,
+                wait=True,
+                on_progress=progress.report_bytes,
+                # ART_DOWNLOAD_WORKERS bounds the art lane; an Assets art run's
+                # comparisons must not hold its downloads back.
+                transfer_slots=None,
             )
-            image_data = await self._fetch_source_image(
-                target_url,
-                trusted_media_server=trusted_media_server,
-                progress=progress,
-            )
+            await progress.enter("hashing")
+            # Kept before anything is written beside the media, so the slot
+            # that records this image never lacks its cached copy.
+            content = await self._image_cache.keep(image.data)
             url = await public_art_url(
-                target_url,
-                fetched_publicly=not trusted_media_server,
+                link,
+                fetched_publicly=not self._app_config.is_trusted_media_server_url(link),
                 app_config=self._app_config,
             )
-        else:
-            raise DownloadError("No artwork source specified")
-        await progress.enter("hashing")
-        phash = await self.image_workers.compute_from_bytes(image_data)
-
+            select = (
+                partial(clear_selection, kind=kind)
+                if url is None
+                else partial(select_art, kind=kind, url=url)
+            )
         await progress.enter("writing")
-        # Kept before anything is written beside the media, so the slot that
-        # records this image never lacks its cached copy.
-        original = await self._image_cache.store_original(image_data)
-        await self._image_cache.thumb(original)
-        return PreparedDownload(
-            data=image_data,
-            file_hash=original.file_hash,
-            extension=original.extension,
-            result=DownloadedArt(
-                art_type=art_type,
-                season_id=season.id if season else None,
-                url=url,
-                upload_hash=job.upload_hash,
-                fingerprint=phash,
-                width=original.width or None,
-                height=original.height or None,
-            ),
-        )
+        return Chosen(content, select)

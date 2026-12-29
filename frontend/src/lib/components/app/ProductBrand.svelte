@@ -2,21 +2,13 @@
   type Props = {
     /** Which product the mark names: Overture, or its catalog OvertureDB. */
     product?: "overture" | "overturedb";
-    as?: "h1" | "span" | "div" | "a";
+    as?: "h1" | "span";
     size?: "md" | "lg";
-    class?: string;
     href?: string;
     target?: string;
   };
 
-  let {
-    product = "overture",
-    as = "span",
-    size = "md",
-    class: className = "",
-    href,
-    target,
-  }: Props = $props();
+  let { product = "overture", as = "span", size = "md", href, target }: Props = $props();
 
   // Each mark's own size, so its proportions hold while the other is shown.
   const MARKS = {
@@ -38,23 +30,13 @@
 {/snippet}
 
 {#if href}
-  {#if as === "span" || as === "a"}
-    <a {href} {target} class={`product-brand ${size} ${className}`.trim()} aria-label={mark.name}>
+  <svelte:element this={as} class="product-brand-heading">
+    <a {href} {target} class="product-brand {size}" aria-label={mark.name}>
       {@render brandContent()}
     </a>
-  {:else}
-    <svelte:element this={as} class="product-brand-heading">
-      <a {href} {target} class={`product-brand ${size} ${className}`.trim()} aria-label={mark.name}>
-        {@render brandContent()}
-      </a>
-    </svelte:element>
-  {/if}
+  </svelte:element>
 {:else}
-  <svelte:element
-    this={as}
-    class={`product-brand ${size} ${className}`.trim()}
-    aria-label={mark.name}
-  >
+  <svelte:element this={as} class="product-brand {size}" aria-label={mark.name}>
     {@render brandContent()}
   </svelte:element>
 {/if}

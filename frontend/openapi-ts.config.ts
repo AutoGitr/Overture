@@ -1,14 +1,8 @@
 import { defineConfig } from "@hey-api/openapi-ts";
 
-/** Where the client is written; `generate-rest-client.ts --check` writes it elsewhere. */
-export const output = {
-  entryFile: false,
-  path: "src/generated/rest",
-};
-
 export default defineConfig({
   input: "../openapi/overture.json",
-  output,
+  output: { entryFile: false, path: "src/generated/rest" },
   parser: {
     hooks: {
       operations: {

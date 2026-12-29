@@ -43,7 +43,3 @@ def upgrade() -> None:
             "media_type", "name", name="uq_saved_filters_media_type_name"
         ),
     )
-
-
-def downgrade() -> None:
-    op.drop_table("saved_filters")

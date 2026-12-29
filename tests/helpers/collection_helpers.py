@@ -9,6 +9,8 @@ lazy from overture.db.models.collection_rule import CollectionRule
 lazy from overture.db.models.media_collection import CollectionLibrary, MediaCollection
 lazy from overture.domain import (
     DeliveryChannel,
+    FilterField,
+    FilterOperator,
     MediaType,
     ServerAsset,
     library_server,
@@ -19,6 +21,7 @@ lazy from overture.schemas.collections import (
 )
 lazy from overture.schemas.criteria import (
     CollectionSource,
+    FieldCondition,
     FilterGroup,
     SourceCondition,
     TmdbItemSource,
@@ -72,6 +75,13 @@ def sources(*selected: CollectionSource) -> FilterGroup:
     return FilterGroup(
         mode="any", conditions=[SourceCondition(source=source) for source in selected]
     )
+
+
+def on_field(
+    field: FilterField, operator: FilterOperator, value: str | float | bool
+) -> FieldCondition:
+    """A condition testing one field."""
+    return FieldCondition(field=field, operator=operator, value=value)
 
 
 def titles(*tmdb_ids: int) -> FilterGroup:

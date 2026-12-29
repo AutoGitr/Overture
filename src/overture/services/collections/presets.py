@@ -4,16 +4,13 @@ An OvertureDB preset and an export share one format. Each collection and set
 in one fills the create form, so what it creates is ordinary.
 """
 
+lazy import logging
 lazy from collections.abc import Iterable
 lazy from datetime import datetime
 
-lazy from overture.catalog_contract.contract import (
-    is_object,
-    preset_requires,
-    preset_text,
-    validate_preset,
-)
-lazy from overture.collection_rules.fields import FIELDS
+lazy from pydantic import ValidationError
+
+lazy from overture.collection_rules.fields import FIELDS, dimension_needs_tmdb
 lazy from overture.domain import (
     ArtType,
     CollectionPosterStyle,
@@ -37,27 +34,23 @@ lazy from overture.schemas.collection_presets import (
     PresetRefusal,
 )
 lazy from overture.schemas.collections import (
-    CollectionContent,
     CollectionContentPolicy,
     CollectionDetail,
+    CollectionIdentity,
 )
 lazy from overture.schemas.criteria import FilterGroup
 lazy from overture.services.catalog.presets import fetch_presets
 lazy from overture.services.collections.access import CollectionAccess
 lazy from overture.services.collections.groups import CollectionGroups
 lazy from overture.services.collections.reader import CollectionReader
-lazy from overture.services.collections.sources import SourceResolver
+lazy from overture.services.collections.sources import (
+    SOURCES,
+    SourceResolver,
+)
 lazy from overture.utils.art_urls import art_preview_url
 lazy from overture.utils.errors import InvalidRequestError, OvertureError, UpstreamError
 
-#: What a collection's detail holds as it chose it; its summary and sort title
-#: are shown as its templates render them, and its order as it inherits it, so
-#: they come from its templates and its rule instead.
-_OWN_CONTENT = frozenset(CollectionContent.model_fields) - {
-    "summary",
-    "sort_title",
-    "order_type",
-}
+logger = logging.getLogger(__name__)
 
 
 class _RefusedError(OvertureError):
@@ -80,6 +73,31 @@ def _tests_labels(criteria: Iterable[FilterGroup]) -> bool:
         for group in criteria
         for condition in group.field_conditions()
     )
+
+
+def needed_integrations(file: CollectionPresetFile) -> list[Integration]:
+    """The integrations the file's collections and sets read their titles from."""
+    needs = {
+        need
+        for _, criteria in file.criteria()
+        for need in (
+            *(
+                SOURCES[each.source.type].integration
+                for each in criteria.source_conditions()
+            ),
+            *(_field_integration(each.field) for each in criteria.field_conditions()),
+        )
+    }
+    for group in file.groups:
+        if group.generator is None:
+            continue
+        if dimension_needs_tmdb(group.generator.dimension):
+            needs.add(Integration.TMDB)
+    return sorted(need for need in needs if need is not None)
+
+
+def _field_integration(field: FilterField) -> Integration | None:
+    return Integration.TMDB if FIELDS[field].tmdb else None
 
 
 def _art(detail: CollectionDetail, warnings: list[str]) -> PresetArt | None:
@@ -135,7 +153,7 @@ class CollectionPresets:
         return PresetGallery(
             generated_at=datetime.fromisoformat(header["generated_at"]),
             presets=sorted(
-                (self._listing(value) for value in presets),
+                (listing for value in presets if (listing := self._listing(value))),
                 key=lambda listing: (
                     categories.index(listing.preset.category)
                     if listing.preset
@@ -154,21 +172,16 @@ class CollectionPresets:
             setup=self._setup(file),
         )
 
-    def _listing(self, value: object) -> PresetListing:
-        """Read one preset; one this Overture cannot read is listed as such."""
-        record = value if is_object(value) else {}
-        metadata = record.get("preset")
-        identifier = (
-            str(metadata.get("id", "unknown")) if is_object(metadata) else "unknown"
-        )
+    def _listing(self, value: object) -> PresetListing | None:
+        """Read one preset, leaving out one that needs a newer Overture."""
         try:
-            file = CollectionPresetFile.model_validate(
-                validate_preset(record, published=True)
+            file = CollectionPresetFile.model_validate(value)
+        except ValidationError as exc:
+            logger.warning(
+                "Left out an OvertureDB preset this version cannot read: %s",
+                exc.errors()[0]["msg"],
             )
-        except ValueError:
-            return PresetListing(
-                id=identifier, problem="Needs a newer version of Overture"
-            )
+            return None
         poster = next(
             (
                 collection.art.poster.url
@@ -177,20 +190,17 @@ class CollectionPresets:
             ),
             None,
         )
-        return PresetListing(
-            id=identifier,
-            preset=file.preset,
-            file=file,
-            setup=self._setup(file),
-            preview_url=art_preview_url(poster, ArtType.POSTER) if poster else None,
-        )
+        listing = self.read_file(file)
+        if poster:
+            listing.preview_url = art_preview_url(poster, ArtType.POSTER)
+        return listing
 
     def _setup(self, file: CollectionPresetFile) -> list[str]:
         """What to set up for the integrations the file needs."""
         return [
             setup
-            for need in preset_requires(file.model_dump(mode="json"))
-            if (setup := self._sources.setup(Integration(need))) is not None
+            for need in needed_integrations(file)
+            if (setup := self._sources.setup(need)) is not None
         ]
 
     # Exporting
@@ -248,7 +258,7 @@ class CollectionPresets:
         except ValueError as exc:
             raise InvalidRequestError(str(exc)) from exc
         return PresetExport(
-            text=preset_text(file.model_dump(mode="json")),
+            text=file.model_dump_json(indent=2, exclude_none=True) + "\n",
             count=len(groups) + len(collections),
             refused=refused,
             warnings=warnings,
@@ -305,9 +315,8 @@ class CollectionPresets:
         if _tests_labels(criteria.values()):
             warnings.append(f"{detail.title}: tests labels another install may lack")
         return PortableCollection(
-            **detail.model_dump(include=set(_OWN_CONTENT)),
-            order_type=rule.order_type,
-            minimum_items=rule.minimum_items,
+            **detail.model_dump(include=set(CollectionIdentity.model_fields)),
+            **rule.model_dump(include=set(CollectionContentPolicy.model_fields)),
             smart=rule.smart,
             limit=rule.limit,
             criteria=criteria,

@@ -31,14 +31,6 @@ MEDIUX_SIZED = (
 )
 
 
-@pytest.fixture
-def public_dns(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def public_url(_: str, **_kwargs: object) -> bool:
-        return False
-
-    monkeypatch.setattr("overture.utils.art_urls.is_private_url", public_url)
-
-
 @pytest.mark.parametrize("provider", ["plex", "jellyfin", "emby"])
 @pytest.mark.parametrize(
     "url",
@@ -61,7 +53,6 @@ async def test_plex_server_domains_are_not_public_artwork(
     assert await public_art_url(url, app_config=app_config) is None
 
 
-@pytest.mark.usefixtures("public_dns")
 @pytest.mark.parametrize(
     ("value", "expected"),
     [
@@ -197,8 +188,8 @@ def test_selected_art_source_is_the_catalog_host(
 def test_tmdb_candidates_are_canonical_and_skip_unusable_files() -> None:
     art = extract_art(
         [
-            ImageRecord(file_path="/a.jpg"),
-            ImageRecord(file_path="/logo.svg"),
+            ImageRecord.model_validate({"file_path": "/a.jpg"}),
+            ImageRecord.model_validate({"file_path": "/logo.svg"}),
             ImageRecord(),
         ],
         ArtType.POSTER,

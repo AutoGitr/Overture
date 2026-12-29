@@ -22,7 +22,6 @@ down_revision: str | Sequence[str] | None = "8e103f5cf701"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-_SERVERS = "('plex', 'jellyfin', 'emby')"
 #: The tables holding a collection's parts, which go with it.
 _COLLECTION_PARTS = (
     "collection_libraries",
@@ -72,44 +71,3 @@ def upgrade() -> None:
         batch.drop_constraint("ck_collection_groups_server_type", type_="check")
         batch.drop_column("server_type")
         batch.create_unique_constraint("uq_collection_group", ["name"])
-
-
-def downgrade() -> None:
-    """Restore the column, naming Plex as every row's server.
-
-    Which server the collections belong to is not recorded, so a downgrade on
-    Jellyfin or Emby leaves them hidden until they are set to that server.
-    """
-    with op.batch_alter_table("collection_groups") as batch:
-        batch.drop_constraint("uq_collection_group", type_="unique")
-        batch.add_column(
-            sa.Column(
-                "server_type",
-                sa.Enum(
-                    "plex", "jellyfin", "emby", name="servertype", native_enum=False
-                ),
-                nullable=False,
-                server_default="plex",
-            )
-        )
-        batch.create_check_constraint(
-            "ck_collection_groups_server_type", f"server_type IN {_SERVERS}"
-        )
-        batch.create_unique_constraint("uq_collection_group", ["server_type", "name"])
-    with op.batch_alter_table("media_collections") as batch:
-        batch.add_column(
-            sa.Column(
-                "server_type",
-                sa.Enum(
-                    "plex", "jellyfin", "emby", name="servertype", native_enum=False
-                ),
-                nullable=False,
-                server_default="plex",
-            )
-        )
-        batch.create_check_constraint(
-            "ck_media_collections_server_type", f"server_type IN {_SERVERS}"
-        )
-    for table in ("collection_groups", "media_collections"):
-        with op.batch_alter_table(table) as batch:
-            batch.alter_column("server_type", server_default=None)

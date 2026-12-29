@@ -10,6 +10,7 @@
     label: string;
     /** The control the label names; without it the row is a named group. */
     for?: string;
+    /** An explanation, with the id `<for>-hint` for the control to be described by. */
     hint?: string;
     children?: Snippet;
   } = $props();
@@ -30,7 +31,7 @@
     {/if}
     <div class="control">{@render children?.()}</div>
   </div>
-  {#if hint}<span class="hint">{hint}</span>{/if}
+  {#if hint}<span class="hint" id={controlId && `${controlId}-hint`}>{hint}</span>{/if}
 </div>
 
 <style>

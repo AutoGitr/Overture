@@ -4,7 +4,6 @@ lazy from overture.config import Settings
 lazy from overture.db.session import Database
 lazy from overture.integrations.arr import ArrClient
 lazy from overture.integrations.mdblist import MDBListClient
-lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.integrations.tmdb import TMDBClient
 lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.services.art.collection_art import CollectionArtService
@@ -12,20 +11,15 @@ lazy from overture.services.collections.access import CollectionAccess
 lazy from overture.services.collections.adoption import CollectionAdoption
 lazy from overture.services.collections.arr_requests import CollectionArr
 lazy from overture.services.collections.bulk import CollectionBulk
+lazy from overture.services.collections.copies import CollectionCopies
 lazy from overture.services.collections.discovery import CollectionDiscovery
-lazy from overture.services.collections.display import CollectionDisplay
 lazy from overture.services.collections.editor import CollectionEditor
 lazy from overture.services.collections.groups import CollectionGroups
 lazy from overture.services.collections.library_filters import LibraryFilters
-lazy from overture.services.collections.member_effects import MemberEffects
 lazy from overture.services.collections.membership import Membership
 lazy from overture.services.collections.post_sync import (
     AutoAssets,
-    HomeOrder,
-    MemberLabel,
-    MemberTag,
     PostSync,
-    RequestMissing,
 )
 lazy from overture.services.collections.preset_uses import PresetUseTracker
 lazy from overture.services.collections.presets import CollectionPresets
@@ -40,6 +34,7 @@ lazy from overture.services.collections.validation import CollectionValidator
 lazy from overture.services.downloads.queue import DownloadQueue
 lazy from overture.services.needs import AssetNeeds
 lazy from overture.services.removal import AssetRemover
+lazy from overture.services.servers.images import RemoteImages
 lazy from overture.utils.locks import KeyedLock
 lazy from overture.ws.events import EventPublisher
 
@@ -59,7 +54,7 @@ class CollectionsService:
         publisher: EventPublisher,
         downloads: DownloadQueue,
         asset_locks: KeyedLock[int | str],
-        proxy_clients: ProxyClientManager,
+        images: RemoteImages,
         app_config: Settings,
         tmdb: TMDBClient,
         mdblist: MDBListClient,
@@ -70,13 +65,13 @@ class CollectionsService:
         sonarr: ArrClient | None = None,
     ) -> None:
         self._sources = SourceResolver(
+            database=database,
             app_config=app_config,
             tmdb=tmdb,
             mdblist=mdblist,
             radarr=radarr,
             sonarr=sonarr,
         )
-        effects = MemberEffects(sources=self._sources, tmdb=tmdb)
         access = CollectionAccess(
             database=database,
             provider_registry=provider_registry,
@@ -87,7 +82,7 @@ class CollectionsService:
         )
         validator = CollectionValidator(access=access, sources=self._sources)
         membership = Membership(access=access, sources=self._sources)
-        self.reader = CollectionReader(access=access, proxy_clients=proxy_clients)
+        self.reader = CollectionReader(access=access, images=images)
         self.discovery = CollectionDiscovery(
             access=access,
             validator=validator,
@@ -95,11 +90,12 @@ class CollectionsService:
             sources=self._sources,
             app_config=app_config,
         )
+        copies = CollectionCopies(access=access)
         self.editor = CollectionEditor(
             access=access,
             validator=validator,
             membership=membership,
-            display=CollectionDisplay(access=access),
+            copies=copies,
             reader=self.reader,
             downloads=downloads,
         )
@@ -112,21 +108,17 @@ class CollectionsService:
         self.themes = CollectionThemes(
             access=access, downloads=downloads, remover=remover
         )
-        self.arr = CollectionArr(access=access, sources=self._sources, effects=effects)
+        self.arr = CollectionArr(access=access, sources=self._sources, tmdb=tmdb)
         post_sync = PostSync(
             access=access,
-            steps=(
-                AutoAssets(access=access, art=art, themes=self.themes),
-                MemberLabel(access=access, membership=membership),
-                MemberTag(access=access, sources=self._sources, effects=effects),
-                RequestMissing(sources=self._sources, arr=self.arr),
-                HomeOrder(access=access),
-            ),
+            membership=membership,
+            assets=AutoAssets(access=access, art=art, themes=self.themes),
+            arr=self.arr,
         )
         self.rules = RuleSync(
             access=access,
             membership=membership,
-            editor=self.editor,
+            copies=copies,
             post_sync=post_sync,
             sources=self._sources,
         )
@@ -152,8 +144,6 @@ class CollectionsService:
             access=access,
             editor=self.editor,
             adoption=self.adoption,
-            art=art,
-            themes=self.themes,
         )
         self.library_filters = LibraryFilters(
             access=access,

@@ -6,6 +6,7 @@ import CatalogLayout from "../../../../lib/router/pages/CatalogLayout.svelte";
 import { queryClient } from "../../../../lib/rest/queryClient";
 import { navigate, route } from "../../../../lib/router/routes";
 import { settingsState } from "../../../../lib/stores/settingsState.svelte";
+import { mockOutage } from "../../../helpers/fetch";
 import { appSettings, catalogStatus } from "../../../helpers/fixtures";
 import { renderWithQueryClient } from "../../../helpers/render";
 
@@ -22,6 +23,14 @@ describe("catalog layout", () => {
     queryClient.setQueryData(getCatalogStatusOptions().queryKey, catalogStatus());
     renderWithQueryClient(CatalogLayout, { children });
     expect(screen.getByText("Catalog page")).toBeInTheDocument();
+    expect(route.pathname).toBe("/overturedb/shows/tmdb-1399");
+  });
+
+  it("says why the catalog cannot be shown while its status fails to load", async () => {
+    settingsState.load(appSettings());
+    mockOutage({ "/api/catalog/status": catalogStatus() });
+    renderWithQueryClient(CatalogLayout, { children });
+    expect(await screen.findByRole("button", { name: "Retry OvertureDB" })).toBeInTheDocument();
     expect(route.pathname).toBe("/overturedb/shows/tmdb-1399");
   });
 

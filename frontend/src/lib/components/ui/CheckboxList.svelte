@@ -1,21 +1,26 @@
+<script module lang="ts">
+  /** One choice a list of checkboxes offers. */
+  export type CheckOption<T extends string = string> = {
+    value: T;
+    label: string;
+    count?: number | null;
+    /** Shows its state but cannot be toggled; `title` says why. */
+    disabled?: boolean;
+    title?: string;
+  };
+</script>
+
 <script lang="ts" generics="T extends string">
   let {
     options,
     selected,
     ontoggle,
   }: {
-    /** A `disabled` option shows its state but cannot be toggled; `title` says why. */
-    options: readonly {
-      value: T;
-      label: string;
-      count?: number;
-      disabled?: boolean;
-      title?: string;
-    }[];
-    selected: readonly T[];
+    options: readonly CheckOption<T>[];
+    selected: readonly string[];
     ontoggle: (value: T) => void;
   } = $props();
-  let selectedSet = $derived<ReadonlySet<T>>(new Set(selected));
+  let selectedSet = $derived<ReadonlySet<string>>(new Set(selected));
 </script>
 
 <div class="list">
@@ -30,7 +35,7 @@
         />
         <span class="label">{option.label}</span>
       </label>
-      {#if option.count !== undefined}
+      {#if option.count != null}
         <span class="count">{option.count}</span>
       {/if}
     </span>

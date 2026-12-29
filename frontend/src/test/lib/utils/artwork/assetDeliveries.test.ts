@@ -11,10 +11,8 @@ function delivery(overrides: Partial<AssetDeliveryRead>): AssetDeliveryRead {
   return {
     server_id: 1,
     channel: "upload",
-    required: true,
     delivered: true,
     present: true,
-    checked_at: null,
     ...overrides,
   };
 }
@@ -23,14 +21,10 @@ const titles: Record<number, string> = { 1: "Plex", 2: "Jellyfin" };
 const serverTitle = (id: number) => titles[id] ?? `Server ${id}`;
 
 describe("delivery notes", () => {
-  it("names each required place that lacks Overture's content", () => {
+  it("names each place that lacks Overture's content", () => {
     const poster = asset("poster", {
       url: "https://image.tmdb.org/t/p/original/a.jpg",
-      deliveries: [
-        delivery({ server_id: 1 }),
-        delivery({ server_id: 2, delivered: false }),
-        delivery({ server_id: 3, delivered: false, required: false }),
-      ],
+      deliveries: [delivery({ server_id: 1 }), delivery({ server_id: 2, delivered: false })],
     });
     expect(deliveryNote(poster, serverTitle)).toBe("Not yet on Jellyfin");
   });
@@ -43,7 +37,7 @@ describe("delivery notes", () => {
     expect(deliveryNote(theme, serverTitle)).toBe("Not yet in the folder");
   });
 
-  it("says nothing when unneeded, unselected, or every required place holds it", () => {
+  it("says nothing when unneeded, unselected, or every place holds it", () => {
     expect(
       deliveryNote(
         asset("poster", {
@@ -86,7 +80,7 @@ describe("what an asset holds", () => {
     expect(holdsSomething(empty)).toBe(false);
   });
 
-  it("is delivered once its selection is in every required place", () => {
+  it("is delivered once its selection is in every place", () => {
     expect(isDelivered(asset("theme", { youtube_id: "yt1" }))).toBe(true);
     const lacking = asset("theme", {
       youtube_id: "yt1",

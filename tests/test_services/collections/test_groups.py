@@ -32,7 +32,7 @@ lazy from overture.schemas.collections import (
     CollectionGroupDelete,
     CollectionGroupPolicy,
     CollectionGroupRename,
-    CollectionUpdate,
+    CollectionWrite,
 )
 lazy from overture.schemas.criteria import (
     MdblistSource,
@@ -64,6 +64,7 @@ lazy from tests.helpers.collection_workflows import (
     movie_set,
     save_group,
     save_settings,
+    stored,
     synced,
 )
 
@@ -231,9 +232,7 @@ async def test_schedules_keep_running_a_renamed_group(
     async with database.read_session() as session:
         repository = SavedScheduleRepository(session)
         assert [
-            record.payload["collection_groups"]
-            for kind in (ScheduleKind.SYNC, ScheduleKind.ASSETS)
-            for record in await repository.of_kind(kind)
+            record.payload["collection_groups"] for record in await repository.named()
         ] == [["Evenings", "Other"], ["Evenings"]]
 
 
@@ -435,11 +434,11 @@ async def test_group_apply_updates_inherited_templates_and_preserves_overrides(
         refreshed = await manager.service.reader.get(inherited.id)
         assert refreshed.sort_title == "02_Inherited"
         assert refreshed.summary == "Updated Inherited"
-        assert refreshed.visible_home is True
+        assert (await stored(manager, inherited.id)).visible_home is True
         override = await manager.service.reader.get(explicit.id)
         assert override.sort_title == "Custom sort"
         assert override.summary == "Custom summary"
-        assert override.visible_home is False
+        assert (await stored(manager, explicit.id)).visible_home is False
         assert refreshed.member_ids == [manager.ids[0]]
 
 
@@ -449,20 +448,19 @@ async def test_rule_sync_resolves_changed_group_defaults_without_freezing_them(
     detail = await created(
         manager, library_rule(titles(11)), title="Inherited", group="Shared"
     )
-    assert detail.visible_home is False
+    assert (await stored(manager, detail.id)).visible_home is False
     await save_group(
         manager, "Shared", visible_home=True, order_type=CollectionOrder.TITLE_ASC
     )
     await manager.service.rules.sync(detail.id)
     refreshed = await manager.service.reader.get(detail.id)
-    assert refreshed.visible_home is True
+    assert (await stored(manager, detail.id)).visible_home is True
     assert refreshed.order_type is CollectionOrder.TITLE_ASC
     assert refreshed.rule is not None
     assert refreshed.rule.visible_home is None
     await save_group(manager, "Shared", visible_home=False)
     await manager.service.rules.sync(detail.id)
-    refreshed = await manager.service.reader.get(detail.id)
-    assert refreshed.visible_home is False
+    assert (await stored(manager, detail.id)).visible_home is False
 
 
 async def test_group_sync_syncs_the_rest_and_reports_what_a_server_refused(
@@ -492,7 +490,7 @@ async def test_the_unmanaged_name_is_reserved(manager: Manager) -> None:
     with pytest.raises(InvalidRequestError, match="reserved"):
         await manager.service.groups.rename("Weekend", " UNMANAGED ")
     for invalid in (
-        lambda: CollectionUpdate(title="Saga", collection_group="Unmanaged"),
+        lambda: CollectionWrite(title="Saga", collection_group="Unmanaged"),
         lambda: CollectionGroupRename(name="unmanaged"),
         lambda: CollectionAdoptionRequest(group="Unmanaged"),
     ):

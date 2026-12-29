@@ -93,26 +93,3 @@ def upgrade() -> None:
     with op.batch_alter_table("media_items") as batch:
         for column in _COLUMNS:
             batch.drop_column(column)
-
-
-def downgrade() -> None:
-    """Rebuild each list column from the item's terms, in order."""
-    with op.batch_alter_table("media_items") as batch:
-        for column in _COLUMNS:
-            batch.add_column(
-                sa.Column(column, sa.JSON(), nullable=False, server_default="[]")
-            )
-    for column, kind in _COLUMNS.items():
-        op.execute(
-            f"UPDATE media_items SET {column} = COALESCE((SELECT "  # ruff: ignore[suspicious-sql-string-construction] -- constant SQL
-            "json_group_array(name) FROM (SELECT t.name AS name FROM "
-            "media_item_terms AS l JOIN terms AS t ON t.id = l.term_id "
-            f"WHERE l.media_item_id = media_items.id AND t.kind = '{kind}' "
-            "ORDER BY l.position)), '[]')"
-        )
-    with op.batch_alter_table("media_items") as batch:
-        for column in _COLUMNS:
-            batch.alter_column(column, server_default=None)
-    op.drop_index("ix_media_item_terms_term", table_name="media_item_terms")
-    op.drop_table("media_item_terms")
-    op.drop_table("terms")

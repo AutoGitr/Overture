@@ -6,15 +6,18 @@
   import Funnel from "@lucide/svelte/icons/funnel";
   import Search from "@lucide/svelte/icons/search";
   import X from "@lucide/svelte/icons/x";
-  import type { SidebarSearchField, SearchFieldGroup } from "../../utils/sidebar/sidebarSearches";
-  import type { MenuEntry, SidebarSortDir } from "../../utils/sidebar/sidebarShared";
-  import { defaultSortDir, type SidebarSortField } from "../../utils/sidebar/sidebarSorts";
-  import MenuButton from "../ui/MenuButton.svelte";
-  import MenuOption from "../ui/MenuOption.svelte";
+  import type { SelectOption } from "../../utils/selectOptions";
+  import type { SidebarSearchField } from "../../utils/sidebar/sidebarSearches";
+  import type { SidebarSortDir } from "../../utils/sidebar/sidebarShared";
+  import {
+    defaultSortDir,
+    shortSortLabel,
+    type SidebarSortField,
+  } from "../../utils/sidebar/sidebarSorts";
+  import Select from "../ui/Select.svelte";
 
   let {
-    section,
-    searchGroups,
+    searchFields,
     placeholder,
     sortFields,
     filtersOpen,
@@ -29,13 +32,10 @@
     onSearchFieldChange,
     onSetSort,
   }: {
-    /** Names the list shown, so menus close when it changes. */
-    section: string;
-    /** Search fields to choose from; a single field needs no menu. */
-    searchGroups: SearchFieldGroup[];
+    searchFields: SelectOption<SidebarSearchField>[];
     placeholder: string;
-    /** Sort fields to choose from, the default first; none hides the sort menu and the filters. */
-    sortFields: MenuEntry<SidebarSortField>[];
+    /** Sort fields to choose from, the default first. */
+    sortFields: SelectOption<SidebarSortField>[];
     filtersOpen: boolean;
     /** How many filters narrow the list; Reset filters clears them. */
     activeFilters: number;
@@ -52,17 +52,17 @@
 
   let searchInput: HTMLInputElement;
 
-  let isDefaultSort = $derived(sortField === sortFields[0]?.id && sortDir === "asc");
-  let sortLabel = $derived(sortFields.find((entry) => entry.id === sortField)?.shortLabel);
-  let searchOptions = $derived(
-    searchGroups.reduce((count, group) => count + group.fields.length, 0),
+  let isDefaultSort = $derived(sortField === sortFields[0]?.value && sortDir === "asc");
+  let sortOptions = $derived(
+    sortFields.map((entry) =>
+      entry.value === sortField
+        ? { ...entry, detail: sortDir === "asc" ? "Ascending" : "Descending" }
+        : entry,
+    ),
   );
 
-  function chooseSort(field: SidebarSortField) {
-    onSetSort(
-      field,
-      sortField === field ? (sortDir === "asc" ? "desc" : "asc") : defaultSortDir(field),
-    );
+  function focusSearch() {
+    searchInput.focus({ preventScroll: true });
   }
 
   /** `/` outside a text field, or Ctrl/Cmd+K anywhere, jumps to the search box. */
@@ -75,10 +75,10 @@
         : event.key === "/" &&
           !(
             target instanceof HTMLElement &&
-            (target.isContentEditable || target.matches('input, textarea, [role="combobox"]'))
+            (target.isContentEditable || target.matches("input, textarea"))
           );
     if (!shortcut) return;
-    searchInput.focus({ preventScroll: true });
+    focusSearch();
     // An open modal makes the sidebar inert; leave the key to the browser then.
     if (document.activeElement !== searchInput) return;
     event.preventDefault();
@@ -89,74 +89,51 @@
 <svelte:window onkeydown={focusSearchShortcut} />
 
 <div class="sidebar-controls">
-  {#if sortFields.length > 0}
-    <div class={["filters", { active: activeFilters > 0 }]}>
+  <div class={["filters", { active: activeFilters > 0 }]}>
+    <button
+      type="button"
+      class="btn btn-ghost btn-icon filter-btn"
+      onclick={onOpenFilters}
+      aria-label="Open filters"
+      aria-haspopup="dialog"
+      aria-expanded={filtersOpen}
+      title={activeFilters ? `Filters (${activeFilters} active)` : "Filters"}
+    >
+      <!-- A filled funnel marks active filters, with how many. -->
+      <Funnel size={16} fill={activeFilters ? "currentColor" : "none"} />
+      {#if activeFilters}<span class="filter-count" aria-hidden="true">{activeFilters}</span>{/if}
+    </button>
+    {#if activeFilters}
       <button
         type="button"
-        class="btn btn-ghost btn-icon filter-btn"
-        onclick={onOpenFilters}
-        aria-label="Open filters"
-        aria-haspopup="dialog"
-        aria-expanded={filtersOpen}
-        title={activeFilters ? `Filters (${activeFilters} active)` : "Filters"}
+        class="btn btn-ghost btn-icon reset-btn"
+        onclick={onResetFilters}
+        aria-label="Reset filters"
+        title="Reset filters"><X size={12} /></button
       >
-        <!-- A filled funnel marks active filters, with how many. -->
-        <Funnel size={16} fill={activeFilters ? "currentColor" : "none"} />
-        {#if activeFilters}<span class="filter-count" aria-hidden="true">{activeFilters}</span>{/if}
-      </button>
-      {#if activeFilters}
-        <button
-          type="button"
-          class="btn btn-ghost btn-icon reset-btn"
-          onclick={onResetFilters}
-          aria-label="Reset filters"
-          title="Reset filters"><X size={12} /></button
-        >
-      {/if}
-    </div>
-  {/if}
+    {/if}
+  </div>
 
   <div class="search-wrapper">
-    {#if searchOptions > 1}
-      <MenuButton
-        label="Choose search field"
-        title="Search by field"
-        menuLabel="Search by"
-        active={searchField !== "title"}
-        attached
-        resetKey={section}
-      >
-        {#snippet trigger()}
-          <Search size={13} />
-          <ChevronDown size={11} />
-        {/snippet}
-        {#snippet menu(close)}
-          {#each searchGroups as group, index (group.label)}
-            {#if index > 0}
-              <div class="separator" role="separator"></div>
-            {/if}
-            <div role="group" aria-label={group.label}>
-              <!-- Headings only matter once there is more than one group. -->
-              {#if searchGroups.length > 1}
-                <div class="caps-label group-label" aria-hidden="true">{group.label}</div>
-              {/if}
-              {#each group.fields as field (field.id)}
-                <MenuOption
-                  checked={searchField === field.id}
-                  onselect={() => {
-                    onSearchFieldChange(field.id);
-                    close(false);
-                    searchInput.focus({ preventScroll: true });
-                  }}
-                >
-                  {field.label}
-                </MenuOption>
-              {/each}
-            </div>
-          {/each}
-        {/snippet}
-      </MenuButton>
-    {/if}
+    <Select
+      label="Choose search field"
+      title="Search by field"
+      options={searchFields}
+      accented={searchField !== "title"}
+      bind:value={
+        () => searchField,
+        (field) => {
+          onSearchFieldChange(field);
+          focusSearch();
+        }
+      }
+      onrechoose={focusSearch}
+    >
+      {#snippet trigger()}
+        <Search size={13} />
+        <ChevronDown size={11} />
+      {/snippet}
+    </Select>
 
     <input
       type="text"
@@ -176,7 +153,7 @@
         title="Clear search"
         onclick={() => {
           onSearchQueryChange("");
-          searchInput.focus({ preventScroll: true });
+          focusSearch();
         }}
       >
         <X size={12} />
@@ -186,45 +163,27 @@
     {/if}
   </div>
 
-  {#if sortFields.length > 0}
-    <MenuButton
-      label="Choose sort order"
-      title="Sort order"
-      menuLabel="Sort by"
-      active={!isDefaultSort}
-      align="right"
-      resetKey={section}
-    >
-      {#snippet trigger()}
-        {#if isDefaultSort}
-          <ArrowUpDown size={13} />
-        {:else if sortDir === "asc"}
+  <Select
+    label="Choose sort order"
+    title="Sort order"
+    options={sortOptions}
+    accented={!isDefaultSort}
+    bind:value={() => sortField, (field) => onSetSort(field, defaultSortDir(field))}
+    onrechoose={() => onSetSort(sortField, sortDir === "asc" ? "desc" : "asc")}
+  >
+    {#snippet trigger()}
+      {#if isDefaultSort}
+        <ArrowUpDown size={13} />
+      {:else}
+        {#if sortDir === "asc"}
           <ArrowUpNarrowWide size={13} />
         {:else}
           <ArrowDownWideNarrow size={13} />
         {/if}
-        {#if !isDefaultSort}
-          <span class="sort-field-label">{sortLabel}</span>
-        {/if}
-      {/snippet}
-      {#snippet menu(close)}
-        {#each sortFields as field (field.id)}
-          <MenuOption
-            checked={sortField === field.id}
-            onselect={() => {
-              chooseSort(field.id);
-              close(true);
-            }}
-          >
-            <span>{field.label}</span>
-            {#if sortField === field.id}
-              <span class="sort-dir">{sortDir === "asc" ? "Asc" : "Desc"}</span>
-            {/if}
-          </MenuOption>
-        {/each}
-      {/snippet}
-    </MenuButton>
-  {/if}
+        <span class="sort-field-label">{shortSortLabel(sortField)}</span>
+      {/if}
+    {/snippet}
+  </Select>
 </div>
 
 <style>
@@ -276,23 +235,9 @@
     color: var(--accent);
   }
 
-  .group-label {
-    padding: var(--space-2) var(--space-3) var(--space-1);
-  }
-
-  .separator {
-    margin: var(--space-1) 0;
-    border-top: var(--border-subtle);
-  }
-
-  .sort-dir {
-    margin-left: var(--space-2);
-    font-size: var(--text-xs);
-    color: var(--accent);
-  }
-
   .search-wrapper {
-    position: relative;
+    --select-border-width: 0 1px 0 0;
+    --select-radius: var(--radius-sm) 0 0 var(--radius-sm);
     display: flex;
     flex: 1;
     align-items: center;
@@ -361,9 +306,5 @@
     border: none;
     /* The wrapper draws the field; the input is only its text. */
     box-shadow: none;
-  }
-
-  .search-input:first-child {
-    padding-left: var(--space-2);
   }
 </style>

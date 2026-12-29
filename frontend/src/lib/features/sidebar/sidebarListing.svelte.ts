@@ -8,17 +8,9 @@ import {
 import { sidebarGroup } from "../../router/routes";
 import { settingsState } from "../../stores/settingsState.svelte";
 import { uiState } from "../../stores/uiState.svelte";
-import { CatalogBrowsing } from "../catalog/catalogBrowsing.svelte";
-import { CollectionMembers } from "../collections/collectionMembers.svelte";
-import { CustomFilterMatch } from "./customFilterMatch.svelte";
-import { catalogRowRecord, collectionRecord } from "../recordAdvance";
+import { ListFilter } from "./listFilter.svelte";
+import { catalogRowRecord, collectionRecord, itemRecord } from "../advanceRecords";
 import type { AdvanceRecord } from "../../stores/sidebarState.svelte";
-import {
-  filterCatalogEntries,
-  filterSidebarCollections,
-  filterSidebarItems,
-} from "../../utils/sidebar/sidebarDomain";
-import { tmdbFilterKeysFor } from "../../utils/sidebar/sidebarFilters";
 import {
   sidebarGroupNames,
   inCollectionGroup,
@@ -65,14 +57,15 @@ function loadSortPreferences(scope: SortScope): Record<SidebarTab, SidebarSortPr
  * groups or catalog entries its scope, filters, search and sort choose.
  */
 export class SidebarListing {
-  readonly catalog = new CatalogBrowsing();
+  readonly filter = new ListFilter(() => filterState.current);
+  readonly catalog = this.filter.catalog;
   readonly collectionsQuery = createQuery(() => ({
     ...listCollectionsOptions(),
-    enabled: settingsState.current.collections_supported && uiState.sidebarSource === "library",
+    enabled: settingsState.hasServers && uiState.sidebarSource === "library",
   }));
   readonly groupsQuery = createQuery(() => ({
     ...listCollectionGroupsOptions(),
-    enabled: settingsState.current.collections_supported && uiState.sidebarSource === "library",
+    enabled: settingsState.hasServers && uiState.sidebarSource === "library",
   }));
   readonly catalogMovies = createQuery(() => ({
     ...listCatalogEntriesOptions({ query: { media_type: "movie" } }),
@@ -88,14 +81,6 @@ export class SidebarListing {
     }),
     enabled: this.catalog.browsable && uiState.sidebarSource === "overturedb",
   }));
-  readonly #customFilter = new CustomFilterMatch(() =>
-    uiState.sidebarMode === "items"
-      ? { mediaType: uiState.sidebarTab, filterId: filterState.current.customFilter }
-      : null,
-  );
-  readonly #filteredCollection = new CollectionMembers(() =>
-    uiState.sidebarMode === "items" ? filterState.current.collectionId : null,
-  );
   /** Items, collections, groups and the catalog each remember their sort per tab. */
   readonly #sortByScope = $state<Record<SortScope, Record<SidebarTab, SidebarSortPreference>>>({
     library: loadSortPreferences("library"),
@@ -125,15 +110,9 @@ export class SidebarListing {
   readonly currentGroup = $derived(this.groupView ? sidebarGroup() : null);
   /** The groups list sorts its groups; an open group its collections. */
   readonly sortScope = $derived<SortScope>(
-    uiState.searchingTmdb
-      ? "tmdb"
-      : uiState.sidebarSource === "overturedb"
-        ? "overturedb"
-        : uiState.sidebarMode === "collections"
-          ? this.groupView && this.currentGroup === null
-            ? "groups"
-            : "collections"
-          : "library",
+    uiState.listScope === "collections" && this.groupView && this.currentGroup === null
+      ? "groups"
+      : uiState.listScope,
   );
   readonly sortFields = $derived(
     sortMenu(this.sortScope, {
@@ -144,49 +123,17 @@ export class SidebarListing {
   /** The chosen sort; one this list does not offer, such as Group inside a group, gives way to its default. */
   readonly sort = $derived.by<SidebarSortPreference>(() => {
     const chosen = this.#sortByScope[this.sortScope][uiState.sidebarTab];
-    return this.sortFields.some((entry) => entry.id === chosen.field)
+    return this.sortFields.some((entry) => entry.value === chosen.field)
       ? chosen
       : defaultSort(this.sortFields);
   });
-  readonly tmdbFilterKeys = $derived(
-    tmdbFilterKeysFor(uiState.sidebarSource, uiState.sidebarMode, this.catalog.enabled),
-  );
-  readonly catalogRows = $derived(
-    filterCatalogEntries({
-      entries: this.catalogEntries,
-      filters: filterState.catalog,
-      searchQuery: uiState.searchQuery,
-      searchField: uiState.searchField,
-      sortField: this.sort.field,
-      sortDir: this.sort.dir,
-    }),
-  );
+  readonly catalogRows = $derived(this.filter.keep("overturedb", this.catalogEntries, this.sort));
   readonly libraryItems = $derived.by(() =>
     uiState.sidebarTab === "movie" ? this.library().movies : this.library().shows,
   );
-  readonly filteredItems = $derived(
-    filterSidebarItems({
-      items: this.libraryItems,
-      filters: filterState.current,
-      catalogEnabled: this.catalog.enabled,
-      collectionMembers: this.#filteredCollection.ids,
-      customFilter: this.#customFilter.predicate,
-      searchQuery: uiState.searchQuery,
-      searchField: uiState.searchField,
-      sortField: this.sort.field,
-      sortDir: this.sort.dir,
-    }),
-  );
+  readonly filteredItems = $derived(this.filter.keep("library", this.libraryItems, this.sort));
   readonly filteredCollections = $derived(
-    filterSidebarCollections({
-      collections: this.collections,
-      filters: filterState.current,
-      catalogEnabled: this.catalog.enabled,
-      searchQuery: uiState.searchQuery,
-      searchField: uiState.searchField,
-      sortField: this.sort.field,
-      sortDir: this.sort.dir,
-    }),
+    this.filter.keep("collections", this.collections, this.sort),
   );
   readonly collectionGroups = $derived(
     sortCollectionGroups(
@@ -220,8 +167,6 @@ export class SidebarListing {
       this.sort,
       this.currentGroup,
       filterState.current,
-      filterState.catalog,
-      filterState.tmdb,
       uiState.searchQuery,
       uiState.searchField,
     ]),
@@ -251,15 +196,13 @@ export class SidebarListing {
       : null,
   );
 
-  /** The collections or catalog entries listed, in order, which auto-advance moves through. */
-  readonly records = $derived<AdvanceRecord[] | null>(
-    uiState.searchingTmdb
-      ? null
-      : uiState.sidebarSource === "overturedb"
-        ? this.catalogRows.map(catalogRowRecord)
-        : uiState.sidebarMode === "collections" && this.collectionsQuery.isSuccess
-          ? this.visibleCollections.map(collectionRecord)
-          : null,
+  /** The rows listed, in order, which auto-advance moves through. */
+  readonly records = $derived<AdvanceRecord[]>(
+    uiState.sidebarSource === "overturedb"
+      ? this.catalogRows.map(catalogRowRecord)
+      : uiState.sidebarMode === "collections"
+        ? this.visibleCollections.map(collectionRecord)
+        : this.filteredItems.map(itemRecord),
   );
 
   /** Choose this list's sort, kept per tab. */

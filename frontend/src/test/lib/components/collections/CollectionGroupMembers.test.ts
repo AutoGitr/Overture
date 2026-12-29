@@ -1,4 +1,5 @@
 import { fireEvent, screen } from "@testing-library/svelte";
+import type { ComponentProps } from "svelte";
 import { describe, expect, it, vi } from "vitest";
 import CollectionGroupMembers from "../../../../lib/components/collections/CollectionGroupMembers.svelte";
 import { collection } from "../../../helpers/fixtures";
@@ -10,16 +11,22 @@ const candidates = [
   collection({ id: 4, title: "Dune", collection_group: "Books" }),
 ];
 
+/** Show a group with nothing in it yet, whose candidates are those of other groups. */
+function show(props: Partial<ComponentProps<typeof CollectionGroupMembers>>) {
+  renderWithQueryClient(CollectionGroupMembers, {
+    members: [],
+    set: false,
+    candidates,
+    busy: false,
+    onadd: vi.fn(async () => []),
+    ...props,
+  });
+}
+
 describe("CollectionGroupMembers", () => {
   it("adds the collections ticked from other groups at once", async () => {
     const onadd = vi.fn(async () => []);
-    renderWithQueryClient(CollectionGroupMembers, {
-      members: [],
-      set: false,
-      candidates,
-      busy: false,
-      onadd,
-    });
+    show({ onadd });
 
     expect(screen.getByRole("group", { name: "Franchises" })).toBeInTheDocument();
     await fireEvent.input(screen.getByRole("searchbox", { name: "Filter collections to add" }), {
@@ -34,13 +41,7 @@ describe("CollectionGroupMembers", () => {
   });
 
   it("clears every ticked collection, also those the filter hides", async () => {
-    renderWithQueryClient(CollectionGroupMembers, {
-      members: [],
-      set: false,
-      candidates,
-      busy: false,
-      onadd: vi.fn(),
-    });
+    show({});
 
     await fireEvent.click(screen.getByRole("checkbox", { name: "Dune" }));
     await fireEvent.input(screen.getByRole("searchbox", { name: "Filter collections to add" }), {
@@ -52,45 +53,17 @@ describe("CollectionGroupMembers", () => {
     expect(screen.getByRole("button", { name: "Add collections" })).toBeDisabled();
   });
 
-  it("keeps the collections that failed to move ticked, to try again", async () => {
-    const onadd = vi.fn(async () => [3]);
-    renderWithQueryClient(CollectionGroupMembers, {
-      members: [],
-      set: false,
-      candidates,
-      busy: false,
-      onadd,
-    });
-
-    await fireEvent.click(screen.getByRole("checkbox", { name: "Alien" }));
-    await fireEvent.click(screen.getByRole("checkbox", { name: "Aliens Prequels" }));
-    await fireEvent.click(screen.getByRole("button", { name: "Add 2 collections" }));
-
-    expect(await screen.findByRole("button", { name: "Add 1 collection" })).toBeEnabled();
-    expect(screen.getByRole("checkbox", { name: "Aliens Prequels" })).toBeChecked();
-    expect(screen.getByRole("checkbox", { name: "Alien" })).not.toBeChecked();
-  });
-
   it("offers nothing to add to a set, which makes its own collections", () => {
-    renderWithQueryClient(CollectionGroupMembers, {
-      members: [],
-      set: true,
-      candidates,
-      busy: false,
-      onadd: vi.fn(),
-    });
+    show({ set: true });
 
+    expect(
+      screen.getByText("None yet: sync the group to create its collections."),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Add collections" })).not.toBeInTheDocument();
   });
 
   it("lists collections in no group without a heading", () => {
-    renderWithQueryClient(CollectionGroupMembers, {
-      members: [],
-      set: false,
-      candidates: [collection({ id: 5, title: "Loose", collection_group: null })],
-      busy: false,
-      onadd: vi.fn(async () => []),
-    });
+    show({ candidates: [collection({ id: 5, title: "Loose", collection_group: null })] });
     expect(screen.getByRole("checkbox", { name: "Loose" })).toBeInTheDocument();
   });
 });

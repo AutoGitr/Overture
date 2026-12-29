@@ -1,54 +1,51 @@
 import packageJson from "../../../package.json" with { type: "json" };
-import { DEFAULT_APP_SETTINGS } from "../../generated/settings";
-import { toLibrarySummary } from "../../lib/rest/mediaItemSummary";
+import { DEFAULT_APP_SETTINGS, DEFAULT_GENERATOR } from "../../generated/settings";
+import type { LiveEvent } from "../../lib/realtime/events";
+import type { DetailSubject } from "../../lib/features/detailSubject";
 import type { JobLogFeed } from "../../lib/stores/jobLogFeed.svelte";
+import type { CriteriaTarget } from "../../lib/utils/collections/collectionCriteria";
+import type { FilterContext } from "../../lib/utils/sidebar/sidebarFilters";
+import type { FilterScope, TmdbRow } from "../../lib/utils/sidebar/sidebarShared";
 import type {
   AppSettingsRead,
-  AssetFileRead,
-  AssetRead,
-  CollectionDimensionRead,
   ArtCandidate,
   ArtMatchResponse,
-  AssetsScheduleResponse,
-  CollectionRead,
-  CollectionCapabilities,
-  CollectionRuleRead,
-  CollectionDetail,
+  AssetFileRead,
+  AssetIssue,
+  AssetRead,
+  AssetsScheduleRead,
+  AuditResult,
   CatalogEntry,
   CatalogEntryDetail,
   CatalogEntryRow,
-  MediaItemRead,
-  MediaItemSummary,
-  MediaServerRead,
-  ServerType,
-  CatalogRecord,
-  CatalogRecordItem,
-  CatalogRecordSeason,
-  SeasonRead,
-  ServerAsset,
-  TitleAssets,
-  ThemeSearchResult,
   CatalogStatus,
-} from "../../generated/rest/types.gen";
-import type {
-  AssetIssue,
-  RenamerProgressEvent,
-  AssetsJobEvent,
-  DownloadJobEvent,
+  CollectionCapabilities,
+  CollectionDetail,
+  CollectionDimensionRead,
+  CollectionGeneratorOutput,
+  CollectionRead,
+  CollectionRuleRead,
+  DownloadEvent,
   DownloadStatus,
-  JobEnvelope,
+  JobEvent,
   JobKind,
   JobLogEntry,
   JobOutcome,
   LifecycleStatus,
-  AuditProgressEvent,
-  AuditResult,
-  RealtimeJobSnapshot,
+  MediaItemRead,
+  MediaItemSummary,
+  MediaServerRead,
   RealtimeSnapshot,
-  ServerWebSocketDataMessage,
-  WebSocketDataEventName,
-  WebSocketPayloadMap,
-} from "../../generated/ws";
+  SeasonRead,
+  ServerAsset,
+  ServerType,
+  ThemeSearchResult,
+  TitleAssets,
+  TmdbCollectionResult,
+  TmdbItemPreview,
+  TmdbItemResult,
+  WebSocketEvents,
+} from "../../generated/rest/types.gen";
 
 /** The lines a job log holds, in order. */
 export function loggedLines(feed: JobLogFeed): JobLogEntry[] {
@@ -78,7 +75,7 @@ export function mediaServers(...types: (ServerType | null)[]): MediaServerRead[]
   const titles = { plex: "Plex", jellyfin: "Jellyfin", emby: "Emby" } as const;
   return types
     .filter((type): type is ServerType => type !== null)
-    .map((type, index) => ({ id: index + 1, title: titles[type], type, collections: true }));
+    .map((type, index) => ({ id: index + 1, title: titles[type], type }));
 }
 
 /**
@@ -120,10 +117,8 @@ export function asset(kind: ServerAsset, overrides: Partial<AssetRead> = {}): As
             {
               server_id: null,
               channel: "file",
-              required: true,
               delivered: content_hash === file.hash,
               present: true,
-              checked_at: null,
             },
           ]
         : recorded.deliveries,
@@ -209,6 +204,8 @@ export function mediaItem(
     library_collection_id: null,
     tvdb_id: null,
     year: null,
+    youtube_id_overturedb: null,
+    youtube_id_themerrdb: null,
     ...rest,
     // Derived as the API derives them, from what the test gives.
     has_folder: Boolean(rest.folder_path),
@@ -220,7 +217,7 @@ export function mediaItem(
 
 /** Library list item fixture matching `mediaItem` overrides. */
 export function mediaSummary(overrides: Parameters<typeof mediaItem>[0] = {}): MediaItemSummary {
-  return toLibrarySummary(mediaItem(overrides));
+  return mediaItem(overrides);
 }
 
 export function season(
@@ -241,26 +238,23 @@ export function season(
   };
 }
 
+/** The detail page of a stored title whose full record has loaded. */
+export function itemSubject(item: MediaItemRead): DetailSubject {
+  return { kind: "item", shown: item, item };
+}
+
 export function collection(
   overrides: Omit<Partial<CollectionRead>, "assets"> & { assets?: AssetOverrides } = {},
 ): CollectionRead {
   const { assets, ...rest } = overrides;
   return {
-    active_end_mmdd: null,
-    active_start_mmdd: null,
     contributed_style: "individual",
     generated_value: null,
     // Overture manages what it creates; only server imports start unmanaged.
     managed: true,
     sync_failed: false,
     last_rule_sync: null,
-    collection_filtering: null,
-    delete_when_inactive: null,
     kind: "regular",
-    sort_title_format: null,
-    summary_format: null,
-    visible_library: false,
-    visible_shared: false,
     withheld: false,
     unsynced: false,
     below_minimum: false,
@@ -271,9 +265,7 @@ export function collection(
     has_incorrect_aspect_ratio: false,
     home_order: null,
     art_status: "missing",
-    collection_mode: null,
     order_type: "release.asc",
-    visible_home: false,
     child_count: 0,
     id: 1,
     tmdb_collection_id: null,
@@ -346,7 +338,14 @@ export function collectionRule(overrides: Partial<CollectionRuleRead> = {}): Col
   };
 }
 
-/** What Plex offers movie collections, as the backend describes it. */
+/** A set as a new one starts, with *overrides*. */
+export function collectionGenerator(
+  overrides: Partial<CollectionGeneratorOutput> = {},
+): CollectionGeneratorOutput {
+  return { ...structuredClone(DEFAULT_GENERATOR), ...overrides };
+}
+
+/** A dimension a set can split by. */
 export function dimension(
   overrides: Partial<CollectionDimensionRead> &
     Pick<CollectionDimensionRead, "dimension" | "label">,
@@ -360,6 +359,7 @@ export function dimension(
   };
 }
 
+/** What Plex offers movie collections, as the backend describes it. */
 export function collectionCapabilities(
   overrides: Partial<CollectionCapabilities> = {},
 ): CollectionCapabilities {
@@ -375,8 +375,6 @@ export function collectionCapabilities(
   return {
     server_types: ["plex"],
     spans_libraries: false,
-    smart: true,
-    visibility: true,
     orders: ["custom", "release.asc", "release.desc", "title.asc", "critic_rating.desc"],
     smart_orders: ["release.asc", "release.desc", "title.asc", "critic_rating.desc"],
     fields: [
@@ -388,10 +386,7 @@ export function collectionCapabilities(
         smart_operators: [...text],
         local: true,
         smart: true,
-        labelled: false,
-        library_status: false,
         choices: [],
-        free_values: false,
         by_id: false,
         ignores_case: true,
       },
@@ -403,10 +398,7 @@ export function collectionCapabilities(
         smart_operators: ["is", "is_not"],
         local: true,
         smart: true,
-        labelled: false,
-        library_status: false,
         choices: [],
-        free_values: false,
         by_id: false,
         ignores_case: true,
       },
@@ -418,10 +410,7 @@ export function collectionCapabilities(
         smart_operators: [...numbers],
         local: true,
         smart: true,
-        labelled: false,
-        library_status: false,
         choices: [],
-        free_values: false,
         by_id: false,
         ignores_case: false,
       },
@@ -433,10 +422,7 @@ export function collectionCapabilities(
         smart_operators: ["in_last", "not_in_last", "before", "after"],
         local: true,
         smart: true,
-        labelled: false,
-        library_status: false,
         choices: [],
-        free_values: false,
         by_id: false,
         ignores_case: false,
       },
@@ -448,10 +434,7 @@ export function collectionCapabilities(
         smart_operators: ["is", "is_not"],
         local: true,
         smart: true,
-        labelled: false,
-        library_status: false,
         choices: [],
-        free_values: false,
         by_id: false,
         ignores_case: false,
       },
@@ -463,10 +446,7 @@ export function collectionCapabilities(
         smart_operators: ["is", "is_not"],
         local: false,
         smart: true,
-        labelled: false,
-        library_status: false,
         choices: [],
-        free_values: false,
         by_id: false,
         ignores_case: false,
       },
@@ -496,9 +476,20 @@ export function collectionCapabilities(
       }),
       dimension({ dimension: "custom", label: "Custom" }),
     ],
-    member_labels: true,
-    arr: true,
     charts: ["popular", "top_rated", "trending_week"],
+    ...overrides,
+  };
+}
+
+/** What criteria of a Plex movie library test. */
+export function criteriaTarget(overrides: Partial<CriteriaTarget> = {}): CriteriaTarget {
+  const { fields, sources } = collectionCapabilities();
+  return {
+    fields,
+    sources,
+    mediaType: "movie",
+    libraryId: "movies",
+    scope: "Movies on Plex",
     ...overrides,
   };
 }
@@ -512,10 +503,8 @@ export function collectionDetail(
     effective_sync_mode: "sync",
     rule: collectionRule(),
     catalog_entry_key: null,
-    theme_writable: true,
     lists_missing: false,
     member_ids: [],
-    catalog_title: null,
     theme_unavailable: null,
     youtube_id_overturedb: null,
     youtube_id_themerrdb: null,
@@ -577,56 +566,94 @@ export function catalogRow(overrides: Partial<CatalogEntryRow> = {}): CatalogEnt
   };
 }
 
+/** A TMDB search result as its filters and sorts see it, held nowhere unless overridden. */
+export function tmdbRow(overrides: Partial<TmdbRow> = {}): TmdbRow {
+  return {
+    title: "Alien",
+    year: 1979,
+    rank: 0,
+    in_library: false,
+    in_overturedb: false,
+    ...overrides,
+  };
+}
+
+/** A list of movies with every feature on, as the filters see it. */
+export function filterContext<S extends FilterScope>(
+  scope: S,
+  overrides: Partial<FilterContext<S>> = {},
+): FilterContext<S> {
+  return {
+    scope,
+    source: scope === "overturedb" ? "overturedb" : "library",
+    mode: scope === "collections" ? "collections" : "items",
+    tab: "movie",
+    catalogEnabled: true,
+    plex: true,
+    hasServers: true,
+    members: new Set(),
+    customFilter: null,
+    ...overrides,
+  };
+}
+
 export function themeSearchResult(overrides: Partial<ThemeSearchResult> = {}): ThemeSearchResult {
   return {
     channel: null,
     duration: null,
     id: "abc123_DEF0",
-    thumbnail: null,
     title: "Theme",
-    url: null,
     ...overrides,
   };
 }
 
-export function catalogRecordItem(overrides: Partial<CatalogRecordItem> = {}): CatalogRecordItem {
+/** A TMDB title as the preview route answers, not stored yet. */
+/** A title TMDB found, which the library and the catalog lack. */
+export function tmdbResult(
+  tmdbId: number,
+  overrides: Partial<TmdbItemResult> = {},
+): TmdbItemResult {
+  return {
+    kind: "item",
+    media_type: "movie",
+    tmdb_id: tmdbId,
+    title: `Film ${tmdbId}`,
+    year: 1979,
+    poster_url: null,
+    poster_preview_url: null,
+    existing_item_id: null,
+    catalog_entry_key: null,
+    ...overrides,
+  };
+}
+
+/** A collection TMDB found. */
+export function tmdbCollectionResult(tmdbId: number): TmdbCollectionResult {
+  return {
+    kind: "collection",
+    tmdb_id: tmdbId,
+    title: `Saga ${tmdbId}`,
+    poster_url: null,
+    poster_preview_url: null,
+  };
+}
+
+export function tmdbPreview(overrides: Partial<TmdbItemPreview> = {}): TmdbItemPreview {
   return {
     background_url: null,
-    id: null,
+    existing_item_id: null,
     imdb_id: null,
     media_type: "movie",
-    no_theme: false,
+    poster_preview_url: null,
     poster_url: null,
-    title: null,
-    tmdb_id: null,
+    seasons: [],
+    title: "The Matrix",
+    tmdb_id: 603,
     tvdb_id: null,
-    year: null,
+    year: 1999,
     youtube_id_overturedb: null,
     youtube_id_themerrdb: null,
     ...overrides,
-  };
-}
-
-export function catalogRecordSeason(
-  overrides: Partial<CatalogRecordSeason> = {},
-): CatalogRecordSeason {
-  return {
-    id: null,
-    poster_url: null,
-    catalog_item_id: 1,
-    season_num: 1,
-    ...overrides,
-  };
-}
-
-export function catalogRecord(overrides: Partial<CatalogRecord> = {}): CatalogRecord {
-  const { item, seasons, ...recordOverrides } = overrides;
-  return {
-    found: true,
-    item: item === undefined ? catalogRecordItem() : item,
-    collection: null,
-    seasons: seasons ?? [],
-    ...recordOverrides,
   };
 }
 
@@ -644,14 +671,14 @@ export function catalogStatus(overrides: Partial<CatalogStatus> = {}): CatalogSt
 }
 
 /** A realtime message, its payload typed by its event. */
-export function wsMessage<E extends WebSocketDataEventName>(
+export function wsMessage<E extends LiveEvent["event"]>(
   event: E,
-  data: WebSocketPayloadMap[E],
+  data: WebSocketEvents[E],
   sequence = 1,
   epoch = "epoch-1",
-): ServerWebSocketDataMessage {
+): LiveEvent<E> {
   // TypeScript cannot narrow the message union by a generic event name.
-  return { epoch, sequence, event, data } as ServerWebSocketDataMessage;
+  return { epoch, sequence, event, data };
 }
 
 export function realtimeSnapshot(overrides: Partial<RealtimeSnapshot> = {}): RealtimeSnapshot {
@@ -670,39 +697,30 @@ export function realtimeSnapshot(overrides: Partial<RealtimeSnapshot> = {}): Rea
   };
 }
 
-/** A job's last event as a snapshot holds it. */
-export function jobSnapshot(event: string, data: JobEnvelope): RealtimeJobSnapshot {
-  return { event, data: { ...data, job: { ...data.job }, log: data.log && { ...data.log } } };
-}
-
 /** A download of one item's poster. */
 export function itemDownload(
   id: string,
   mediaItemId: number,
   status: DownloadStatus,
-  overrides: Partial<DownloadJobEvent> = {},
-): DownloadJobEvent {
+  overrides: Partial<DownloadEvent> = {},
+): DownloadEvent {
   return {
     percent: null,
     stage: null,
     step: null,
     steps: null,
     unchanged: false,
-    job: {
-      id,
-      kind: "download",
-      status,
-      target: {
-        target_type: "item",
-        source: null,
-        media_item_id: mediaItemId,
-        title: "Alien",
-        job_type: "art",
-        art_type: "poster",
-        season_id: null,
-      },
-      error: null,
+    id,
+    status,
+    target: {
+      asset: "poster",
+      media_item_id: mediaItemId,
+      season_id: null,
+      collection_id: null,
+      title: "Alien",
+      source: "TMDB",
     },
+    error: null,
     ...overrides,
   };
 }
@@ -716,7 +734,6 @@ export function appSettings(overrides: Partial<AppSettingsRead> = {}): AppSettin
     mdblist_configured: false,
     radarr_configured: false,
     sonarr_configured: false,
-    collections_supported: false,
     collection_themes_unavailable: null,
     art_download_workers: 1,
     theme_download_workers: 1,
@@ -734,7 +751,7 @@ export function artCandidate(overrides: Partial<ArtCandidate> = {}): ArtCandidat
     height: 1500,
     in_set: false,
     iso_639_1: null,
-    perfect_match: null,
+    perfect_match: false,
     poster_style: null,
     preview_url: null,
     source: "tmdb",
@@ -748,20 +765,13 @@ export function artCandidate(overrides: Partial<ArtCandidate> = {}): ArtCandidat
 
 export function artMatchResponse(overrides: Partial<ArtMatchResponse> = {}): ArtMatchResponse {
   return {
-    errors: [],
-    failed: 0,
     matches: [],
-    prefiltered: 0,
-    reason: null,
-    reference: null,
-    total_compared: 1,
+    status: "No match - nothing within distance 3 of the local file",
     ...overrides,
   };
 }
 
-export function assetsSchedule(
-  overrides: Partial<AssetsScheduleResponse> = {},
-): AssetsScheduleResponse {
+export function assetsSchedule(overrides: Partial<AssetsScheduleRead> = {}): AssetsScheduleRead {
   return {
     id: 5,
     kind: "assets",
@@ -799,20 +809,25 @@ export function assetsSchedule(
  * What an event of a run says besides *overrides*: a run that ended says when,
  * and a line it logs is counted as the run's first.
  */
-function jobEnvelope(
+export function jobEvent(
   kind: JobKind,
   status: LifecycleStatus,
-  overrides: Partial<JobEnvelope>,
-): JobEnvelope {
+  overrides: Partial<JobEvent>,
+): JobEvent {
   const logged = overrides.log ? { [overrides.log.outcome]: 1 } : {};
   return {
-    job: { kind, status, error: null },
+    kind,
+    status,
+    error: null,
     run_id: "run",
     started_at: "2026-01-01T00:00:00Z",
     finished_at: status === "started" || status === "progress" ? null : "2026-01-01T00:05:00Z",
     done: 0,
     total: null,
     read: 0,
+    settled: 0,
+    results_total: overrides.results?.length ?? 0,
+    results: [],
     log: null,
     schedule: null,
     log_outcomes: logged,
@@ -822,71 +837,38 @@ function jobEnvelope(
   };
 }
 
-export function syncEvent(
-  status: LifecycleStatus,
-  overrides: Partial<JobEnvelope> = {},
-): JobEnvelope {
-  return jobEnvelope("sync", status, overrides);
+export function syncEvent(status: LifecycleStatus, overrides: Partial<JobEvent> = {}): JobEvent {
+  return jobEvent("sync", status, overrides);
 }
 
 export function assetsArtEvent(
   status: LifecycleStatus,
-  overrides: Partial<AssetsJobEvent> = {},
-): AssetsJobEvent {
-  return { settled: 0, ...jobEnvelope("assets_art", status, overrides), ...overrides };
+  overrides: Partial<JobEvent> = {},
+): JobEvent {
+  return jobEvent("assets_art", status, overrides);
 }
 
 export function assetsThemesEvent(
   status: LifecycleStatus,
-  overrides: Partial<AssetsJobEvent> = {},
-): AssetsJobEvent {
-  return { settled: 0, ...jobEnvelope("assets_themes", status, overrides), ...overrides };
+  overrides: Partial<JobEvent> = {},
+): JobEvent {
+  return jobEvent("assets_themes", status, overrides);
 }
-
-/** What the events of a run that collects findings say besides the shared envelope. */
-type Findings<TItem> = { results: TItem[]; results_total: number };
 
 /** An event bringing `results`, which are all the run found unless `results_total` says more. */
-export function findingsEvent<TItem>(
-  kind: JobKind,
-  status: LifecycleStatus,
-  overrides: Partial<JobEnvelope & Findings<TItem>> = {},
-): JobEnvelope & Findings<TItem> {
-  const results = overrides.results ?? [];
-  return {
-    ...jobEnvelope(kind, status, overrides),
-    results,
-    results_total: results.length,
-    ...overrides,
-  };
+export function renamerEvent(status: LifecycleStatus, overrides: Partial<JobEvent> = {}): JobEvent {
+  return jobEvent("renamer", status, overrides);
 }
 
-export function renamerEvent(
-  status: LifecycleStatus,
-  overrides: Partial<RenamerProgressEvent> = {},
-): RenamerProgressEvent {
-  return findingsEvent("renamer", status, overrides);
-}
-
-export function auditEvent(
-  status: LifecycleStatus,
-  overrides: Partial<AuditProgressEvent> = {},
-): AuditProgressEvent {
-  return findingsEvent("audit", status, overrides);
+export function auditEvent(status: LifecycleStatus, overrides: Partial<JobEvent> = {}): JobEvent {
+  return jobEvent("audit", status, overrides);
 }
 
 export function auditFixEvent(
   status: LifecycleStatus,
-  overrides: Partial<JobEnvelope> = {},
-): JobEnvelope {
-  return jobEnvelope("audit_fix", status, overrides);
-}
-
-export function catalogSyncEvent(
-  status: LifecycleStatus,
-  overrides: Partial<JobEnvelope> = {},
-): JobEnvelope {
-  return jobEnvelope("catalog_sync", status, overrides);
+  overrides: Partial<JobEvent> = {},
+): JobEvent {
+  return jobEvent("audit_fix", status, overrides);
 }
 
 export function auditResult(overrides: Partial<AuditResult> = {}): AuditResult {

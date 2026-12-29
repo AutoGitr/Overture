@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { CollectingJobState } from "../../../lib/stores/collectingJobState.svelte";
-import { findingsEvent } from "../../helpers/fixtures";
+import type { JobEvent } from "../../../generated/rest/types.gen";
+import { auditEvent } from "../../helpers/fixtures";
 
 type Finding = {
   id: number;
   kind?: string;
   done?: boolean;
 };
+
+/** The event of a run that found *findings*, the small ones these tests need. */
+const found = (findings: Finding[], overrides: Partial<JobEvent> = {}) =>
+  auditEvent("progress", { results: findings as unknown as JobEvent["results"], ...overrides });
 
 /** A run that found *findings* so far, where finished ones can no longer be acted on. */
 function selectionState(findings: Finding[]) {
@@ -15,7 +20,7 @@ function selectionState(findings: Finding[]) {
     groupOrder: ["kind:b"],
     actionable: (finding) => !finding.done,
   });
-  state.apply(findingsEvent("audit", "progress", { results: findings }));
+  state.apply(found(findings));
   return state;
 }
 
@@ -101,7 +106,7 @@ describe("CollectingJobState selection", () => {
 
     state.toggleGroup("kind:b");
 
-    expect(state.shown.map(({ index }) => index)).toEqual([0, 2]);
+    expect(state.shown.map(({ place }) => place)).toEqual([0, 2]);
     expect(state.hiddenSelectedCount).toBe(2);
     expect(state.groups.find((group) => group.key === "kind:b")?.shown).toBe(false);
     expect(selectedIds(state)).toEqual([1, 3]);
@@ -118,7 +123,7 @@ describe("CollectingJobState selection", () => {
     const state = selectionState([{ id: 1 }, { id: 2 }, { id: 3 }]);
     state.toggle(0);
 
-    state.apply(findingsEvent("audit", "progress", { results: [{ id: 4 }], results_total: 4 }));
+    state.apply(found([{ id: 4 }], { results_total: 4 }));
     state.toggle(2, true);
 
     expect(selectedIds(state)).toEqual([2, 4]);

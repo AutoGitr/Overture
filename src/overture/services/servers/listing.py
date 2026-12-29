@@ -23,7 +23,10 @@ class ServerListing:
                 media_type=section.media_type,
                 server_id=provider.server_id,
             )
-            for provider, section in await self._providers.libraries()
+            for provider, sections in await self._providers.answers(
+                lambda provider: provider.get_sections()
+            )
+            for section in sections
         ]
 
     async def web_links(self) -> list[ServerWebLinksRead]:
@@ -38,5 +41,7 @@ class ServerListing:
                 item=links.item,
                 collection=links.collection,
             )
-            for provider, links in await self._providers.web_links()
+            for provider, links in await self._providers.answers(
+                lambda provider: provider.web_links()
+            )
         ]

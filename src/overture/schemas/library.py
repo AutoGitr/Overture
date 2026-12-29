@@ -1,24 +1,20 @@
 """Library REST and WebSocket schemas."""
 
-lazy from collections.abc import Mapping, Sequence
 lazy from datetime import datetime
-lazy from typing import Literal
 
 lazy from pydantic import Field
 
 lazy from overture.domain import (
     ArtSource,
     AssetStatus,
-    BulkItemOperationKind,
     IdAgreement,
     MediaType,
     MetadataIssue,
 )
 lazy from overture.schemas.assets import AssetRead, TitleAssets, TitleAssetsSummary
-lazy from overture.schemas.base import PositiveId, PublicText, StrictBaseModel
+lazy from overture.schemas.base import PositiveId, StrictBaseModel
 lazy from overture.schemas.catalog import CatalogSelections
 lazy from overture.schemas.common import SaveSelectionResponse
-lazy from overture.schemas.removal import AssetRemoval
 lazy from overture.schemas.validators import UniqueList
 
 
@@ -102,6 +98,9 @@ class MediaItemRead(MediaItemBase):
     assets: TitleAssets
     #: The item's OvertureDB entry, which the catalog view opens.
     catalog_entry_key: str | None = None
+    #: The themes OvertureDB and ThemerrDB hold for the title.
+    youtube_id_overturedb: str | None = None
+    youtube_id_themerrdb: str | None = None
     catalog_ids: IdAgreement | None = Field(
         default=None,
         description=(
@@ -124,7 +123,6 @@ class MediaItemListResponse(StrictBaseModel):
     """Library item list response."""
 
     items: list[MediaItemSummary]
-    total: int
 
 
 class SeasonRead(StrictBaseModel):
@@ -162,74 +160,22 @@ class FolderRootsResponse(StrictBaseModel):
     shows: list[str]
 
 
-def folder_roots_response(roots: Mapping[str, Sequence[str]]) -> FolderRootsResponse:
-    """Map repository folder root data to the public folder-root response."""
-    return FolderRootsResponse(
-        movies=list(roots.get("movies", [])),
-        shows=list(roots.get("shows", [])),
-    )
-
-
-class BulkItemOperation(StrictBaseModel):
-    """Apply an operation to item records."""
+class ItemIds(StrictBaseModel):
+    """Titles to change, or those a change reached."""
 
     item_ids: UniqueList[PositiveId]
-    operation: BulkItemOperationKind
-    #: What ``artwork`` and ``themes`` remove.
-    removal: AssetRemoval = Field(default_factory=AssetRemoval)
 
 
-class BulkItemOperationResult(StrictBaseModel):
-    """The items a bulk operation actually changed."""
+class ItemsMonitored(ItemIds):
+    """Whether titles are monitored."""
 
-    item_ids: list[int]
-    operation: BulkItemOperationKind
-    #: Items left as they were, and why.
-    errors: dict[int, PublicText] = Field(default_factory=dict[int, PublicText])
-
-
-#: What changed a library item: a sync, or the action of an area of Overture.
-type LibraryChangeSource = Literal[
-    "sync",
-    "incremental_sync",
-    "download",
-    "art.save",
-    "art.remove",
-    "art.match",
-    "themes.select",
-    "themes.remove",
-    "library.monitored",
-    "library.deleted",
-    "assets.art",
-    "assets.themes",
-    "renamer.rename",
-    "renamer.delete",
-    "renamer.scan",
-    "audit",
-    "tmdb.art",
-    "tmdb.theme",
-]
+    monitored: bool
 
 
 class LibraryItemUpsertedEvent(StrictBaseModel):
     """WebSocket payload for visible item upserts."""
 
     item: MediaItemRead
-    source: LibraryChangeSource
-
-
-class LibraryItemRemovedEvent(StrictBaseModel):
-    """WebSocket payload for visible item removals."""
-
-    media_item_id: int
-    media_type: MediaType
-    source: LibraryChangeSource
-
-
-class ItemUpdatedEvent(StrictBaseModel):
-    """WebSocket payload requesting an item refresh."""
-
-    media_item_id: int
 
 
 class ItemSelectionResponse(StrictBaseModel):

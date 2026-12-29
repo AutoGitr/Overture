@@ -28,7 +28,6 @@ async def test_item_links_choose_the_matching_franchise(
                 server_item_id=f"opaque-{n}",
                 media_type=MediaType.MOVIE,
                 tmdb_collection_id=tmdb,
-                last_synced_at=utc_now(),
             )
             for n, tmdb in [(1, None), (2, 10), (3, 99)]
         ]
@@ -52,7 +51,15 @@ async def test_members_held_in_libraries_are_those_with_a_copy_listed_there(
     gone = served_item(
         id=2, media_type=MediaType.MOVIE, title="Gone", server_item_id="b"
     )
-    db_session.add_all([kept, gone, stored_collection(id=1, last_synced_at=utc_now())])
+    db_session.add_all(
+        [
+            kept,
+            gone,
+            stored_collection(
+                id=1,
+            ),
+        ]
+    )
     await db_session.flush()
     gone.copies[0].removed_at = utc_now()
     db_session.add_all(

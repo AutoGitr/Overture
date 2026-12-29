@@ -58,7 +58,7 @@ describe("JobLifecycleState", () => {
   it("starts over with the next run", () => {
     state.apply(
       syncEvent("failed", {
-        job: { kind: "sync", status: "failed", error: { message: "Plex is unreachable" } },
+        error: "Plex is unreachable",
         log: logEntry("Error", "Library sync", "Plex is unreachable"),
       }),
     );

@@ -76,27 +76,3 @@ def upgrade() -> None:
         ["term_id", "media_item_id"],
         unique=True,
     )
-
-
-def downgrade() -> None:
-    """Rebuild the links keyed by title and term."""
-    op.create_table(
-        "media_item_terms_keyed",
-        sa.Column("media_item_id", sa.Integer(), nullable=False),
-        sa.Column("term_id", sa.Integer(), nullable=False),
-        sa.Column("position", sa.Integer(), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["media_item_id"], ["media_items.id"], ondelete="CASCADE"
-        ),
-        sa.ForeignKeyConstraint(["term_id"], ["terms.id"], ondelete="RESTRICT"),
-        sa.PrimaryKeyConstraint("media_item_id", "term_id"),
-    )
-    op.execute(
-        "INSERT INTO media_item_terms_keyed (media_item_id, term_id, position) "
-        "SELECT media_item_id, term_id, position FROM media_item_terms"
-    )
-    op.drop_index("uq_media_item_terms_term", table_name="media_item_terms")
-    op.drop_table("media_item_terms")
-    op.rename_table("media_item_terms_keyed", "media_item_terms")
-    op.create_index("ix_media_item_terms_term", "media_item_terms", ["term_id"])
-    op.drop_index("uq_terms_id_kind", table_name="terms")

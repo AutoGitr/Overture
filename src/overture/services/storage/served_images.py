@@ -5,8 +5,7 @@ lazy from collections.abc import Awaitable, Callable
 lazy from overture.domain import ImageSize
 lazy from overture.services.served import Keep, ServedFile
 lazy from overture.services.storage.image_cache import CachedOriginal, ImageCache
-lazy from overture.utils.errors import InvalidRequestError
-lazy from overture.utils.image import THUMB_MEDIA_TYPE, UnsupportedImageFormatError
+lazy from overture.utils.image import THUMB_MEDIA_TYPE
 
 
 async def cached_image(
@@ -38,8 +37,5 @@ async def cached_image(
         original = await restore()
     if size is None:
         return ServedFile(original.path, original.media_type, keep, stat=original.stat)
-    try:
-        thumb = await cache.thumb(original)
-    except UnsupportedImageFormatError as exc:
-        raise InvalidRequestError("Unreadable image file") from exc
+    thumb = await cache.thumb(original)
     return ServedFile(thumb, THUMB_MEDIA_TYPE, keep)

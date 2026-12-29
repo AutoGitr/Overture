@@ -14,7 +14,6 @@ import {
   collectionDetail,
   collectionRule,
   mediaServers,
-  mediaSummary,
 } from "../../../helpers/fixtures";
 import { heldRoute, mockFetchRoutes } from "../../../helpers/fetch";
 import { settleConfirmation, toastMessages } from "../../../helpers/notifications";
@@ -53,9 +52,7 @@ function editorOf(current: CollectionRead = saga, saved: CollectionDetail | null
 beforeEach(() => {
   queryClient.clear();
   notificationState.toasts = [];
-  settingsState.load(
-    appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
-  );
+  settingsState.load(appSettings());
 });
 
 describe("the form", () => {
@@ -116,55 +113,19 @@ describe("the form", () => {
     editor.setLibrary("movies", false);
     expect(editor.smart).toBe(false);
   });
-
-  it("previews its criteria as the saved collection's", async () => {
-    const { calls } = mockFetchRoutes({
-      ...basics,
-      "/api/collections/preview": { libraries: [] },
-    });
-    editorOf().preview.run();
-    await expect
-      .poll(() => calls.find((call) => call.url === "/api/collections/preview"))
-      .toBeDefined();
-    const preview = calls.find((call) => call.url === "/api/collections/preview");
-    expect(JSON.parse(String(preview?.init.body))).toMatchObject({ collection_id: 12 });
-  });
 });
 
 describe("members", () => {
-  it("finds titles to add only once something is searched", () => {
-    mockFetchRoutes(basics);
-    const editor = editorOf();
-    const items = [
-      mediaSummary({ id: 1, title: "Alien", library_id: "movies" }),
-      mediaSummary({ id: 3, title: "Aliens", library_id: "movies" }),
-    ];
-    expect(editor.availableMembers(items)).toEqual([]);
-    editor.memberSearch = "alien";
-    expect(editor.availableMembers(items).map((item) => item.id)).toEqual([3]);
-  });
-
   it("are unknown while the details load", () => {
     mockFetchRoutes(basics);
     expect(editorOf(saga, null).memberIds).toEqual([]);
-  });
-
-  it("stay put for a member already held or a move that goes nowhere", async () => {
-    const { calls } = mockFetchRoutes(basics);
-    const editor = editorOf();
-    await expect(editor.addMember(1)).resolves.toBe(false);
-    await expect(editor.moveMember(9, 0)).resolves.toBe(false);
-    await expect(editor.moveMember(1, 0)).resolves.toBe(false);
-    await expect(editor.moveMember(1, 2)).resolves.toBe(false);
-    await expect(editor.moveMember(1, -1)).resolves.toBe(false);
-    expect(calls.every((call) => call.init.method === "GET")).toBe(true);
   });
 
   it("take one change at a time and report a refused one", async () => {
     const change = heldRoute();
     const { calls } = mockFetchRoutes({ ...basics, "/api/collections/12/members": change.route });
     const editor = editorOf();
-    const moving = editor.moveMember(1, 1);
+    const moving = editor.moveMember(1, 2);
     await expect.poll(() => editor.busy).toBe(true);
     await expect(editor.removeMember(1)).resolves.toBe(false);
     change.answer({ detail: "Refused" }, { status: 400 });

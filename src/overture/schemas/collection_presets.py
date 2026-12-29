@@ -17,10 +17,9 @@ lazy from overture.collection_rules.fields import FIELDS
 lazy from overture.domain import CollectionPosterStyle, MediaType, PresetCategory
 lazy from overture.schemas.base import PositiveId, PublicText, StrictBaseModel
 lazy from overture.schemas.collections import (
-    CollectionContent,
     CollectionContentPolicy,
     CollectionGeneratorBase,
-    MinimumItems,
+    CollectionIdentity,
 )
 lazy from overture.schemas.criteria import FilterGroup
 lazy from overture.schemas.validators import (
@@ -30,6 +29,7 @@ lazy from overture.schemas.validators import (
     RequiredGroupName,
     UniqueList,
 )
+lazy from overture.utils.present import present
 
 #: Collections one file adds.
 PRESET_COLLECTIONS_MAX = 50
@@ -76,13 +76,12 @@ class PresetArt(StrictBaseModel):
     background: PresetImage | None = None
 
 
-class PortableCollection(CollectionContent):
+class PortableCollection(CollectionIdentity, CollectionContentPolicy):
     """A collection, with criteria for each media type instead of each library.
 
     ``collection_group`` names a group of the file or one the install has.
     """
 
-    minimum_items: MinimumItems | None = None
     #: Plex evaluates the criteria live instead of Overture on each sync.
     smart: bool = False
     #: The most members taken from each library.
@@ -109,30 +108,6 @@ class PortableGroup(CollectionContentPolicy):
 
     name: RequiredGroupName
     generator: PortableSet | None = None
-
-
-def _criteria(file: CollectionPresetFile) -> list[tuple[MediaType, FilterGroup]]:
-    return [
-        *(
-            (media_type, criteria)
-            for collection in file.collections
-            for media_type, criteria in collection.criteria.items()
-        ),
-        *(
-            (media_type, criteria)
-            for group in file.groups
-            if group.generator is not None
-            for media_type in group.generator.media_types
-            for criteria in (
-                group.generator.criteria,
-                *(
-                    value.criteria[media_type]
-                    for value in group.generator.custom_values
-                    if media_type in value.criteria
-                ),
-            )
-        ),
-    ]
 
 
 class CollectionPresetFile(StrictBaseModel):
@@ -162,7 +137,7 @@ class CollectionPresetFile(StrictBaseModel):
         titles = [collection.title.casefold() for collection in self.collections]
         if len(titles) != len(set(titles)):
             raise ValueError("Give each collection its own title")
-        for _, criteria in _criteria(self):
+        for _, criteria in self.criteria():
             for condition in criteria.field_conditions():
                 if not FIELDS[condition.field].portable:
                     raise ValueError(
@@ -179,28 +154,38 @@ class CollectionPresetFile(StrictBaseModel):
             )
         return self
 
+    def criteria(self) -> list[tuple[MediaType, FilterGroup]]:
+        """Every criteria group its collections and sets select by."""
+        return [
+            *(
+                selected
+                for collection in self.collections
+                for selected in collection.criteria.items()
+            ),
+            *(
+                (media_type, criteria)
+                for group in self.groups
+                if group.generator is not None
+                for media_type in group.generator.media_types
+                for criteria in group.generator.criteria_of(media_type)
+            ),
+        ]
+
     def media_types(self) -> set[MediaType]:
         """The media types its collections and sets hold."""
-        return {media_type for media_type, _ in _criteria(self)} | {
-            media_type
-            for group in self.groups
-            if group.generator is not None
-            for media_type in group.generator.media_types
-        }
+        return {media_type for media_type, _ in self.criteria()}
 
 
 class PresetListing(StrictBaseModel):
     """One OvertureDB preset in the gallery."""
 
     id: str
-    #: Its description; None when this Overture cannot read the preset.
+    #: Its description, which a file of the user's own may lack.
     preset: PresetMetadata | None = None
-    file: CollectionPresetFile | None = None
+    file: CollectionPresetFile
     #: What to set up before its collections can find their titles, such as
     #: "Set TMDB_READ_ACCESS_TOKEN to use TMDB".
     setup: list[PublicText] = Field(default_factory=list[PublicText])
-    #: Why it cannot be added, such as needing a newer Overture.
-    problem: str | None = None
     #: A small rendition of its first poster.
     preview_url: str | None = None
 
@@ -247,9 +232,7 @@ class PresetSubject(StrictBaseModel):
         """The collection's ID, or the group's name."""
         if self.collection_id is not None:
             return self.collection_id
-        if self.group is not None:
-            return self.group
-        raise ValueError("Name a collection or a group")
+        return present(self.group, "The collection or group a preset is used by")
 
 
 class PresetUseCreate(PresetSubject):

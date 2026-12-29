@@ -1,6 +1,8 @@
 """Coverage for artwork service helpers, proxying, clear/match orchestration."""
 
 lazy import asyncio
+lazy from collections.abc import Callable
+lazy from functools import partial
 lazy from types import SimpleNamespace
 lazy from typing import Any
 
@@ -16,22 +18,24 @@ lazy from overture.db.models.season import Season
 lazy from overture.db.models.settings import SETTINGS_ROW_ID, AppSettings
 lazy from overture.db.session import Database
 lazy from overture.domain import ArtSource, ArtType, MediaType, ServerAsset, ServerType
-lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.integrations.tmdb import TMDBClient
 lazy from overture.integrations.tmdb_wire import ImageRecord, ImagesAnswer
 lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.repositories.seasons import SeasonRepository
-lazy from overture.schemas.art import ArtCandidate, ArtMatchResponse, SaveArtRequest
+lazy from overture.schemas.art import ArtCandidate, SaveArtRequest
 lazy from overture.schemas.removal import AssetRemoval
 lazy from overture.services.art import choice
 lazy from overture.services.art import service as module
 lazy from overture.services.art.candidates import ArtCandidates, in_source_order
-lazy from overture.services.art.choice import ArtSelection
-lazy from overture.services.art.matcher import ArtMatcher, ArtMatchOutcome
+lazy from overture.services.art.choice import ArtSelection, ArtSelector
+lazy from overture.services.art.match import ArtMatch
+lazy from overture.services.art.matcher import ArtMatcher
+lazy from overture.services.art.service import ArtService
 lazy from overture.services.downloads.queue import DownloadQueue
 lazy from overture.services.downloads.youtube import YouTubeResolver
 lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.removal import AssetRemover
+lazy from overture.services.servers.images import RemoteImages
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.services.storage.image_cache import ImageCache
 lazy from overture.utils import image_fetch
@@ -40,24 +44,22 @@ lazy from overture.utils.errors import (
     NotFoundError,
     UnavailableError,
 )
-lazy from overture.utils.image_fetch import RateLimitedError, RemoteImageError
 lazy from overture.utils.time import utc_now
 lazy from overture.ws.events import EventPublisher
 lazy from tests.helpers.factories import (
-    MediaItemFactory,
-    SeasonFactory,
     file_hash_of,
     file_of,
+    make_season,
 )
-lazy from tests.helpers.media_servers import TEST_SERVER_ID
+lazy from tests.helpers.media_servers import TEST_SERVER_ID, make_item
 lazy from tests.helpers.mediux import no_mediux
 lazy from tests.helpers.runtime_helpers import (
-    NoopDownloads,
     NoopProviderRegistry,
     RecordingPublisher,
-    StaticImageClients,
+    StaticImages,
     art_service,
     database_for,
+    idle_downloads,
     make_downloads,
     make_local_assets,
     one_session,
@@ -69,7 +71,6 @@ lazy from tests.helpers.waits import HANG_GUARD
 
 def _art_matcher(
     monkeypatch: pytest.MonkeyPatch,
-    result: ArtMatchResponse,
     *,
     app_config: Settings,
     database: Database,
@@ -83,16 +84,15 @@ def _art_matcher(
         ),
         provider_registry=NoopProviderRegistry(),
         candidates=unused(ArtCandidates),
-        image_clients=unused(ProxyClientManager),
-        app_config=app_config,
+        images=unused(RemoteImages),
         database=database,
         compare_concurrency=2,
     )
     calls: list[dict[str, Any]] = []
 
-    async def fake_match_item_art(**kwargs: Any) -> ArtMatchOutcome:
+    async def fake_match_item_art(**kwargs: Any) -> ArtMatch:
         calls.append(kwargs)
-        return ArtMatchOutcome(result)
+        return ArtMatch(None)
 
     monkeypatch.setattr(matcher, "match_item_art", fake_match_item_art)
     return matcher, calls
@@ -103,8 +103,7 @@ def _download_service(*, app_config: Settings, database: Database) -> DownloadQu
         unused(EventPublisher),
         provider_registry=NoopProviderRegistry(),
         asset_storage=AssetStorage(app_config=app_config),
-        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
-        image_clients=unused(ProxyClientManager),
+        images=unused(RemoteImages),
         image_cache=unused(ImageCache),
         youtube_resolver=unused(YouTubeResolver),
         app_config=app_config,
@@ -121,19 +120,17 @@ def _art_service(
     publisher: RecordingPublisher | None = None,
     provider_registry: ProviderRegistry | None = None,
     tmdb_client: Any | None = None,
-    image_clients: ProxyClientManager | None = None,
-) -> module.ArtService:
+    images: RemoteImages | None = None,
+) -> ArtService:
     registry = provider_registry or NoopProviderRegistry()
     return art_service(
         app_config=app_config,
         database=database,
         asset_storage=AssetStorage(app_config=app_config),
         matcher=matcher or unused(ArtMatcher),
-        image_workers=unused(ImageWorkers),
         downloads=downloads
         or _download_service(app_config=app_config, database=database),
         publisher=publisher or RecordingPublisher(),
-        provider_registry=registry,
         candidates=ArtCandidates(
             database=database,
             provider_registry=registry,
@@ -141,7 +138,7 @@ def _art_service(
             mediux=no_mediux(),
             app_config=app_config,
         ),
-        image_clients=image_clients or unused(ProxyClientManager),
+        images=images or unused(RemoteImages),
         image_cache=unused(ImageCache),
         remover=AssetRemover(
             asset_storage=AssetStorage(app_config=app_config),
@@ -154,11 +151,15 @@ def _art_service(
 # --- art_owner ------------------------------------------------
 
 
+@pytest.fixture
+def make_service(app_config: Settings, database: Database) -> Callable[..., ArtService]:
+    return partial(_art_service, app_config=app_config, database=database)
+
+
 async def test_art_target_returns_item_for_poster_and_background(
     db_session: AsyncSession,
-    media_item_factory: MediaItemFactory,
 ) -> None:
-    item = media_item_factory(id=1)
+    item = make_item(id=1)
     assert (
         await SeasonRepository(db_session).art_owner(item, ArtType.POSTER, None) is item
     )
@@ -170,9 +171,8 @@ async def test_art_target_returns_item_for_poster_and_background(
 
 async def test_art_target_returns_none_for_season_poster_without_season_id(
     db_session: AsyncSession,
-    media_item_factory: MediaItemFactory,
 ) -> None:
-    item = media_item_factory(id=1)
+    item = make_item(id=1)
     assert (
         await SeasonRepository(db_session).art_owner(item, ArtType.SEASON_POSTER, None)
         is None
@@ -181,15 +181,13 @@ async def test_art_target_returns_none_for_season_poster_without_season_id(
 
 async def test_art_target_looks_up_season_for_season_poster(
     db_session: AsyncSession,
-    media_item_factory: MediaItemFactory,
-    season_factory: SeasonFactory,
 ) -> None:
-    item = media_item_factory(
+    item = make_item(
         id=None, media_type=MediaType.SHOW, server_item_id="s1", library_id="1:l1"
     )
     db_session.add(item)
     await db_session.commit()
-    season = season_factory(id=None, media_item_id=item.id)
+    season = make_season(id=None, media_item_id=item.id)
     db_session.add(season)
     await db_session.commit()
 
@@ -202,14 +200,12 @@ async def test_art_target_looks_up_season_for_season_poster(
 
 async def test_art_target_rejects_a_season_owned_by_another_item(
     db_session: AsyncSession,
-    media_item_factory: MediaItemFactory,
-    season_factory: SeasonFactory,
 ) -> None:
-    requested_item = media_item_factory(id=None, media_type=MediaType.SHOW)
-    other_item = media_item_factory(id=None, media_type=MediaType.SHOW)
+    requested_item = make_item(id=None, media_type=MediaType.SHOW)
+    other_item = make_item(id=None, media_type=MediaType.SHOW)
     db_session.add_all([requested_item, other_item])
     await db_session.flush()
-    season = season_factory(id=None, media_item_id=other_item.id)
+    season = make_season(id=None, media_item_id=other_item.id)
     db_session.add(season)
     await db_session.commit()
 
@@ -227,23 +223,17 @@ async def test_art_target_rejects_a_season_owned_by_another_item(
 
 
 async def test_clear_art_raises_404_for_missing_item(
-    db_session: AsyncSession, *, app_config: Settings
+    make_service: Callable[..., ArtService],
 ) -> None:
-    database = database_for(one_session(db_session))
-    service = _art_service(
-        app_config=app_config, database=database, publisher=RecordingPublisher()
-    )
+    service = make_service(publisher=RecordingPublisher())
     with pytest.raises(NotFoundError):
         await service.remove(99999, ArtType.POSTER, AssetRemoval())
 
 
 async def test_clear_art_forgets_the_selection_keeps_file_facts_and_broadcasts(
-    db_session: AsyncSession,
-    media_item_factory: MediaItemFactory,
-    *,
-    app_config: Settings,
+    make_service: Callable[..., ArtService], db_session: AsyncSession
 ) -> None:
-    item = media_item_factory(
+    item = make_item(
         id=None,
         server_item_id="s1",
         library_id="1:l1",
@@ -258,14 +248,10 @@ async def test_clear_art_forgets_the_selection_keeps_file_facts_and_broadcasts(
     db_session.add(item)
     await db_session.commit()
 
-    database = database_for(one_session(db_session))
     publisher = RecordingPublisher()
-    service = _art_service(
-        app_config=app_config, database=database, publisher=publisher
-    )
-    result = await service.remove(row_id(item), ArtType.POSTER, AssetRemoval())
+    service = make_service(publisher=publisher)
+    await service.remove(row_id(item), ArtType.POSTER, AssetRemoval())
 
-    assert result.status == "cleared"
     await db_session.refresh(item)
     poster = read_asset(item, ServerAsset.POSTER)
     assert poster.url is None
@@ -275,24 +261,17 @@ async def test_clear_art_forgets_the_selection_keeps_file_facts_and_broadcasts(
 
 
 async def test_clear_all_art_raises_404_for_missing_item(
-    db_session: AsyncSession, *, app_config: Settings
+    make_service: Callable[..., ArtService],
 ) -> None:
-    database = database_for(one_session(db_session))
-    service = _art_service(
-        app_config=app_config, database=database, publisher=RecordingPublisher()
-    )
+    service = make_service(publisher=RecordingPublisher())
     with pytest.raises(NotFoundError):
         await service.remove(99999, "art", AssetRemoval())
 
 
 async def test_clear_all_art_forgets_item_and_season_selections(
-    db_session: AsyncSession,
-    media_item_factory: MediaItemFactory,
-    season_factory: SeasonFactory,
-    *,
-    app_config: Settings,
+    make_service: Callable[..., ArtService], db_session: AsyncSession
 ) -> None:
-    item = media_item_factory(
+    item = make_item(
         id=None,
         media_type=MediaType.SHOW,
         server_item_id="s1",
@@ -304,7 +283,7 @@ async def test_clear_all_art_forgets_item_and_season_selections(
     )
     db_session.add(item)
     await db_session.commit()
-    season = season_factory(
+    season = make_season(
         id=None,
         media_item_id=item.id,
         art={
@@ -317,14 +296,10 @@ async def test_clear_all_art_forgets_item_and_season_selections(
     db_session.add(season)
     await db_session.commit()
 
-    database = database_for(one_session(db_session))
     publisher = RecordingPublisher()
-    service = _art_service(
-        app_config=app_config, database=database, publisher=publisher
-    )
-    result = await service.remove(row_id(item), "art", AssetRemoval())
+    service = make_service(publisher=publisher)
+    await service.remove(row_id(item), "art", AssetRemoval())
 
-    assert result.status == "cleared"
     await db_session.refresh(item)
     await db_session.refresh(season)
     assert read_asset(item, ServerAsset.POSTER).url is None
@@ -336,18 +311,17 @@ async def test_clear_all_art_forgets_item_and_season_selections(
 
 
 async def test_match_art_raises_404_for_missing_item(
-    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch, *, app_config: Settings
+    make_service: Callable[..., ArtService],
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    app_config: Settings,
 ) -> None:
     database = database_for(one_session(db_session))
     matcher, _calls = _art_matcher(
-        monkeypatch, ArtMatchResponse(), app_config=app_config, database=database
+        monkeypatch, app_config=app_config, database=database
     )
-    service = _art_service(
-        app_config=app_config,
-        database=database,
-        matcher=matcher,
-        publisher=RecordingPublisher(),
-    )
+    service = make_service(matcher=matcher, publisher=RecordingPublisher())
     with pytest.raises(NotFoundError):
         await service.match(
             item_id=99999,
@@ -358,18 +332,15 @@ async def test_match_art_raises_404_for_missing_item(
 
 
 async def test_match_art_refuses_at_once_while_an_image_host_is_paused(
-    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch, *, app_config: Settings
+    make_service: Callable[..., ArtService],
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    app_config: Settings,
 ) -> None:
     database = database_for(one_session(db_session))
-    matcher, calls = _art_matcher(
-        monkeypatch, ArtMatchResponse(), app_config=app_config, database=database
-    )
-    service = _art_service(
-        app_config=app_config,
-        database=database,
-        matcher=matcher,
-        publisher=RecordingPublisher(),
-    )
+    matcher, calls = _art_matcher(monkeypatch, app_config=app_config, database=database)
+    service = make_service(matcher=matcher, publisher=RecordingPublisher())
     image_fetch.IMAGE_HOST_PAUSES.limited("theposterdb.com")
     with pytest.raises(UnavailableError) as exc_info:
         await service.match(item_id=1, art_type=ArtType.POSTER, threshold=5)
@@ -380,24 +351,22 @@ async def test_match_art_refuses_at_once_while_an_image_host_is_paused(
 
 
 async def test_match_art_updates_item_timestamp_and_broadcasts(
+    make_service: Callable[..., ArtService],
     db_session: AsyncSession,
-    media_item_factory: MediaItemFactory,
     monkeypatch: pytest.MonkeyPatch,
     *,
     app_config: Settings,
 ) -> None:
-    item = media_item_factory(id=None, server_item_id="s1", library_id="1:l1")
+    item = make_item(id=None, server_item_id="s1", library_id="1:l1")
     db_session.add(item)
     await db_session.commit()
 
     database = database_for(one_session(db_session))
     publisher = RecordingPublisher()
     matcher, _calls = _art_matcher(
-        monkeypatch, ArtMatchResponse(), app_config=app_config, database=database
+        monkeypatch, app_config=app_config, database=database
     )
-    service = _art_service(
-        app_config=app_config, database=database, matcher=matcher, publisher=publisher
-    )
+    service = make_service(matcher=matcher, publisher=publisher)
 
     response = await service.match(
         item_id=row_id(item),
@@ -413,32 +382,24 @@ async def test_match_art_updates_item_timestamp_and_broadcasts(
 
 
 async def test_match_art_updates_season_timestamp_for_season_poster(
+    make_service: Callable[..., ArtService],
     db_session: AsyncSession,
-    media_item_factory: MediaItemFactory,
-    season_factory: SeasonFactory,
     monkeypatch: pytest.MonkeyPatch,
     *,
     app_config: Settings,
 ) -> None:
-    item = media_item_factory(
+    item = make_item(
         id=None, media_type=MediaType.SHOW, server_item_id="s1", library_id="1:l1"
     )
     db_session.add(item)
     await db_session.commit()
-    season = season_factory(id=None, media_item_id=item.id)
+    season = make_season(id=None, media_item_id=item.id)
     db_session.add(season)
     await db_session.commit()
 
     database = database_for(one_session(db_session))
-    matcher, calls = _art_matcher(
-        monkeypatch, ArtMatchResponse(), app_config=app_config, database=database
-    )
-    service = _art_service(
-        app_config=app_config,
-        database=database,
-        matcher=matcher,
-        publisher=RecordingPublisher(),
-    )
+    matcher, calls = _art_matcher(monkeypatch, app_config=app_config, database=database)
+    service = make_service(matcher=matcher, publisher=RecordingPublisher())
     await service.match(
         item_id=row_id(item),
         art_type=ArtType.SEASON_POSTER,
@@ -455,12 +416,10 @@ async def test_match_art_updates_season_timestamp_for_season_poster(
 
 
 async def test_save_art_rejects_unsupported_image_format(
-    *, app_config: Settings, database: Database
+    make_service: Callable[..., ArtService], *, app_config: Settings, database: Database
 ) -> None:
-    service = _art_service(
-        app_config=app_config,
-        database=database,
-        downloads=_download_service(app_config=app_config, database=database),
+    service = make_service(
+        downloads=_download_service(app_config=app_config, database=database)
     )
     with pytest.raises(InvalidRequestError):
         await service.save(
@@ -472,12 +431,10 @@ async def test_save_art_rejects_unsupported_image_format(
 
 
 async def test_save_art_rejects_private_url(
-    *, app_config: Settings, database: Database
+    make_service: Callable[..., ArtService], *, app_config: Settings, database: Database
 ) -> None:
-    service = _art_service(
-        app_config=app_config,
-        database=database,
-        downloads=_download_service(app_config=app_config, database=database),
+    service = make_service(
+        downloads=_download_service(app_config=app_config, database=database)
     )
     with pytest.raises(InvalidRequestError) as exc_info:
         await service.save(
@@ -490,18 +447,14 @@ async def test_save_art_rejects_private_url(
 
 
 async def test_save_art_refuses_at_once_to_measure_on_a_paused_host(
-    monkeypatch: pytest.MonkeyPatch, *, app_config: Settings, database: Database
+    make_service: Callable[..., ArtService], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def accept(_target_url: str, **_kwargs: object) -> None:
         return None
 
-    async def sniff(*_args: object, **_kwargs: object) -> tuple[int, int]:
-        raise AssertionError("a paused host is not asked")
-
     monkeypatch.setattr(choice, "_validate_art_url", accept)
-    monkeypatch.setattr(choice, "sniff_image_size", sniff)
     image_fetch.IMAGE_HOST_PAUSES.limited("image.tmdb.org")
-    service = _art_service(app_config=app_config, database=database)
+    service = make_service(images=StaticImages())
     with pytest.raises(UnavailableError) as exc_info:
         await service.save(
             item_id=1,
@@ -511,29 +464,22 @@ async def test_save_art_refuses_at_once_to_measure_on_a_paused_host(
     assert "image.tmdb.org is rate limiting requests" in str(exc_info.value)
 
 
-async def test_save_art_reports_a_rate_limit_met_while_measuring(
-    monkeypatch: pytest.MonkeyPatch, *, app_config: Settings, database: Database
+@pytest.mark.parametrize(
+    ("status", "error", "reason"),
+    [
+        (403, InvalidRequestError, r"^image\.tmdb\.org returned HTTP 403\.$"),
+        (429, UnavailableError, "image.tmdb.org is rate limiting requests"),
+    ],
+)
+async def test_save_art_says_why_a_link_cannot_be_measured(
+    make_service: Callable[..., ArtService],
+    status: int,
+    error: type[Exception],
+    reason: str,
 ) -> None:
-    async def accept(_target_url: str, **_kwargs: object) -> None:
-        return None
-
-    async def sniff(*_args: object, **_kwargs: object) -> tuple[int, int]:
-        raise RateLimitedError("image.tmdb.org is rate limiting requests")
-
-    monkeypatch.setattr(choice, "_validate_art_url", accept)
-    monkeypatch.setattr(choice, "sniff_image_size", sniff)
-
-    def no_headers(_url: str) -> dict[str, str]:
-        return {}
-
-    provider = SimpleNamespace(get_download_headers=no_headers)
-    service = _art_service(
-        app_config=app_config,
-        database=database,
-        provider_registry=NoopProviderRegistry(provider),
-        image_clients=StaticImageClients(),
-    )
-    with pytest.raises(UnavailableError):
+    transport = httpx2.MockTransport(lambda _request: httpx2.Response(status))
+    service = make_service(images=StaticImages(httpx2.AsyncClient(transport=transport)))
+    with pytest.raises(error, match=reason):
         await service.save(
             item_id=1,
             art_type=ArtType.POSTER,
@@ -541,43 +487,10 @@ async def test_save_art_reports_a_rate_limit_met_while_measuring(
         )
 
 
-async def test_save_art_says_why_a_link_is_refused(
-    monkeypatch: pytest.MonkeyPatch, *, app_config: Settings, database: Database
-) -> None:
-    async def accept(_target_url: str, **_kwargs: object) -> None:
-        return None
-
-    async def sniff(*_args: object, **_kwargs: object) -> tuple[int, int]:
-        raise RemoteImageError("images.test returned HTTP 403")
-
-    monkeypatch.setattr(choice, "_validate_art_url", accept)
-    monkeypatch.setattr(choice, "sniff_image_size", sniff)
-
-    def no_headers(_url: str) -> dict[str, str]:
-        return {}
-
-    service = _art_service(
-        app_config=app_config,
-        database=database,
-        provider_registry=NoopProviderRegistry(
-            SimpleNamespace(get_download_headers=no_headers)
-        ),
-        image_clients=StaticImageClients(),
-    )
-    with pytest.raises(
-        InvalidRequestError, match=r"^images\.test returned HTTP 403\.$"
-    ):
-        await service.save(
-            item_id=1,
-            art_type=ArtType.POSTER,
-            body=SaveArtRequest(url="https://images.test/a.jpg"),
-        )
-
-
 async def test_save_art_rejects_source_links_that_name_no_image(
-    *, app_config: Settings, database: Database
+    make_service: Callable[..., ArtService],
 ) -> None:
-    service = _art_service(app_config=app_config, database=database)
+    service = make_service()
     with pytest.raises(InvalidRequestError) as exc_info:
         await service.save(
             item_id=1,
@@ -589,7 +502,7 @@ async def test_save_art_rejects_source_links_that_name_no_image(
 
 
 async def test_save_art_downloads_the_canonical_full_size_link(
-    monkeypatch: pytest.MonkeyPatch, *, app_config: Settings, database: Database
+    make_service: Callable[..., ArtService], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     validated: list[str] = []
 
@@ -598,7 +511,7 @@ async def test_save_art_downloads_the_canonical_full_size_link(
         raise InvalidRequestError("stop")
 
     monkeypatch.setattr(choice, "_validate_art_url", stop_after_validation)
-    service = _art_service(app_config=app_config, database=database)
+    service = make_service()
     with pytest.raises(InvalidRequestError):
         await service.save(
             item_id=1,
@@ -610,23 +523,18 @@ async def test_save_art_downloads_the_canonical_full_size_link(
 
 
 async def test_save_art_returns_and_announces_the_item_as_stored(
+    make_service: Callable[..., ArtService],
     db_session: AsyncSession,
-    media_item_factory: MediaItemFactory,
     monkeypatch: pytest.MonkeyPatch,
-    *,
-    app_config: Settings,
 ) -> None:
     async def accept(_target_url: str, **_kwargs: object) -> None:
         return None
 
     monkeypatch.setattr(choice, "_validate_art_url", accept)
-    db_session.add(media_item_factory())
+    db_session.add(make_item())
     await db_session.commit()
-    database = database_for(one_session(db_session))
     publisher = RecordingPublisher()
-    service = _art_service(
-        app_config=app_config, database=database, publisher=publisher
-    )
+    service = make_service(publisher=publisher)
 
     result = await service.save(
         item_id=1,
@@ -642,29 +550,24 @@ async def test_save_art_returns_and_announces_the_item_as_stored(
     assert publisher.events == [
         (
             "library.item.upserted",
-            {"item": result.item.model_dump(mode="json"), "source": "art.save"},
+            {"item": result.item.model_dump(mode="json")},
         )
     ]
 
 
 async def test_choices_for_several_slots_are_saved_together_or_not_at_all(
+    make_service: Callable[..., ArtService],
     db_session: AsyncSession,
-    media_item_factory: MediaItemFactory,
     monkeypatch: pytest.MonkeyPatch,
-    *,
-    app_config: Settings,
-    database: Database,
 ) -> None:
     async def accept(_target_url: str, **_kwargs: object) -> None:
         return None
 
     monkeypatch.setattr(choice, "_validate_art_url", accept)
-    db_session.add(media_item_factory())
+    db_session.add(make_item())
     await db_session.commit()
     publisher = RecordingPublisher()
-    service = _art_service(
-        app_config=app_config, database=database, publisher=publisher
-    )
+    service = make_service(publisher=publisher)
 
     def chosen(
         art_type: ArtType, name: str, season_id: int | None = None
@@ -700,16 +603,10 @@ async def test_choices_for_several_slots_are_saved_together_or_not_at_all(
 
 
 async def test_get_art_sources_raises_404_for_missing_item(
-    db_session: AsyncSession,
-    *,
-    app_config: Settings,
+    make_service: Callable[..., ArtService],
 ) -> None:
-    database = database_for(one_session(db_session))
-    service = _art_service(
-        app_config=app_config,
-        database=database,
-        provider_registry=NoopProviderRegistry(),
-        tmdb_client=unused(TMDBClient),
+    service = make_service(
+        provider_registry=NoopProviderRegistry(), tmdb_client=unused(TMDBClient)
     )
     with pytest.raises(NotFoundError):
         await service.get_sources(
@@ -721,9 +618,8 @@ async def test_get_art_sources_raises_404_for_missing_item(
 @pytest.mark.parametrize("failed_source", [None, "tmdb", "plex"])
 @pytest.mark.parametrize("art_type", [ArtType.POSTER, ArtType.SEASON_POSTER])
 async def test_art_sources_fetch_independently_and_keep_successful_results(
+    make_service: Callable[..., ArtService],
     db_session: AsyncSession,
-    media_item_factory: MediaItemFactory,
-    season_factory: SeasonFactory,
     monkeypatch: pytest.MonkeyPatch,
     failed_source: str | None,
     art_type: ArtType,
@@ -732,7 +628,7 @@ async def test_art_sources_fetch_independently_and_keep_successful_results(
 ) -> None:
     app_config.TMDB_READ_ACCESS_TOKEN = SecretStr("test-key")
     saved_url = "https://public.test/selected.jpg"
-    item = media_item_factory(
+    item = make_item(
         id=None,
         server_item_id="server-1",
         library_id="1:library-1",
@@ -744,7 +640,7 @@ async def test_art_sources_fetch_independently_and_keep_successful_results(
     await db_session.commit()
     season_id = None
     if art_type.owned_by_season:
-        season = season_factory(
+        season = make_season(
             id=None,
             media_item_id=item.id,
             season_num=0,
@@ -780,7 +676,11 @@ async def test_art_sources_fetch_independently_and_keep_successful_results(
         if failed_source == "tmdb":
             raise httpx2.ConnectError("TMDB unavailable")
         return answer(
-            posters=(ImageRecord(file_path="/tmdb.jpg", width=100, height=150),)
+            posters=(
+                ImageRecord.model_validate(
+                    {"file_path": "/tmdb.jpg", "width": 100, "height": 150}
+                ),
+            )
         )
 
     async def server_candidates(server_id: str, requested_type: str) -> list[Any]:
@@ -798,12 +698,8 @@ async def test_art_sources_fetch_independently_and_keep_successful_results(
         server_type=ServerType.PLEX, get_art_candidates=server_candidates
     )
 
-    database = database_for(one_session(db_session))
-    service = _art_service(
-        app_config=app_config,
-        database=database,
-        provider_registry=NoopProviderRegistry(provider),
-        tmdb_client=tmdb,
+    service = make_service(
+        provider_registry=NoopProviderRegistry(provider), tmdb_client=tmdb
     )
     response = await asyncio.wait_for(
         service.get_sources(
@@ -827,12 +723,10 @@ async def test_art_sources_fetch_independently_and_keep_successful_results(
 
 async def test_clear_season_posters_without_a_season_forgets_every_season(
     db_session: AsyncSession,
-    media_item_factory: MediaItemFactory,
-    season_factory: SeasonFactory,
     *,
     app_config: Settings,
 ) -> None:
-    item = media_item_factory(
+    item = make_item(
         id=None,
         media_type=MediaType.SHOW,
         server_item_id="s1",
@@ -842,7 +736,7 @@ async def test_clear_season_posters_without_a_season_forgets_every_season(
     db_session.add(item)
     await db_session.commit()
     seasons = [
-        season_factory(
+        make_season(
             id=None,
             media_item_id=item.id,
             season_num=number,
@@ -858,9 +752,8 @@ async def test_clear_season_posters_without_a_season_forgets_every_season(
         database=database_for(one_session(db_session)),
         publisher=RecordingPublisher(),
     )
-    result = await service.remove(row_id(item), ArtType.SEASON_POSTER, AssetRemoval())
+    await service.remove(row_id(item), ArtType.SEASON_POSTER, AssetRemoval())
 
-    assert result.status == "cleared"
     for season in seasons:
         await db_session.refresh(season)
         assert read_asset(season, ServerAsset.SEASON_POSTER).url is None
@@ -911,12 +804,11 @@ def test_tmdb_and_overturedb_keep_their_images_while_servers_drop_repeats() -> N
 @pytest.mark.parametrize("asked", [False, True])
 async def test_media_servers_left_out_by_the_settings_can_be_asked(
     db_session: AsyncSession,
-    media_item_factory: MediaItemFactory,
     asked: bool,
     *,
     app_config: Settings,
 ) -> None:
-    item = media_item_factory(id=None, server_item_id="server-1", tmdb_id=None)
+    item = make_item(id=None, server_item_id="server-1", tmdb_id=None)
     db_session.add(item)
     db_session.add(AppSettings(id=SETTINGS_ROW_ID, disable_media_server_art=True))
     await db_session.commit()
@@ -948,23 +840,21 @@ async def test_media_servers_left_out_by_the_settings_can_be_asked(
 
 
 async def test_season_art_needs_a_season_of_the_item(
+    make_service: Callable[..., ArtService],
     db_session: AsyncSession,
-    media_item_factory: MediaItemFactory,
-    season_factory: SeasonFactory,
-    app_config: Settings,
     database: Database,
 ) -> None:
-    db_session.add(media_item_factory(id=1, media_type=MediaType.SHOW))
+    db_session.add(make_item(id=1, media_type=MediaType.SHOW))
     for number in (1, 2):
         db_session.add(
-            season_factory(
+            make_season(
                 id=number,
                 season_num=number,
                 art={"season_poster": {"url": "https://images.test/season.jpg"}},
             )
         )
     await db_session.commit()
-    service = _art_service(app_config=app_config, database=database)
+    service = make_service()
 
     await service.remove(1, ArtType.SEASON_POSTER, AssetRemoval(), season_id=2)
     with pytest.raises(InvalidRequestError, match="naming a season of this item"):
@@ -979,16 +869,12 @@ async def test_season_art_needs_a_season_of_the_item(
 
 
 async def test_a_media_servers_image_is_only_taken_into_a_folder(
+    make_service: Callable[..., ArtService],
     db_session: AsyncSession,
-    media_item_factory: MediaItemFactory,
-    app_config: Settings,
-    database: Database,
 ) -> None:
-    service = _art_service(
-        app_config=app_config, database=database, downloads=NoopDownloads()
-    )
+    service = make_service(downloads=idle_downloads())
     shown = ArtSelection(source="http://127.0.0.1:32400/thumb/1", stored_url=None)
-    filed, bare = media_item_factory(id=1), media_item_factory(id=2, folder_path=None)
+    filed, bare = make_item(id=1), make_item(id=2, folder_path=None)
     db_session.add_all([filed, bare])
     await db_session.flush()
 
@@ -1000,22 +886,18 @@ async def test_a_media_servers_image_is_only_taken_into_a_folder(
 
 
 async def test_a_choice_for_a_title_its_servers_dropped_is_not_shown(
+    make_service: Callable[..., ArtService],
     db_session: AsyncSession,
-    media_item_factory: MediaItemFactory,
     monkeypatch: pytest.MonkeyPatch,
-    app_config: Settings,
-    database: Database,
 ) -> None:
-    db_session.add(media_item_factory(id=1, server_removed_at=utc_now()))
+    db_session.add(make_item(id=1, server_removed_at=utc_now()))
     await db_session.commit()
-    service = _art_service(
-        app_config=app_config, database=database, downloads=NoopDownloads()
-    )
+    service = make_service(downloads=idle_downloads())
 
     async def select(*_args: object) -> ArtSelection:
         return ArtSelection(source="http://127.0.0.1:32400/thumb/1", stored_url=None)
 
-    monkeypatch.setattr(service.selector, "select", select)
+    monkeypatch.setattr(ArtSelector, "select", select)
 
     with pytest.raises(NotFoundError, match="Item not found"):
         await service.save(

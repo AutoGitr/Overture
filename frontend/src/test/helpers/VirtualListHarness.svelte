@@ -14,7 +14,6 @@
 
 <div style:height="148px">
   <VirtualList
-    width={300}
     rows={Array.from({ length: itemCount }, (_, position) => position)}
     itemSize={74}
     {scrollOffset}

@@ -21,19 +21,10 @@ lazy from overture.schemas.base import PublicText, StrictBaseModel
 #: run's ``Downloaded`` entry, which mirrors that write, stays at debug.
 _LOG_LEVELS: frozendict[JobOutcome, int] = frozendict(
     {
-        JobOutcome.STARTED: logging.DEBUG,
         JobOutcome.ADDED: logging.INFO,
         JobOutcome.UPDATED: logging.INFO,
-        JobOutcome.UNCHANGED: logging.DEBUG,
         JobOutcome.REMOVED: logging.INFO,
-        JobOutcome.QUEUED: logging.DEBUG,
-        JobOutcome.DOWNLOADED: logging.DEBUG,
-        JobOutcome.ADOPTED: logging.DEBUG,
-        JobOutcome.MATCHED: logging.DEBUG,
         JobOutcome.MISMATCH: logging.INFO,
-        JobOutcome.CHECKED: logging.DEBUG,
-        JobOutcome.NO_MATCH: logging.DEBUG,
-        JobOutcome.SKIPPED: logging.DEBUG,
         JobOutcome.ERROR: logging.WARNING,
     }
 )
@@ -65,7 +56,7 @@ class JobLogEntry(StrictBaseModel):
     @property
     def log_level(self) -> int:
         """The container log level the entry's outcome is written at."""
-        return _LOG_LEVELS[self.outcome]
+        return _LOG_LEVELS.get(self.outcome, logging.DEBUG)
 
     def format(self) -> str:
         """Return the entry as the line the container log writes for it."""

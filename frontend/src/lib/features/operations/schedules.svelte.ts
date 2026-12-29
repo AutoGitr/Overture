@@ -1,64 +1,52 @@
+import { createMutation, createQuery } from "@tanstack/svelte-query";
 import { SvelteSet } from "svelte/reactivity";
+import {
+  createScheduleMutation,
+  deleteScheduleMutation,
+  listSchedulesOptions,
+  runScheduleMutation,
+  updateScheduleMutation,
+} from "../../../generated/rest/@tanstack/svelte-query.gen";
 import type {
-  AssetsScheduleResponse,
   AssetsScheduleWrite,
+  ScheduleRead,
   ScheduleRunSummary,
-  SyncScheduleResponse,
   SyncScheduleWrite,
 } from "../../../generated/rest/types.gen";
 import { confirmAction, createNotifier } from "../../stores/notificationState.svelte";
-import { errorMessage } from "../../utils/errors";
 import { formatDuration, formatInstant } from "../../utils/popupFormat";
 
-/** One mutation handle, as returned by `createMutation`. */
-type Mutation<TVariables> = {
-  mutateAsync: (variables: TVariables) => Promise<unknown>;
-  isPending: boolean;
-};
+/** The operation a schedule runs. */
+type ScheduleKind = ScheduleRead["kind"];
 
-/** The request body every saved-schedule create and update shares. */
-export type ScheduleWrite<TConfig> = Omit<SyncScheduleWrite | AssetsScheduleWrite, "config"> & {
-  config: TConfig;
-};
+/** A saved schedule of one kind. */
+export type ScheduleOf<K extends ScheduleKind> = Extract<ScheduleRead, { kind: K }>;
 
-/** The fields every saved schedule response shares, whatever it configures. */
-export type SavedSchedule<TConfig> = Omit<
-  SyncScheduleResponse | AssetsScheduleResponse,
-  "config" | "kind"
-> & { config: TConfig };
+/** What a schedule runs, and its options. */
+type ScheduleSettings =
+  Pick<AssetsScheduleWrite, "kind" | "config"> | Pick<SyncScheduleWrite, "kind" | "config">;
 
-/** The schedule list, as `createQuery` returns it. */
-type ScheduleList<TSchedule> = {
-  data: TSchedule[] | undefined;
-  isPending: boolean;
-  isFetching: boolean;
-  error: unknown;
-  refetch: () => Promise<unknown>;
-};
-
-export type ScheduleControllerOptions<TConfig, TSchedule extends SavedSchedule<TConfig>> = {
-  /** The saved schedules; realtime announcements invalidate it. */
-  list: ScheduleList<TSchedule>;
-  create: Mutation<{ body: ScheduleWrite<TConfig> }>;
-  update: Mutation<{ body: ScheduleWrite<TConfig>; path: { schedule_id: number } }>;
-  remove: Mutation<{ path: { schedule_id: number } }>;
-  run: Mutation<{ path: { schedule_id: number } }>;
-};
-
-/** Build the request body used to create or update a saved schedule. */
-export function buildScheduleWrite<TConfig>(params: {
-  name: string;
-  enabled: boolean;
-  cronExpression: string;
-  config: TConfig;
-}): ScheduleWrite<TConfig> {
-  return {
-    name: params.name.trim(),
-    enabled: params.enabled,
-    cron_expression: params.cronExpression.trim(),
-    config: params.config,
-  };
+/** What a saved schedule runs, as a write sends it back. */
+function settingsOf(schedule: ScheduleRead): ScheduleSettings {
+  return schedule.kind === "sync"
+    ? { kind: "sync", config: schedule.config }
+    : { kind: "assets", config: schedule.config };
 }
+
+/** The tab's form, which holds what its schedules run. */
+type ScheduleForm<K extends ScheduleKind> = {
+  kind: K;
+  /** Whether the tab is open, which reads the schedules. */
+  isActive: () => boolean;
+  /** When a new schedule runs, until the user chooses. */
+  cronExpression: string;
+  /** Why the form's choices cannot be a schedule; `null` when they can. */
+  blocker: () => string | null;
+  /** The form's choices, as a schedule saves them. */
+  settings: () => ScheduleSettings;
+  /** Load a saved schedule's options into the form, to edit them. */
+  load: (schedule: ScheduleOf<K>) => void;
+};
 
 /** Format a schedule date on the browser's clock, or a placeholder when unset. */
 export function formatScheduleDate(value: string | null | undefined): string {
@@ -76,94 +64,101 @@ export function formatRunSummary(summary: ScheduleRunSummary): string {
 }
 
 /**
- * Saved-schedule state and CRUD for one operation's schedule panel.
+ * The saved schedules of one operation, and the form that names and times one.
  *
- * Kept out of the operation tab so the tab owns only the run/results flow;
- * the schedule list, its edit form, and the calls behind them live together.
+ * What a schedule runs stays in the operation tab's own form. The server
+ * announces every change to the schedules, which reads the list again.
+ * Create it during component initialisation.
  */
-export class ScheduleController<TConfig, TSchedule extends SavedSchedule<TConfig>> {
+export class ScheduleController<K extends ScheduleKind> {
   name = $state("");
+  cronExpression = $state("");
   #editingId = $state<number | null>(null);
   expandedIds = new SvelteSet<number>();
+
+  private readonly form: ScheduleForm<K>;
+  private readonly feedback = createNotifier();
+
+  readonly list;
+  private readonly createRequest = createMutation(() => createScheduleMutation());
+  private readonly updateRequest = createMutation(() => updateScheduleMutation());
+  private readonly removeRequest = createMutation(() => deleteScheduleMutation());
+  private readonly runRequest = createMutation(() => runScheduleMutation());
+
+  constructor(form: ScheduleForm<K>) {
+    this.form = form;
+    this.cronExpression = form.cronExpression;
+    // Reads the form at once, so it comes after it.
+    this.list = createQuery(() => ({ ...listSchedulesOptions(), enabled: form.isActive() }));
+  }
+
+  readonly schedules = $derived.by(() =>
+    (this.list.data ?? []).filter(
+      (schedule): schedule is ScheduleOf<K> => schedule.kind === this.form.kind,
+    ),
+  );
+
+  /** The schedule the form edits, while it is still listed: one deleted elsewhere is gone. */
+  readonly editing = $derived(this.schedules.find(({ id }) => id === this.#editingId));
+
+  /** Why the schedule cannot be saved yet; `null` when it can. */
+  readonly blocker = $derived.by(() => {
+    const blocked = this.form.blocker();
+    if (blocked) return blocked;
+    if (!this.name.trim()) return "Name the schedule";
+    return this.cronExpression.trim() ? null : "Choose when it runs";
+  });
+
+  /** Whether a save is on its way. */
+  get saving(): boolean {
+    return this.createRequest.isPending || this.updateRequest.isPending;
+  }
+
+  get runPending(): boolean {
+    return this.runRequest.isPending;
+  }
+
+  get removePending(): boolean {
+    return this.removeRequest.isPending;
+  }
 
   isExpanded(id: number): boolean {
     return this.expandedIds.has(id);
   }
 
-  private readonly options: ScheduleControllerOptions<TConfig, TSchedule>;
-  private readonly feedback = createNotifier();
-
-  constructor(options: ScheduleControllerOptions<TConfig, TSchedule>) {
-    this.options = options;
-  }
-
-  get list(): ScheduleList<TSchedule> {
-    return this.options.list;
-  }
-
-  get schedules(): TSchedule[] {
-    return this.list.data ?? [];
-  }
-
-  /** The schedule the form edits, while it is still listed: one deleted elsewhere is gone. */
-  get editingId(): number | null {
-    const id = this.#editingId;
-    return this.schedules.some((schedule) => schedule.id === id) ? id : null;
-  }
-
-  get isEditing(): boolean {
-    return this.editingId !== null;
-  }
-
-  /** Whether a save is on its way. */
-  get saving(): boolean {
-    return this.options.create.isPending || this.options.update.isPending;
-  }
-
-  get runPending(): boolean {
-    return this.options.run.isPending;
-  }
-
-  get removePending(): boolean {
-    return this.options.remove.isPending;
-  }
-
   /**
-   * Save the given configuration as a new schedule, or update the edited one.
-   * The list's checkbox alone turns a schedule on or off: a new one starts
-   * enabled, and an update keeps the state the list shows.
+   * Save the form as a new schedule, or update the edited one. The list's
+   * checkbox alone turns a schedule on or off: a new one starts enabled, and
+   * an update keeps the state the list shows.
    */
-  async save(cronExpression: string, config: TConfig) {
+  readonly save = async () => {
     this.feedback.clear();
-    try {
-      const body = buildScheduleWrite({
-        name: this.name,
-        enabled: this.schedules.find((schedule) => schedule.id === this.editingId)?.enabled ?? true,
-        cronExpression,
-        config,
-      });
-      if (this.editingId === null) {
-        await this.options.create.mutateAsync({ body });
-        this.feedback.success("Schedule saved.");
-      } else {
-        await this.options.update.mutateAsync({
-          body,
-          path: { schedule_id: this.editingId },
-        });
+    const { editing } = this;
+    const body = {
+      ...this.form.settings(),
+      name: this.name.trim(),
+      enabled: editing?.enabled ?? true,
+      cron_expression: this.cronExpression.trim(),
+    };
+    await this.feedback.attempt("Failed to save schedule", async () => {
+      if (editing) {
+        await this.updateRequest.mutateAsync({ body, path: { schedule_id: editing.id } });
         this.feedback.success("Schedule updated.");
+      } else {
+        await this.createRequest.mutateAsync({ body });
+        this.feedback.success("Schedule saved.");
       }
       this.clearEdit();
-      await this.list.refetch();
-    } catch (error) {
-      this.feedback.error(errorMessage(error, "Failed to save schedule"));
-    }
-  }
+    });
+  };
 
-  /** Mark a saved schedule as the one the form edits. */
-  beginEdit(schedule: TSchedule) {
+  /** Load a saved schedule into the form, to edit it. */
+  beginEdit(schedule: ScheduleOf<K>) {
     this.#editingId = schedule.id;
     this.expandedIds.add(schedule.id);
     this.name = schedule.name;
+    this.cronExpression = schedule.cron_expression;
+    this.form.load(schedule);
   }
 
   clearEdit() {
@@ -172,27 +167,18 @@ export class ScheduleController<TConfig, TSchedule extends SavedSchedule<TConfig
   }
 
   /** Turn a schedule on or off; returns whether the server took the change. */
-  async setEnabled(schedule: TSchedule, enabled: boolean): Promise<boolean> {
+  async setEnabled(schedule: ScheduleOf<K>, enabled: boolean): Promise<boolean> {
     this.feedback.clear();
-    try {
-      await this.options.update.mutateAsync({
-        body: {
-          name: schedule.name,
-          enabled,
-          cron_expression: schedule.cron_expression,
-          config: schedule.config,
-        },
-        path: { schedule_id: schedule.id },
+    const { id, name, cron_expression } = schedule;
+    return this.feedback.attempt("Failed to update schedule", async () => {
+      await this.updateRequest.mutateAsync({
+        body: { ...settingsOf(schedule), name, enabled, cron_expression },
+        path: { schedule_id: id },
       });
-      await this.list.refetch();
-      return true;
-    } catch (error) {
-      this.feedback.error(errorMessage(error, "Failed to update schedule"));
-      return false;
-    }
+    });
   }
 
-  async remove(schedule: TSchedule) {
+  async remove(schedule: ScheduleOf<K>) {
     const confirmed = await confirmAction({
       title: `Remove schedule "${schedule.name}"?`,
       message: "The saved schedule stops running and is deleted.",
@@ -200,26 +186,18 @@ export class ScheduleController<TConfig, TSchedule extends SavedSchedule<TConfig
       destructive: true,
     });
     if (!confirmed) return;
-    this.feedback.clear();
-    try {
-      await this.options.remove.mutateAsync({ path: { schedule_id: schedule.id } });
+    await this.feedback.attempt("Failed to remove schedule", async () => {
+      await this.removeRequest.mutateAsync({ path: { schedule_id: schedule.id } });
       this.expandedIds.delete(schedule.id);
-      if (this.editingId === schedule.id) this.clearEdit();
-      await this.list.refetch();
-    } catch (error) {
-      this.feedback.error(errorMessage(error, "Failed to remove schedule"));
-    }
+      if (this.#editingId === schedule.id) this.clearEdit();
+    });
   }
 
-  async runNow(schedule: TSchedule) {
-    this.feedback.clear();
-    try {
-      await this.options.run.mutateAsync({ path: { schedule_id: schedule.id } });
+  async runNow(schedule: ScheduleOf<K>) {
+    await this.feedback.attempt("Failed to run schedule", async () => {
+      await this.runRequest.mutateAsync({ path: { schedule_id: schedule.id } });
       this.feedback.success(`"${schedule.name}" queued.`);
-      await this.list.refetch();
-    } catch (error) {
-      this.feedback.error(errorMessage(error, "Failed to run schedule"));
-    }
+    });
   }
 
   toggleExpanded(id: number) {

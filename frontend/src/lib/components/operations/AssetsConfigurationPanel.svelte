@@ -1,32 +1,21 @@
 <script lang="ts">
-  import { THEME_SOURCE_LABELS } from "../../../generated/settings";
+  import { CURRENT_SELECTION, THEME_SOURCE_LABELS } from "../../../generated/settings";
   import { settingsState } from "../../stores/settingsState.svelte";
   import { sidebarState } from "../../stores/sidebarState.svelte";
   import type { AssetsForm } from "../../features/operations/assetsForm.svelte";
   import { SOURCE_ORDER_NOTE } from "../../features/operations/assetsPopup";
   import ArtWorkflowCard from "./ArtWorkflowCard.svelte";
   import CollectionChecklist from "./CollectionChecklist.svelte";
-  import LibraryChecklist from "./LibraryChecklist.svelte";
+  import LibraryOptions from "../ui/LibraryOptions.svelte";
   import Select from "../ui/Select.svelte";
+  import { errorMessage } from "../../utils/errors";
   import { toOptions } from "../../utils/selectOptions";
   import SidebarItemsOption from "./SidebarItemsOption.svelte";
   import SourceOrderList from "./SourceOrderList.svelte";
   import WorkflowCard from "./WorkflowCard.svelte";
   import WorkflowSection from "./WorkflowSection.svelte";
 
-  let {
-    form,
-    librariesLoading,
-    librariesError,
-    onretrylibraries,
-    catalogStatusError,
-  }: {
-    form: AssetsForm;
-    librariesLoading: boolean;
-    librariesError: string;
-    onretrylibraries: () => void;
-    catalogStatusError: string;
-  } = $props();
+  let { form }: { form: AssetsForm } = $props();
 
   let config = $derived(form.config);
   const SKIP_UNITS = toOptions(["hours", "days"] as const);
@@ -34,20 +23,17 @@
 
 <div class="option-card">
   <div class={["targets", { muted: config.useSidebarItems }]}>
-    <LibraryChecklist
-      libraries={form.libraries}
-      selectedIds={config.useSidebarItems ? [] : config.selectedLibraries}
-      loading={librariesLoading}
-      error={librariesError}
-      onretry={onretrylibraries}
+    <LibraryOptions
+      libraries={form.offeredLibraries}
+      selected={config.useSidebarItems ? [] : form.selectedLibraries}
+      onchange={(ids) => form.chooseLibraries(ids)}
+      query={form.libraries}
       emptyMessage="No synced libraries found. Run Sync first."
-      ontoggle={(id) => form.toggleLibrary(id)}
-      ontoggleall={(checked) => form.toggleAll(checked)}
     />
-    {#if settingsState.current.collections_supported}
+    {#if settingsState.hasServers}
       <CollectionChecklist
-        groups={form.collectionGroupOptions}
-        collections={form.collectionOptions}
+        groups={form.collectionGroups()}
+        collections={form.collections()}
         choice={config.useSidebarItems ? undefined : form.collectionChoice}
         onchange={(choice) => form.chooseCollections(choice)}
       />
@@ -57,8 +43,7 @@
     checked={config.useSidebarItems}
     sidebarItems={sidebarState.current}
     collectionIds={sidebarState.collections?.collectionIds}
-    muted={!config.useSidebarItems &&
-      (config.selectedLibraries.length > 0 || form.collectionsChosen)}
+    muted={!config.useSidebarItems && (form.selectedLibraries.length > 0 || form.collectionsChosen)}
     onchange={(selected) => (config.useSidebarItems = selected)}
   />
 </div>
@@ -99,20 +84,21 @@
   {/if}
   <WorkflowSection label="Sources" note={SOURCE_ORDER_NOTE}>
     <SourceOrderList
-      sourceOrder={config.themeSourceOrder}
-      selectedSources={config.selectedThemeSources}
-      required={form.requiredSources}
+      sourceOrder={form.themeSources.order}
+      selectedSources={form.themeSources.chosen}
+      required={[CURRENT_SELECTION]}
       labels={THEME_SOURCE_LABELS}
       unavailable={form.unavailableSources}
-      storageKey="theme"
-      ontoggle={(source) => form.toggleThemeSource(source)}
-      onmove={(source, target) => form.moveThemeSource(source, target)}
+      ontoggle={form.themeSources.toggle}
+      onmove={form.themeSources.move}
     />
   </WorkflowSection>
 </WorkflowCard>
 
-{#if catalogStatusError}
-  <div class="option-error">{catalogStatusError}</div>
+{#if form.catalogStatus.error}
+  <div class="option-error">
+    {errorMessage(form.catalogStatus.error, "Failed to load OvertureDB status")}
+  </div>
 {/if}
 
 <style>

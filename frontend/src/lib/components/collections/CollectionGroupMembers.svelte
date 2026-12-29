@@ -2,8 +2,7 @@
   import type { CollectionRead } from "../../../generated/rest/types.gen";
   import { goToCollection } from "../../router/routes";
   import { countOf } from "../../utils/plural";
-  import { toggleSelectedValue } from "../../utils/popupSelection";
-  import Checklist, { type ChecklistGroup } from "../ui/Checklist.svelte";
+  import Checklist from "../ui/Checklist.svelte";
   import DetailForm from "../detail/DetailForm.svelte";
 
   let {
@@ -30,30 +29,6 @@
     const words = filter.trim().toLowerCase();
     return candidates.filter((row) => row.title.toLowerCase().includes(words));
   });
-  /** The shown candidates under the group each is in now. */
-  let checklist = $derived<ChecklistGroup[]>(
-    Object.entries(Object.groupBy(shown, (row) => row.collection_group ?? "")).map(
-      ([label, rows = []]) => ({
-        key: label,
-        label,
-        options: rows.map((row) => ({
-          id: String(row.id),
-          label: row.title,
-          checked: chosen.includes(String(row.id)),
-        })),
-      }),
-    ),
-  );
-
-  function toggle(id: string) {
-    chosen = toggleSelectedValue(chosen, id);
-  }
-
-  /** Tick every shown candidate beside those ticked before, or clear them all, shown or not. */
-  function toggleAll(checked: boolean) {
-    chosen = checked ? [...new Set([...chosen, ...shown.map((row) => String(row.id))])] : [];
-  }
-
   async function add() {
     const failed = new Set((await onadd(chosen.map(Number))).map(String));
     chosen = chosen.filter((id) => failed.has(id));
@@ -61,7 +36,6 @@
 </script>
 
 <DetailForm
-  collapsible
   title="Members"
   {busy}
   description={members.length > 0
@@ -91,13 +65,17 @@
         aria-label="Filter collections to add"
         bind:value={filter}
       />
+      <!-- Under the group each is in now. Choosing all takes the shown ones beside
+           those ticked before; clearing clears them all, shown or not. -->
       <Checklist
         label="Add collections"
-        groups={checklist}
-        someSelected={chosen.length > 0}
-        selectAllDisabled={shown.length === 0}
-        ontoggle={(_, id) => toggle(id)}
-        ontoggleall={toggleAll}
+        options={shown.map((row) => ({
+          value: String(row.id),
+          label: row.title,
+          group: row.collection_group ?? undefined,
+        }))}
+        selected={chosen}
+        onchange={(ids) => (chosen = ids)}
       />
       <div class="actions-row">
         <button

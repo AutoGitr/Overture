@@ -7,13 +7,12 @@ re-fetch and re-hash the same image.
 
 lazy import logging
 
-lazy from overture.config import Settings
-lazy from overture.integrations.proxy import ProxyClientManager
-lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.services.image_workers import ImageWorkers
+lazy from overture.services.servers.images import RemoteImages
 lazy from overture.utils.cache import AsyncMemoizer
 lazy from overture.utils.failures import EXPECTED_ERRORS
-lazy from overture.utils.image_fetch import FetchedImage, fetch_image
+lazy from overture.utils.image_fetch import FetchedImage
+lazy from overture.utils.waiting import someone_waits
 
 logger = logging.getLogger(__name__)
 
@@ -25,15 +24,11 @@ class ArtMatcherCache:
         self,
         *,
         image_workers: ImageWorkers,
-        provider_registry: ProviderRegistry,
-        image_clients: ProxyClientManager,
+        images: RemoteImages,
         maxsize: int = 4096,
-        app_config: Settings,
     ) -> None:
-        self._app_config = app_config
         self._image_workers = image_workers
-        self._provider_registry = provider_registry
-        self._image_clients = image_clients
+        self._images = images
         self._hashes: AsyncMemoizer[str] = AsyncMemoizer(maxsize=maxsize)
 
     async def close(self) -> None:
@@ -43,16 +38,13 @@ class ArtMatcherCache:
     async def fetch(self, url: str) -> FetchedImage:
         """Fetch an artwork image for comparison.
 
-        Only the configured media server's own URLs may resolve to a private
-        address, and only they carry its credentials.
+        A run waits out a rate limit, so that it misses no match.
         """
-        return await fetch_image(
+        return await self._images.fetch(
             url,
-            await self._image_clients.get_client(url),
+            wait=not someone_waits(),
             # Mediux makes its smaller renditions in AVIF only.
-            allow_generic_image=True,
-            allow_private=self._app_config.is_trusted_media_server_url(url),
-            headers=self._provider_registry.download_headers(url),
+            any_format=True,
         )
 
     async def cached_url_phash(self, url: str, *, fresh: bool = False) -> str | None:

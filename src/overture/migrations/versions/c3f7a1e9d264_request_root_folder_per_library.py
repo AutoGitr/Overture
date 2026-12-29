@@ -12,10 +12,7 @@ Create Date: 2026-12-11 12:00:00.000000
 
 from collections.abc import Sequence
 
-import sqlalchemy as sa
 from alembic import op
-
-from overture.migrations.sqltypes import auto_string
 
 revision: str = "c3f7a1e9d264"
 down_revision: str | Sequence[str] | None = "e4a9c2f7b158"
@@ -29,25 +26,3 @@ def upgrade() -> None:
     with op.batch_alter_table("app_settings") as batch:
         for column in _COLUMNS:
             batch.drop_column(column)
-
-
-def downgrade() -> None:
-    """Restore the settings empty: the folders chosen before are gone.
-
-    The previous version asks for a folder before requesting again.
-    """
-    with op.batch_alter_table("app_settings") as batch:
-        for column in _COLUMNS:
-            batch.add_column(
-                sa.Column(
-                    column,
-                    auto_string(length=500),
-                    nullable=False,
-                    server_default="",
-                )
-            )
-    # The default fills the saved row; the app writes the column itself. A
-    # batch rebuilds the table, so the default goes only once the row holds it.
-    with op.batch_alter_table("app_settings") as batch:
-        for column in _COLUMNS:
-            batch.alter_column(column, server_default=None)

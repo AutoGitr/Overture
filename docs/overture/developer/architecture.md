@@ -23,31 +23,21 @@ flowchart LR
   Services --> Catalog["OvertureDB catalog"]
 ```
 
-## Repositories
-
-- **Overture**: backend in `src/overture/`, tests in `tests/`, frontend in
-  `frontend/`, native packaging in `packaging/linux/`, docs in `docs/`.
-- **OvertureDB**: the catalog, checked out as `../OvertureDB`. Its `schema/`
-  is the catalog contract and `data/` holds the entries.
-
-The contract is edited only in `../OvertureDB/schema/` and copied into
-`src/overture/catalog_contract/`; rules both projects apply are imported from
-it. A change that affects the other side is finished on both sides together,
-and `SCHEMA_VERSION` is bumped when the other side cannot read it.
+The rules for writing code, and how this repository and OvertureDB fit
+together, are in [AGENTS.md](https://github.com/AutoGitr/Overture/blob/main/AGENTS.md);
+this page describes how the parts work.
 
 ## Backend layers
 
-- `routers/` parse and authorise a request and leave the rest to a service;
-  they never open a session or hold business rules.
-- `services/` own the rules, the transactions and what happens after them.
-  `runtime.py` builds them and is the only place that wires services
-  together. A feature package with several parts (`collections/`, `art/`)
-  keeps each responsibility in its own class; its service class only assembles
-  them, and routers depend on the one part they call. Code several features
-  share sits in a package below them, such as `items/`, `collection_policy/`
-  and `storage/`. A service is given each collaborator it uses, never one
-  reached through another service.
-- Features queue and cancel downloads through `DownloadQueue`;
+- `routers/` parse and authorise a request and never open a session.
+- `services/` own the rules. `runtime.py` builds them and is the only place
+  that wires services together. A feature package with several parts
+  (`collections/`, `art/`) keeps each responsibility in its own class; its
+  service class only assembles them, and routers depend on the one part they
+  call. Code several features share sits in a package below them, such as
+  `items/`, `collection_policy/` and `storage/`.
+- Features queue and cancel downloads through `DownloadQueue`, which lives in
+  memory: what a stop interrupts, the next Assets run finds missing.
   `DownloadRunner` runs them, uploading collection art through the
   `CollectionArtPlacer` it declares.
 - `repositories/` run queries against the session they are given; they never
@@ -96,9 +86,8 @@ Each layer imports only the layers below it, lowest first:
 
 ### Transactions and side effects
 
-- `Database.write_session()` serialises every writer behind SQLite's single
-  write lock, so write transactions stay short: no network calls, file I/O or
-  hashing inside one. Blocking work runs with `owned_thread`.
+- No write transaction makes a network call, reads or writes a file, or
+  hashes. Blocking work runs with `owned_thread`.
 - Asset locks (`AssetStorage.asset_locks`) are taken before opening a write
   session, never inside one, and held only around work that must not overlap
   on the same item or collection.
@@ -106,11 +95,6 @@ Each layer imports only the layers below it, lowest first:
   `services/storage/media_files.py`, which checks each write, rename and
   delete first. `test_homes.py` keeps every other file change in folders
   Overture owns.
-- Effects other parts observe happen after the transaction commits:
-  broadcasts, scheduler registration, and waking download workers. A failed
-  transaction leaves none of them behind.
-- Work over many rows commits per item or per bounded chunk, so one failure
-  rolls back only itself and the rest is counted.
 
 ### Failures
 
@@ -126,12 +110,6 @@ Each layer imports only the layers below it, lowest first:
   unexpected error.
 - A run goes on past a step that fails by awaiting it through
   `attempt` in `utils/failures.py`. Cancellation always goes through.
-
-### Security
-
-Remote fetches go through the private-address guards (`utils/ssrf.py` and the
-image fetch helpers), errors and logs through `sanitise_error`, and
-credentials never reach URLs, responses or the browser.
 
 ## Frontend layout
 
@@ -149,14 +127,6 @@ credentials never reach URLs, responses or the browser.
   6. `auth/`, then the views: `router/pages/`, `components/` and `popups/`.
 - `utils/`, `features/` and `components/` group by feature, with the controls
   every feature uses in `lib/components/ui/`. `src/test/` mirrors `src/`.
-- Server data lives in the query cache. What is open, and in which view,
-  lives in the URL. Stores hold only client state, such as UI preferences, and
-  realtime projections.
-- Svelte 5 components derive values rather than copying props or queries into
-  `$state`; local state that resets when inputs change uses writable `$derived`,
-  and forms seeded once from server data use `draftOf` (`lib/utils/draft.svelte.ts`).
-- Styles are scoped to the component that renders the markup; `app.css` holds
-  only design tokens and app-wide utilities.
 
 ## Types
 
@@ -164,14 +134,10 @@ Python passes strict Pyright and ty with every rule on but those
 `pyproject.toml` turns off, each for the reason beside it; the frontend passes
 strict TypeScript. Pyright alone checks what a Pydantic model is built with,
 import cycles and attributes never set; ty alone reports an `Any` returned as a
-declared type and a name its class shadows. A value whose
-type is unknown, such as parsed JSON or browser storage, is narrowed by a guard
-where it enters (`is_object` and `is_array` in the catalog contract,
-`lib/utils/guards.ts` in the frontend) instead of being cast. TMDB's, Radarr's
-and Sonarr's answers are read into models where they arrive, and an OvertureDB
-entry is the contract's `Entry`. The checks refuse casts outside tests and
-released migrations, and `Any` in a signature outside tests and the release
-scripts; each remaining exception says why on its line. Stubs for untyped packages are in `typings/`.
+declared type and a name its class shadows. The checks refuse casts outside
+tests and released migrations, and `Any` in a signature outside tests and the
+release scripts; each remaining exception says why on its line. Stubs for
+untyped packages are in `typings/`.
 
 ## Guards
 
@@ -187,14 +153,12 @@ These tests fail when a change costs more or reaches across a layer:
   database only for shared table bases, and that the tests are laid out by
   layer without importing each other.
 - `tests/test_architecture/test_homes.py` holds where each low-level concern,
-  such as hashing, the clock or file changes, may be used directly.
+  such as hashing or file changes, may be used directly.
 - `tests/test_architecture/test_workloads.py` and `test_route_costs.py`
   measure statements, ORM entities and write size. An operation costs the same
   at twice the titles, and reads no large table end to end.
 - `tests/test_release/test_capacity.py` holds time, memory and event-loop
   budgets.
-- CI's container job reports the image's size and refuses layers that add
-  bytes a later layer removes, with the limits in `.dive-ci`.
 - `frontend/.dependency-cruiser.mjs` holds the frontend's layer order, that
   `utils/` never reaches the server or the query cache, that a module shared
   by several features uses none of their folders, that every import resolves
@@ -206,8 +170,5 @@ These tests fail when a change costs more or reaches across a layer:
 
 ## Database migrations
 
-A model change is autogenerated at head and reviewed. A new stored format
-converts existing rows, including JSON copies in `saved_schedules.payload` and
-`job_results.payload`, with the rule the app uses. Each migration implements
-`downgrade()` and has a test in `tests/test_db/test_migrations.py` that
-seeds the previous revision. Migrations run at start, after a backup.
+A model change is autogenerated at head and reviewed. Migrations run at start,
+after a backup.

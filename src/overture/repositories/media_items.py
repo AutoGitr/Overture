@@ -1,8 +1,7 @@
 """Media item query helpers."""
 
-lazy from collections.abc import Collection
+lazy from collections.abc import Collection, Mapping
 lazy from datetime import datetime
-lazy from itertools import batched
 lazy from pathlib import Path
 lazy from typing import Any, NamedTuple
 
@@ -14,34 +13,21 @@ lazy from sqlmodel.ext.asyncio.session import AsyncSession
 lazy from sqlmodel.sql.expression import SelectOfScalar
 
 lazy from overture.catalog_contract.contract import IDENTITY_FIELDS
-lazy from overture.db.models.asset import Asset, AssetDelivery
+lazy from overture.db.models.asset import SELECTED, Asset, AssetDelivery
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.media_item_copy import MediaItemCopy
 lazy from overture.db.models.season import Season
-lazy from overture.db.session import CHUNK_SIZE, id_in
+lazy from overture.db.session import id_in
 lazy from overture.db.tables import related, select_columns
 lazy from overture.domain import (
-    ItemRecordOperation,
     MediaType,
     ServerAsset,
-    guid_int,
-    guid_text,
     media_sort_key,
     text_sort_key,
 )
-lazy from overture.repositories.copies import in_libraries, on_server
+lazy from overture.repositories.copies import in_libraries, not_removed, on_server
 lazy from overture.utils.path import folder_key
 lazy from overture.utils.present import present
-
-
-def _matching(*, for_update: bool) -> SelectOfScalar[MediaItem]:
-    """Select media items, with their assets for an update.
-
-    A lookup that only identifies the row skips loading them; reading them
-    from such a row raises rather than finding none.
-    """
-    stmt = select(MediaItem)
-    return stmt if for_update else stmt.options(_without_assets())
 
 
 def _without_assets() -> ExecutableOption:
@@ -84,23 +70,18 @@ class MediaItemRepository:
         server_id: int,
         server_item_id: str,
         media_type: MediaType,
-        *,
-        exclude_item_ids: set[int] | None = None,
-        for_update: bool = True,
     ) -> MediaItem | None:
         """Return the title a server keeps as *server_item_id*."""
-        stmt = _matching(for_update=for_update).where(
-            col(MediaItem.media_type) == media_type,
-            col(MediaItem.id).in_(
-                select(MediaItemCopy.media_item_id).where(
-                    col(MediaItemCopy.server_id) == server_id,
-                    col(MediaItemCopy.server_item_id) == server_item_id,
-                )
-            ),
+        stmt = (
+            select(MediaItem)
+            .join(MediaItemCopy, col(MediaItemCopy.media_item_id) == MediaItem.id)
+            .where(
+                col(MediaItemCopy.server_id) == server_id,
+                col(MediaItemCopy.media_type) == media_type,
+                col(MediaItemCopy.server_item_id) == server_item_id,
+            )
         )
-        if exclude_item_ids:
-            stmt = stmt.where(col(MediaItem.id).notin_(exclude_item_ids))
-        return (await self.session.exec(stmt.limit(1))).first()
+        return (await self.session.exec(stmt)).first()
 
     async def find_by_copies(
         self, server_id: int, server_item_ids: Collection[str]
@@ -110,35 +91,34 @@ class MediaItemRepository:
         The titles are only identified: their assets are not loaded.
         """
         found: dict[tuple[str, MediaType], MediaItem] = {}
-        for batch in batched(dict.fromkeys(server_item_ids), CHUNK_SIZE, strict=False):
-            rows = await self.session.exec(
-                select(MediaItem, col(MediaItemCopy.server_item_id))
-                .options(_without_assets())
-                .join(
-                    MediaItemCopy,
-                    col(MediaItemCopy.media_item_id) == col(MediaItem.id),
-                )
-                .where(
-                    col(MediaItemCopy.server_id) == server_id,
-                    col(MediaItemCopy.server_item_id).in_(batch),
-                    col(MediaItemCopy.media_type) == col(MediaItem.media_type),
-                )
+        rows = await self.session.exec(
+            select(MediaItem, col(MediaItemCopy.server_item_id))
+            .options(_without_assets())
+            .join(
+                MediaItemCopy,
+                col(MediaItemCopy.media_item_id) == col(MediaItem.id),
             )
-            for item, server_item_id in rows.all():
-                found[server_item_id, item.media_type] = item
+            .where(
+                col(MediaItemCopy.server_id) == server_id,
+                id_in(MediaItemCopy.server_item_id, server_item_ids),
+                col(MediaItemCopy.media_type) == col(MediaItem.media_type),
+            )
+        )
+        for item, server_item_id in rows.all():
+            found[server_item_id, item.media_type] = item
         return found
 
-    async def find_by_external_guids(
+    async def find_by_external_ids(
         self,
-        guids: dict[str, str],
+        ids: Mapping[str, int | str],
         media_type: MediaType,
         *,
         server_id: int | None = None,
         folder_path: str | None = None,
-        exclude_item_ids: set[int] | None = None,
-        for_update: bool = True,
-    ) -> MediaItem | None:
-        """Return a media item by external GUIDs, preferring TMDB then TVDB.
+    ) -> list[MediaItem]:
+        """Return the titles with any of the external IDs, best match first.
+
+        TMDB's ID counts before TVDB's.
 
         A server's item never matches a title another server holds in another
         folder: those are other files of the same title, each with its own
@@ -147,32 +127,19 @@ class MediaItemRepository:
 
         ORDER BY over a CASE preserves provider priority in a single query.
         """
-        matches: list[tuple[int, ColumnElement[bool]]] = []
-        for rank, (provider, column) in enumerate(
-            (
-                ("tmdb", col(MediaItem.tmdb_id)),
-                ("tvdb", col(MediaItem.tvdb_id)),
-                ("imdb", col(MediaItem.imdb_id)),
-            )
-        ):
-            value = (
-                guid_text(guids, provider)
-                if provider == "imdb"
-                else guid_int(guids, provider)
-            )
-            if value is not None:
-                matches.append((rank, column == value))
-
+        matches = [
+            (rank, col(getattr(MediaItem, name)) == ids[name])
+            for rank, name in enumerate(IDENTITY_FIELDS)
+            if name in ids
+        ]
         if not matches:
-            return None
+            return []
 
         priority = case(*((clause, rank) for rank, clause in matches), else_=None)
-        stmt = _matching(for_update=for_update).where(
+        stmt = select(MediaItem).where(
             col(MediaItem.media_type) == media_type,
             or_(*(clause for _rank, clause in matches)),
         )
-        if exclude_item_ids:
-            stmt = stmt.where(col(MediaItem.id).notin_(exclude_item_ids))
 
         order_clauses: list[ColumnElement[Any]] = []
         if folder_path is not None and server_id is not None:
@@ -189,13 +156,9 @@ class MediaItemRepository:
             )
         if server_id is not None:
             order_clauses.append(on_server(server_id).asc())
-        order_clauses.extend(
-            (col(MediaItem.server_removed_at).is_(None).desc(), priority)
-        )
+        order_clauses.extend((not_removed().desc(), priority))
 
-        stmt = stmt.order_by(*order_clauses).limit(1)
-        result = await self.session.exec(stmt)
-        return result.first()
+        return list((await self.session.exec(stmt.order_by(*order_clauses))).all())
 
     async def movies_by_tmdb_ids(
         self, tmdb_ids: Collection[int]
@@ -211,7 +174,7 @@ class MediaItemRepository:
                 col(MediaItem.media_type) == MediaType.MOVIE,
                 col(MediaItem.tmdb_id).in_(tmdb_ids),
             )
-            .order_by(col(MediaItem.server_removed_at).is_not(None), col(MediaItem.id))
+            .order_by(~not_removed(), col(MediaItem.id))
         )
         found: dict[int | None, list[MediaItem]] = {}
         for item in rows.all():
@@ -232,7 +195,7 @@ class MediaItemRepository:
                 col(MediaItem.media_type) == media_type,
                 col(MediaItem.tmdb_id).in_(tmdb_ids),
             )
-            .order_by(col(MediaItem.server_removed_at).is_(None))
+            .order_by(not_removed())
         )
         # Present items sort last, so they win.
         return {
@@ -242,23 +205,18 @@ class MediaItemRepository:
         }
 
     async def find_by_folder_path(
-        self,
-        folder_path: str,
-        media_type: MediaType,
-        *,
-        exclude_item_ids: set[int] | None = None,
-        for_update: bool = True,
-    ) -> MediaItem | None:
-        """Return a media item by filesystem folder path and type."""
-        stmt = _matching(for_update=for_update).where(
-            col(MediaItem.folder_path).in_(_folder_variants(folder_path)),
-            col(MediaItem.media_type) == media_type,
+        self, folder_path: str, media_type: MediaType
+    ) -> list[MediaItem]:
+        """Return the titles in a folder, those still on a server first."""
+        stmt = (
+            select(MediaItem)
+            .where(
+                col(MediaItem.folder_path).in_(_folder_variants(folder_path)),
+                col(MediaItem.media_type) == media_type,
+            )
+            .order_by(not_removed().desc())
         )
-        if exclude_item_ids:
-            stmt = stmt.where(col(MediaItem.id).notin_(exclude_item_ids))
-        stmt = stmt.order_by(col(MediaItem.server_removed_at).is_(None).desc()).limit(1)
-        result = await self.session.exec(stmt)
-        return result.first()
+        return list((await self.session.exec(stmt)).all())
 
     async def by_folder_paths(self, folders: Collection[str]) -> dict[str, MediaItem]:
         """Return the items stored at *folders*, keyed by the folder asked for.
@@ -270,7 +228,8 @@ class MediaItemRepository:
         if not wanted:
             return {}
         rows = await self.session.exec(
-            _matching(for_update=False)
+            select(MediaItem)
+            .options(_without_assets())
             .where(
                 col(MediaItem.folder_path).in_(
                     {
@@ -280,7 +239,7 @@ class MediaItemRepository:
                     }
                 )
             )
-            .order_by(col(MediaItem.server_removed_at).is_(None).desc())
+            .order_by(not_removed().desc())
         )
         found: dict[str, MediaItem] = {}
         for item in rows.all():
@@ -331,15 +290,9 @@ class MediaItemRepository:
         Of the item's and its seasons' assets of *kinds*, one holds its saved
         selection, and a theme holds any file in place.
         """
-        held = or_(
-            col(Asset.kind) == ServerAsset.THEME,
-            col(Asset.url).is_not(None),
-            col(Asset.upload_hash).is_not(None),
-            col(Asset.youtube_id).is_not(None),
-        )
         kept = (
             col(Asset.kind).in_(kinds),
-            held,
+            or_(col(Asset.kind) == ServerAsset.THEME, SELECTED),
             select(AssetDelivery.id)
             .where(
                 col(AssetDelivery.asset_id) == Asset.id,
@@ -382,7 +335,7 @@ class MediaItemRepository:
         """
         stmt = select(MediaItem).where(
             col(MediaItem.folder_path).is_not(None),
-            col(MediaItem.server_removed_at).is_(None),
+            not_removed(),
             col(MediaItem.id) > after_id,
         )
         if item_ids is not None:
@@ -395,7 +348,7 @@ class MediaItemRepository:
     async def visible_ids_by_identity(
         self,
         media_type: MediaType,
-        identities: list[tuple[str, int | str]] | None,
+        identities: Collection[tuple[str, int | str]] | None,
     ) -> dict[tuple[str, int | str], tuple[int, dict[str, int | str]]]:
         """Return visible items keyed by each ``(field, value)`` they carry.
 
@@ -404,7 +357,7 @@ class MediaItemRepository:
         columns = [col(getattr(MediaItem, field)) for field in IDENTITY_FIELDS]
         stmt = select_columns([col(MediaItem.id), *columns]).where(
             col(MediaItem.media_type) == media_type,
-            col(MediaItem.server_removed_at).is_(None),
+            not_removed(),
         )
         if identities is not None:
             if not identities:
@@ -435,18 +388,27 @@ class MediaItemRepository:
         library_ids: list[str] | None = None,
         item_ids: list[int] | None = None,
     ) -> list[TmdbTarget]:
-        """Visible titles whose TMDB facts were never or long ago read."""
+        """Visible titles whose TMDB facts were never or long ago read.
+
+        A show no server holds is always among them, whatever the libraries: it
+        has its seasons from TMDB.
+        """
+        unserved_show = and_(
+            col(MediaItem.media_type) == MediaType.SHOW,
+            ~exists().where(col(MediaItemCopy.media_item_id) == col(MediaItem.id)),
+        )
         stmt = select(MediaItem.id, MediaItem.media_type, MediaItem.tmdb_id).where(
-            col(MediaItem.server_removed_at).is_(None),
+            not_removed(),
             col(MediaItem.tmdb_id).is_not(None),
             or_(
                 col(MediaItem.tmdb_checked_id).is_(None),
                 col(MediaItem.tmdb_checked_id) != col(MediaItem.tmdb_id),
                 col(MediaItem.tmdb_checked_at) < checked_before,
+                unserved_show,
             ),
         )
         if library_ids:
-            stmt = stmt.where(in_libraries(library_ids))
+            stmt = stmt.where(or_(in_libraries(library_ids), unserved_show))
         if item_ids is not None:
             stmt = stmt.where(id_in(MediaItem.id, item_ids))
         return [
@@ -454,20 +416,6 @@ class MediaItemRepository:
             for item_id, media_type, tmdb_id in await self.session.exec(stmt)
             if item_id is not None and tmdb_id is not None
         ]
-
-    async def list_unconnected_tmdb_shows(self) -> list[MediaItem]:
-        """Return saved TMDB shows whose seasons are not supplied by a server."""
-        result = await self.session.exec(
-            select(MediaItem)
-            .where(
-                col(MediaItem.media_type) == MediaType.SHOW,
-                col(MediaItem.tmdb_id).is_not(None),
-                ~exists().where(col(MediaItemCopy.media_item_id) == col(MediaItem.id)),
-                col(MediaItem.server_removed_at).is_(None),
-            )
-            .order_by(col(MediaItem.id))
-        )
-        return list(result.all())
 
     async def folder_paths(self) -> list[str]:
         """Return every stored media item folder path."""
@@ -482,7 +430,7 @@ class MediaItemRepository:
         stmt = select(MediaItem.folder_path, MediaItem.media_type).where(
             id_in(MediaItem.id, item_ids),
             col(MediaItem.folder_path).is_not(None),
-            col(MediaItem.server_removed_at).is_(None),
+            not_removed(),
         )
         result = await self.session.exec(stmt)
         return [
@@ -493,7 +441,7 @@ class MediaItemRepository:
         """Return unique parent roots from visible media item folder paths."""
         stmt = select(MediaItem.folder_path, MediaItem.media_type).where(
             col(MediaItem.folder_path).is_not(None),
-            col(MediaItem.server_removed_at).is_(None),
+            not_removed(),
         )
         result = await self.session.exec(stmt)
 
@@ -516,9 +464,7 @@ class MediaItemRepository:
         The items come without their assets, which a list reads as columns
         (``AssetRepository.of_items``); reading them raises.
         """
-        stmt = _matching(for_update=False).where(
-            col(MediaItem.server_removed_at).is_(None)
-        )
+        stmt = select(MediaItem).options(_without_assets()).where(not_removed())
         if media_type:
             stmt = stmt.where(col(MediaItem.media_type) == media_type)
         return sorted(
@@ -526,67 +472,34 @@ class MediaItemRepository:
             key=lambda item: media_sort_key(item.media_type, item.title, item.id),
         )
 
-    async def mark_matched(self, item_ids: set[int], when: datetime) -> None:
-        """Stamp ``last_matched_at`` on many items with one statement."""
-        if not item_ids:
-            return
-        await self.session.exec(
-            update(MediaItem)
-            .where(col(MediaItem.id).in_(item_ids))
-            .values(last_matched_at=when)
-        )
-
-    async def mark_synced(
-        self, item_ids: Collection[int], server_id: int, when: datetime
-    ) -> None:
-        """Stamp many items as synced at once, and their copies on *server_id* read."""
-        if not item_ids:
-            return
+    async def mark_synced(self, item_ids: list[int], when: datetime) -> None:
+        """Stamp many items as synced at once."""
         await self.session.exec(
             update(MediaItem)
             .where(col(MediaItem.id).in_(item_ids))
             .values(last_synced_at=when)
         )
-        await self.session.exec(
-            update(MediaItemCopy)
-            .where(
-                col(MediaItemCopy.media_item_id).in_(item_ids),
-                col(MediaItemCopy.server_id) == server_id,
-            )
-            .values(verified_at=when)
-        )
 
-    async def bulk_operate(
-        self, item_ids: Collection[int], operation: ItemRecordOperation
+    async def set_monitored(
+        self, item_ids: Collection[int], *, monitored: bool
     ) -> list[int]:
-        """Delete items or set their monitoring, bounded to SQLite's parameter limit.
+        """Set whether items are monitored; return those there are."""
+        changed = await self.session.exec(
+            update(MediaItem)
+            .where(id_in(MediaItem.id, item_ids))
+            .values(monitored=monitored)
+            .returning(col(MediaItem.id))
+        )
+        return list(changed.scalars())
 
-        Assets change only through the ledger, so their removal is not here.
-        """
-        affected: list[int] = []
-        for batch in batched(dict.fromkeys(item_ids), CHUNK_SIZE, strict=False):
-            ids = [
-                item_id
-                for item_id in (
-                    await self.session.exec(
-                        select(col(MediaItem.id)).where(col(MediaItem.id).in_(batch))
-                    )
-                ).all()
-                if item_id is not None
-            ]
-            if not ids:
-                continue
-            affected.extend(ids)
-            target = col(MediaItem.id).in_(ids)
-            if operation == "delete":
-                await self.session.exec(delete(MediaItem).where(target))
-            else:
-                await self.session.exec(
-                    update(MediaItem)
-                    .where(target)
-                    .values(monitored=operation == "monitor")
-                )
-        return affected
+    async def delete(self, item_ids: Collection[int]) -> list[int]:
+        """Delete items; return those there were."""
+        deleted = await self.session.exec(
+            delete(MediaItem)
+            .where(id_in(MediaItem.id, item_ids))
+            .returning(col(MediaItem.id))
+        )
+        return list(deleted.scalars())
 
     async def delete_removed_before(self, cutoff: datetime) -> int:
         """Delete items the media server dropped before *cutoff*.
@@ -595,7 +508,7 @@ class MediaItemRepository:
         foreign keys, so this is the whole retention pass for a removed item.
         """
         stmt = delete(MediaItem).where(
-            col(MediaItem.server_removed_at).is_not(None),
+            ~not_removed(),
             col(MediaItem.server_removed_at) < cutoff,
         )
         result = await self.session.exec(stmt)
@@ -612,7 +525,7 @@ def _run_scope[S: SelectOfScalar[Any]](
 ) -> S:
     """Narrow *stmt* to the present items an Assets run targets, from *after_id* on."""
     stmt = stmt.where(
-        col(MediaItem.server_removed_at).is_(None),
+        not_removed(),
         col(MediaItem.folder_path).is_not(None),
     )
     if item_ids is not None:

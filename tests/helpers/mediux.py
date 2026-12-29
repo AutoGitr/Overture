@@ -6,9 +6,8 @@ lazy from typing import Any
 
 lazy import httpx2
 
-lazy from overture.integrations.http import RequestLimiter
 lazy from overture.integrations.mediux import MediuxClient
-lazy from tests.helpers.http_mock import mock_client_factory
+lazy from tests.helpers.http_mock import RecordingMockTransport
 
 ORIGINALS = "https://img.mediux.io/assets/original"
 
@@ -94,12 +93,12 @@ class FakeMediux:
         self, data: Mapping[str, object] | None = None, *, fresh_seconds: float = 300
     ) -> None:
         self.data: dict[str, object] = dict(data or {})
-        self.requests: list[httpx2.Request] = []
-        factory, self.transport = mock_client_factory(self._answer)
+        self.transport = RecordingMockTransport(self._answer)
+        self.requests = self.transport.requests
         self.client = MediuxClient(
             app_version="1.2.3",
-            client_factory=factory,
-            limiter=RequestLimiter(min_interval=0),
+            transport=self.transport,
+            spacing=0,
             fresh_seconds=fresh_seconds,
         )
 
@@ -109,7 +108,6 @@ class FakeMediux:
         return Counter(request.url.path for request in self.requests)
 
     def _answer(self, request: httpx2.Request) -> httpx2.Response:
-        self.requests.append(request)
         match self.data.get(request.url.path):
             case None:
                 return httpx2.Response(404, json={"error": {"code": "not_found"}})

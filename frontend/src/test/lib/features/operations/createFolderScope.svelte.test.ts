@@ -20,12 +20,12 @@ beforeEach(() => {
 
 it("visits the chosen roots of either kind", async () => {
   const folders = await scope();
-  folders.toggle("/shows", "show");
+  folders.choose({ movies: [], shows: ["/shows"] });
   expect(folders.hasShows).toBe(true);
   expect(folders.request()).toEqual({ movie_folders: [], show_folders: ["/shows"] });
-  folders.toggleAll(true);
+  folders.choose({ movies: ["/movies"], shows: ["/shows"] });
   expect(folders.request()).toEqual({ movie_folders: ["/movies"], show_folders: ["/shows"] });
-  folders.toggleAll(false);
+  folders.choose({ movies: [], shows: [] });
   expect(folders.hasSelection).toBe(false);
 });
 

@@ -1,4 +1,4 @@
-import type { AssetsJobEvent } from "../../generated/ws";
+import type { JobEvent } from "../../generated/rest/types.gen";
 import { JobLifecycleState } from "./jobLifecycleState.svelte";
 
 /**
@@ -23,7 +23,7 @@ export class AssetsJobState extends JobLifecycleState {
     return this.running && this.total !== null && this.done >= this.total && this.unsettled > 0;
   }
 
-  override apply(event: AssetsJobEvent) {
+  override apply(event: JobEvent) {
     super.apply(event);
     this.settled = event.settled;
   }

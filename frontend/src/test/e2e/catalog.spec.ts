@@ -1,9 +1,10 @@
-import { assertRoute, expect, logIn, test } from "./fixtures";
+import { assertRoute, expect, logIn, test, openSidebar, IMAGE } from "./fixtures";
 import { appSettings, catalogDetail, catalogEntry, catalogRow } from "../helpers/fixtures";
+
+test.use({ settings: appSettings({ tmdb_configured: true }) });
 
 test("catalog seasons and sidebar use draft artwork and placeholders instead of TMDB images", async ({
   page,
-  isMobile,
 }) => {
   const original = "https://image.tmdb.org/t/p/original/catalog.jpg";
   const chosen = "https://image.tmdb.org/t/p/original/draft.jpg";
@@ -24,15 +25,7 @@ test("catalog seasons and sidebar use draft artwork and placeholders instead of 
     background_url: null,
     seasons: [{ season_num: 1, poster_url: chosen }],
   };
-  await page.route("https://image.tmdb.org/**", async (route) =>
-    route.fulfill({
-      contentType: "image/svg+xml",
-      body: '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="3"/>',
-    }),
-  );
-  await page.route("**/api/settings", async (route) =>
-    route.fulfill({ json: appSettings({ tmdb_configured: true }) }),
-  );
+  await page.route("https://image.tmdb.org/**", async (route) => route.fulfill(IMAGE));
   await page.route("**/api/catalog/catalog?*", async (route) =>
     route.fulfill({
       json: [catalogRow({ ...detail.entry, ...detail.draft, entry_key: detail.entry_key })],
@@ -80,7 +73,7 @@ test("catalog seasons and sidebar use draft artwork and placeholders instead of 
   await expect(
     main.getByRole("button", { name: "Season 1", exact: true }).locator("img"),
   ).toHaveCount(0);
-  if (isMobile) await page.getByLabel("Toggle sidebar").click();
+  await openSidebar(page);
   await expect(
     page.getByRole("link", { name: "Open poster for Breaking Bad in new tab" }),
   ).toHaveCount(0);
@@ -91,7 +84,7 @@ test("catalog seasons and sidebar use draft artwork and placeholders instead of 
     main.getByRole("button", { name: "Season 1", exact: true }).locator("img"),
   ).toHaveAttribute("src", original);
   await expect(main.locator('img[src*="tmdb-season-"]')).toHaveCount(0);
-  if (isMobile) await page.getByLabel("Toggle sidebar").click();
+  await openSidebar(page);
   await expect(
     page.getByRole("link", { name: "Open poster for Breaking Bad in new tab" }),
   ).toHaveAttribute("href", original);
@@ -101,15 +94,7 @@ test("catalog collections use catalog member artwork and open members in Overtur
   page,
 }) => {
   const poster = "https://image.tmdb.org/t/p/original/member-draft.jpg";
-  await page.route("https://image.tmdb.org/**", async (route) =>
-    route.fulfill({
-      contentType: "image/svg+xml",
-      body: '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="3"/>',
-    }),
-  );
-  await page.route("**/api/settings", async (route) =>
-    route.fulfill({ json: appSettings({ tmdb_configured: true }) }),
-  );
+  await page.route("https://image.tmdb.org/**", async (route) => route.fulfill(IMAGE));
   await page.route("**/api/catalog/catalog?*", async (route) => route.fulfill({ json: [] }));
   await page.route("**/api/catalog/catalog/collection/tmdb-10", async (route) =>
     route.fulfill({

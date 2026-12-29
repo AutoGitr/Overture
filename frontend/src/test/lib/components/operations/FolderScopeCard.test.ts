@@ -21,13 +21,13 @@ describe("FolderScopeCard", () => {
     const scope = construct(() => createFolderScope("audit", () => true));
     renderWithQueryClient(FolderScopeCard, { scope });
     await screen.findByRole("checkbox", { name: "/shows" });
-    if (scope.showFolders.length > 0) await fireEvent.click(folder("Deselect all folders"));
+    if (scope.chosen.shows.length > 0) await fireEvent.click(folder("Deselect all folders"));
     expect(folder("/shows")).not.toBeChecked();
 
     await fireEvent.click(folder("/shows"));
-    expect([...scope.showFolders]).toEqual(["/shows"]);
+    expect(scope.chosen.shows).toEqual(["/shows"]);
     await fireEvent.click(folder("Select all folders"));
-    expect([...scope.movieFolders]).toEqual(["/movies"]);
+    expect(scope.chosen.movies).toEqual(["/movies"]);
 
     await fireEvent.click(folder("Current sidebar items 1 movie"));
     expect(scope.useSidebarItems).toBe(true);

@@ -2,54 +2,52 @@
 
 lazy import asyncio
 lazy import logging
+lazy import math
 lazy import time
-lazy from collections import OrderedDict
 lazy from collections.abc import Awaitable, Callable, Hashable
 lazy from functools import partial
-lazy from typing import Any, NamedTuple
+lazy from typing import Any
 
 logger = logging.getLogger(__name__)
 
-#: Returned for an absent key, so a legitimately cached ``None`` stays a hit.
-MISSING = sentinel("MISSING")
 
+class TimedCache[KeyT: Hashable, ValueT]:
+    """Holds each value for *ttl_seconds*, and at most *maxsize*: the last ones set."""
 
-class _Entry(NamedTuple):
-    """A memoised value and when it goes stale, on the monotonic clock."""
-
-    expires_at: float
-    value: Any
-
-
-class LRUCache[KeyT: Hashable, ValueT]:
-    """Simple LRU cache backed by an OrderedDict."""
-
-    def __init__(self, maxsize: int) -> None:
+    def __init__(
+        self,
+        maxsize: int,
+        ttl_seconds: float = math.inf,
+        *,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         self._maxsize = maxsize
-        self._data: OrderedDict[KeyT, ValueT] = OrderedDict()
+        self._ttl = ttl_seconds
+        self._clock = clock
+        #: Each value with when it goes stale, the one set longest ago first.
+        self._data: dict[KeyT, tuple[float, ValueT]] = {}
 
-    def get(self, key: KeyT) -> ValueT | MISSING:
-        """Return the cached value, or ``MISSING`` if the key is not present."""
-        if key not in self._data:
-            return MISSING
-        self._data.move_to_end(key)
-        return self._data[key]
+    def get(self, key: KeyT) -> ValueT | None:
+        """Return the value under *key*, or None when there is none still fresh."""
+        stale_at, value = self._data.get(key, (-math.inf, None))
+        return value if self._clock() < stale_at else None
 
     def set(self, key: KeyT, value: ValueT) -> None:
-        """Store *value*, dropping the key used longest ago when full."""
-        if key in self._data:
-            self._data.move_to_end(key)
-        elif len(self._data) >= self._maxsize:
-            self._data.popitem(last=False)
-        self._data[key] = value
+        """Hold *value*, dropping the one set longest ago when full."""
+        self._data.pop(key, None)
+        self._data[key] = (self._clock() + self._ttl, value)
+        if len(self._data) > self._maxsize:
+            del self._data[next(iter(self._data))]
+
+    def pop(self, key: KeyT) -> ValueT | None:
+        """Return what :meth:`get` does, and hold it no longer."""
+        value = self.get(key)
+        self._data.pop(key, None)
+        return value
 
     def clear(self) -> None:
         """Forget every value."""
         self._data.clear()
-
-    def __contains__(self, key: KeyT) -> bool:
-        """Return whether the cache contains a key."""
-        return key in self._data
 
 
 class AsyncMemoizer[KeyT: Hashable]:
@@ -61,13 +59,13 @@ class AsyncMemoizer[KeyT: Hashable]:
     """
 
     def __init__(self, maxsize: int = 2000, *, ttl_seconds: float = 300) -> None:
-        self._cache: LRUCache[KeyT, _Entry] = LRUCache(maxsize)
+        #: Each value in a tuple of its own, so that ``None`` is held as well.
+        self._cache = TimedCache[KeyT, tuple[Any]](maxsize, ttl_seconds)
         self._inflight: dict[KeyT, asyncio.Task[Any]] = {}
         #: Every computation still running, joinable or not, for ``close``.
         self._running: set[asyncio.Task[Any]] = set()
         #: At most this many compute at once; the others wait their turn.
         self._admission = asyncio.Semaphore(32)
-        self._ttl = ttl_seconds
         self._closed = False
         self._generation = 0
 
@@ -81,9 +79,8 @@ class AsyncMemoizer[KeyT: Hashable]:
         """Return the value under *key*, computed once however many ask for it."""
         if self._closed:
             raise RuntimeError("Cache is closed")
-        cached = self._cache.get(key)
-        if cached is not MISSING and time.monotonic() < cached.expires_at:
-            value: ValueT = cached.value
+        if (cached := self._cache.get(key)) is not None:
+            value: ValueT = cached[0]
             return value
         task = self._inflight.get(key)
         if task is None:
@@ -103,7 +100,7 @@ class AsyncMemoizer[KeyT: Hashable]:
             async with self._admission:
                 value = await compute()
             if generation == self._generation:
-                self._cache.set(key, _Entry(time.monotonic() + self._ttl, value))
+                self._cache.set(key, (value,))
             return value
         finally:
             if self._inflight.get(key) is asyncio.current_task():
@@ -132,58 +129,3 @@ class AsyncMemoizer[KeyT: Hashable]:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-
-
-class TimedRegistry[KeyT: Hashable, ValueT]:
-    """A bounded, self-expiring key registry.
-
-    It keeps an entry while it is fresh and at most ``maxsize`` of them,
-    dropping the least recently touched first. Entries are ordered by last
-    touch, so eviction is a pop from the front rather than a scan.
-    """
-
-    def __init__(self, maxsize: int, ttl_seconds: float) -> None:
-        """Bound the registry by both age and size."""
-        self._maxsize = maxsize
-        self._ttl = ttl_seconds
-        self._data: OrderedDict[KeyT, tuple[float, ValueT]] = OrderedDict()
-
-    def __len__(self) -> int:
-        """Return how many entries are currently tracked."""
-        return len(self._data)
-
-    def get(self, key: KeyT, now: float) -> ValueT | None:
-        """Return the value for *key*, or None once it has expired."""
-        entry = self._data.get(key)
-        if entry is None:
-            return None
-        touched, value = entry
-        if now - touched > self._ttl:
-            del self._data[key]
-            return None
-        return value
-
-    def set(self, key: KeyT, value: ValueT, now: float) -> None:
-        """Store *value*, marking *key* as most recently touched."""
-        self._data[key] = (now, value)
-        self._data.move_to_end(key)
-        self._evict(now)
-
-    def pop(self, key: KeyT, now: float) -> ValueT | None:
-        """Consume a fresh entry synchronously, without an intervening await."""
-        value = self.get(key, now)
-        self._data.pop(key, None)
-        return value
-
-    def clear(self) -> None:
-        """Discard all registry entries."""
-        self._data.clear()
-
-    def _evict(self, now: float) -> None:
-        """Drop expired entries, then the oldest, until the size cap holds."""
-        # The entry just touched is fresh, so one always stays.
-        while (
-            len(self._data) > self._maxsize
-            or now - next(iter(self._data.values()))[0] > self._ttl
-        ):
-            self._data.popitem(last=False)

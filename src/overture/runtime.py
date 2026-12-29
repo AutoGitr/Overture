@@ -4,50 +4,47 @@ lazy import asyncio
 lazy import faulthandler
 lazy import inspect
 lazy import logging
-lazy import os
 lazy import sys
 lazy from collections.abc import Awaitable, Callable
-lazy from dataclasses import dataclass, field
+lazy from dataclasses import dataclass
+lazy from functools import partial
 lazy from pathlib import Path
 
 lazy from sqlalchemy.exc import SQLAlchemyError
 lazy from sqlmodel import text
 
-lazy from overture.config import MediaServerConfig, Settings, load_configuration
+lazy from overture.config import Settings
 lazy from overture.db.session import Database
-lazy from overture.domain import JobKind, MediaServerState
+lazy from overture.domain import MediaServerState, ScheduleKind
 lazy from overture.integrations.mdblist import MDBListClient
 lazy from overture.integrations.mediux import MediuxClient
-lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.integrations.tmdb import TMDBClient
-lazy from overture.jobs.registry import BackgroundJobRegistry
-lazy from overture.jobs.results import interrupt_unfinished, latest_runs
-lazy from overture.jobs.slot import ManagedBackgroundJob
-lazy from overture.media_servers.health import MediaServerHealth
-lazy from overture.media_servers.registry import ProviderRegistry
+lazy from overture.jobs.registry import Jobs
+lazy from overture.media_servers.registry import Provider, ProviderRegistry
 lazy from overture.runtime_paths import (
     database_path,
     database_url,
     image_cache_path,
     uploads_path,
 )
-lazy from overture.schemas.common import JobEnvelope
-lazy from overture.schemas.settings import ConnectivityStatusResponse
 lazy from overture.services.art.candidates import ArtCandidates
 lazy from overture.services.art.choice import ArtSelector
 lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.art.matcher import ArtMatcher
 lazy from overture.services.art.service import ArtService
 lazy from overture.services.art_sets import ArtSets
+lazy from overture.services.asset_removals import AssetRemovals
+lazy from overture.services.asset_runs.run import AssetRuns
 lazy from overture.services.assets import AssetsService
+lazy from overture.services.audit.context import AuditContext
 lazy from overture.services.audit.service import AuditService
 lazy from overture.services.auth.service import AuthService
 lazy from overture.services.backup.files import BackupStore
 lazy from overture.services.backup.service import BackupService
 lazy from overture.services.catalog.service import CatalogService
+lazy from overture.services.collection_policy.delivery import CollectionDelivery
 lazy from overture.services.collections.service import CollectionsService
 lazy from overture.services.downloads.art import DownloadArtHandler
-lazy from overture.services.downloads.events import DownloadEventPublisher
 lazy from overture.services.downloads.queue import DownloadQueue
 lazy from overture.services.downloads.runner import DownloadRunner
 lazy from overture.services.downloads.theme import DownloadThemeHandler
@@ -55,7 +52,6 @@ lazy from overture.services.downloads.youtube import (
     YouTubeResolver,
     theme_runtime_available,
 )
-lazy from overture.services.health import get_service_status
 lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.job_snapshots import JobSnapshots
 lazy from overture.services.library import LibraryService
@@ -69,26 +65,25 @@ lazy from overture.services.notifications import (
 lazy from overture.services.realtime import RealtimeSnapshotBuilder, media_server_status
 lazy from overture.services.removal import AssetRemover
 lazy from overture.services.renamer.service import RenamerService
+lazy from overture.services.schedules.named import NamedSchedules
 lazy from overture.services.schedules.scheduler import SchedulerService
 lazy from overture.services.servers.copies import ServerCopies
+lazy from overture.services.servers.images import RemoteImages
 lazy from overture.services.servers.listing import ServerListing
 lazy from overture.services.servers.roster import MediaServerRoster
 lazy from overture.services.settings import SettingsService
 lazy from overture.services.stats import StatsService
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.services.storage.image_cache import ImageCache
-lazy from overture.services.storage.uploads import ArtUploads
 lazy from overture.services.sync.engine import SyncEngine
 lazy from overture.services.themes import ThemesService
 lazy from overture.services.tmdb_items import TmdbItemsService
 lazy from overture.utils.file import process_owner
-lazy from overture.utils.security import Redactor
 lazy from overture.utils.temporary import clean_abandoned_operations
 lazy from overture.utils.threads import owned_thread
 lazy from overture.version import APP_VERSION
 lazy from overture.ws.connection_manager import ConnectionManager
-lazy from overture.ws.emitter import WebSocketEventEmitter
-lazy from overture.ws.events import EventPublisher, event_model
+lazy from overture.ws.events import EventPublisher
 
 logger = logging.getLogger(__name__)
 
@@ -105,80 +100,320 @@ class LifecycleService:
 
     name: str
     start: LifecycleOperation
-    stop: LifecycleOperation
+    #: ``None`` for a service whose only work is jobs, which stop with the rest.
+    stop: LifecycleOperation | None = None
 
 
-@dataclass(slots=True)
 class RuntimeServices:
-    """Own long-lived services and their startup/shutdown order.
+    """Build every long-lived service, and own their start-up and shutdown order."""
 
-    This holds *what services exist*; :func:`build_runtime` holds *how the
-    production ones are wired*. Tests construct this directly with fakes
-    instead of threading overrides through a constructor.
-    """
-
-    app_settings: Settings
-    database: Database
-    auth: AuthService
-    redactor: Redactor
-    scheduler: SchedulerService
-    websockets: ConnectionManager
-    events: EventPublisher
-    background_jobs: BackgroundJobRegistry
-    image_workers: ImageWorkers
-    asset_storage: AssetStorage
-    tmdb: TMDBClient
-    mediux: MediuxClient
-    youtube: YouTubeResolver
-    provider_registry: ProviderRegistry
-    art_matcher: ArtMatcher
-    proxy_clients: ProxyClientManager
-    downloads: DownloadQueue
-    download_runner: DownloadRunner
-    sync: SyncEngine
-    backups: BackupService
-    assets: AssetsService
-    catalog: CatalogService
-    #: Keeps assets' needs and collections' places in step with their inputs.
-    needs: AssetNeeds
-    art: ArtService
-    art_sets: ArtSets
-    remover: AssetRemover
-    library: LibraryService
-    audit: AuditService
-    collections: CollectionsService
-    themes: ThemesService
-    tmdb_items: TmdbItemsService
-    renamer: RenamerService
-    stats: StatsService
-    notifier: RunNotifier
-    notifications: NotificationSettings
-    config_dir: Path
-    connectivity_probe: Callable[
-        [ProviderRegistry, TMDBClient], Awaitable[ConnectivityStatusResponse]
-    ] = get_service_status
-
-    _ping_task: asyncio.Task[None] | None = field(default=None, init=False)
-    _connectivity_task: asyncio.Task[None] | None = field(default=None, init=False)
-    _started: set[str] = field(default_factory=set[str], init=False)
-    _shutdown_task: asyncio.Task[None] | None = field(default=None, init=False)
-    _shutdown_errors: list[str] = field(default_factory=list[str], init=False)
-    _announcements: set[asyncio.Task[None]] = field(
-        default_factory=set[asyncio.Task[None]], init=False
-    )
+    _ping_task: asyncio.Task[None] | None = None
+    _connectivity_task: asyncio.Task[None] | None = None
+    _shutdown_task: asyncio.Task[None] | None = None
     #: The shutdown step under way, which a teardown that overruns names.
-    _stopping: str | None = field(default=None, init=False)
+    _stopping: str | None = None
 
-    @property
-    def job_slots(self) -> dict[JobKind, ManagedBackgroundJob]:
-        """Every job slot, by the kind of job it runs."""
-        slots = [
-            self.sync.job,
-            *self.background_jobs.values(),
-            self.catalog.job,
-            self.backups.job,
-        ]
-        return {slot.kind: slot for slot in slots}
+    def __init__(
+        self,
+        app_settings: Settings,
+        *,
+        database: Database | None = None,
+        config_dir: Path | None = None,
+        events: EventPublisher | None = None,
+        provider_registry: ProviderRegistry | None = None,
+        downloads: DownloadQueue | None = None,
+        youtube: YouTubeResolver | None = None,
+        mediux: MediuxClient | None = None,
+    ) -> None:
+        """Wire the production services; a collaborator given replaces its own."""
+        self._started = set[str]()
+        self._shutdown_errors = list[str]()
+        self.app_settings = app_settings
+        self.config_dir = config_dir or app_settings.OVERTURE_CONFIG_DIR
+        self.database = database or Database(database_url(self.config_dir))
+        # A service only others hold stays a local.
+
+        # Infrastructure: events, storage, images and the clients of outside services.
+        self.websockets = ConnectionManager()
+        self.notifier = RunNotifier(app_config=app_settings, database=self.database)
+        self.events: EventPublisher = events or NotifyingPublisher(
+            self.websockets, self.notifier
+        )
+        self.image_workers = ImageWorkers(app_settings.IMAGE_WORKERS)
+        self.asset_storage = AssetStorage(app_config=app_settings)
+        image_cache = ImageCache(
+            image_cache_path(self.config_dir),
+            uploads_path(self.config_dir),
+            workers=self.image_workers,
+        )
+        local_assets = LocalAssets(
+            asset_storage=self.asset_storage,
+            image_workers=self.image_workers,
+            image_cache=image_cache,
+            database=self.database,
+            publisher=self.events,
+        )
+        self.tmdb = TMDBClient(app_config=app_settings)
+        self.mediux = mediux or MediuxClient(app_version=APP_VERSION)
+        self.youtube = youtube or YouTubeResolver(
+            self.config_dir,
+            download_workers=app_settings.THEME_DOWNLOAD_WORKERS,
+            cookies_file=app_settings.youtube_cookies_file,
+        )
+        self.provider_registry = provider_registry or ProviderRegistry(
+            app_config=app_settings
+        )
+        self.images = RemoteImages(self.provider_registry)
+        self.jobs = Jobs(self.events, database=self.database)
+        self.scheduler = SchedulerService(app_config=app_settings)
+
+        # Art primitives: finding, choosing, storing and removing artwork.
+        candidates = ArtCandidates(
+            database=self.database,
+            provider_registry=self.provider_registry,
+            tmdb_client=self.tmdb,
+            mediux=self.mediux,
+            app_config=app_settings,
+        )
+        self.art_matcher = ArtMatcher(
+            database=self.database,
+            image_workers=self.image_workers,
+            local_assets=local_assets,
+            provider_registry=self.provider_registry,
+            candidates=candidates,
+            images=self.images,
+            # Twice the image workers keeps the process pool fed while one batch is
+            # still downloading, without flooding the image hosts.
+            compare_concurrency=max(2, app_settings.IMAGE_WORKERS * 2),
+        )
+        self.remover = AssetRemover(
+            asset_storage=self.asset_storage,
+            provider_registry=self.provider_registry,
+            database=self.database,
+        )
+        delivery = CollectionDelivery(
+            provider_registry=self.provider_registry,
+            publisher=self.events,
+            database=self.database,
+        )
+        server_copies = ServerCopies(
+            image_workers=self.image_workers,
+            images=self.images,
+            image_cache=image_cache,
+            config_dir=self.config_dir,
+        )
+        art_selector = ArtSelector(
+            app_config=app_settings,
+            database=self.database,
+            images=self.images,
+            image_cache=image_cache,
+        )
+        self.downloads = downloads or DownloadQueue(publisher=self.events)
+        self.collection_art = CollectionArtService(
+            database=self.database,
+            asset_locks=self.asset_storage.asset_locks,
+            matcher=self.art_matcher,
+            image_workers=self.image_workers,
+            publisher=self.events,
+            provider_registry=self.provider_registry,
+            candidates=candidates,
+            image_cache=image_cache,
+            selector=art_selector,
+            remover=self.remover,
+            server_copies=server_copies,
+            delivery=delivery,
+            downloads=self.downloads,
+        )
+
+        # Feature services.
+        download_themes = DownloadThemeHandler(
+            youtube_resolver=self.youtube,
+            delivery=delivery,
+            asset_locks=self.asset_storage.asset_locks,
+            database=self.database,
+        )
+        self.download_runner = DownloadRunner(
+            queue=self.downloads,
+            art_handler=DownloadArtHandler(
+                asset_storage=self.asset_storage,
+                image_cache=image_cache,
+                images=self.images,
+                app_config=app_settings,
+                database=self.database,
+            ),
+            fetch_collection_art=partial(self.collection_art.fetch, wait=True),
+            delivery=delivery,
+            theme_handler=download_themes,
+            provider_registry=self.provider_registry,
+            publisher=self.events,
+            asset_locks=self.asset_storage.asset_locks,
+            app_config=app_settings,
+            database=self.database,
+        )
+        self.backups = BackupService(
+            scheduler=self.scheduler,
+            jobs=self.jobs,
+            store=BackupStore(
+                database_path(self.config_dir),
+                self.config_dir / "backups",
+                timezone=app_settings.tzinfo,
+            ),
+            image_cache=image_cache,
+            app_config=app_settings,
+            database=self.database,
+        )
+        self.themes = ThemesService(
+            database=self.database,
+            asset_storage=self.asset_storage,
+            downloads=self.downloads,
+            publisher=self.events,
+            youtube_resolver=self.youtube,
+            remover=self.remover,
+        )
+        self.art = ArtService(
+            database=self.database,
+            asset_storage=self.asset_storage,
+            matcher=self.art_matcher,
+            downloads=self.downloads,
+            publisher=self.events,
+            candidates=candidates,
+            image_cache=image_cache,
+            selector=art_selector,
+            remover=self.remover,
+            local_assets=local_assets,
+        )
+        self.needs = AssetNeeds(
+            database=self.database, provider_registry=self.provider_registry
+        )
+        self.collections = CollectionsService(
+            needs=self.needs,
+            tmdb=self.tmdb,
+            mdblist=MDBListClient(app_config=app_settings),
+            art=self.collection_art,
+            remover=self.remover,
+            database=self.database,
+            provider_registry=self.provider_registry,
+            publisher=self.events,
+            downloads=self.downloads,
+            asset_locks=self.asset_storage.asset_locks,
+            images=self.images,
+            app_config=app_settings,
+        )
+        self.catalog = CatalogService(
+            scheduler=self.scheduler,
+            jobs=self.jobs,
+            publisher=self.events,
+            app_config=app_settings,
+            database=self.database,
+            config_dir=self.config_dir,
+            needs=self.needs,
+            app_version=APP_VERSION,
+        )
+
+        self.tmdb_items = TmdbItemsService(
+            app_config=app_settings,
+            database=self.database,
+            tmdb_client=self.tmdb,
+            art=self.art,
+            art_selector=art_selector,
+            themes=self.themes,
+            downloads=self.downloads,
+            asset_locks=self.asset_storage.asset_locks,
+            publisher=self.events,
+            catalog=self.catalog.browser,
+        )
+        self.auth = AuthService(app_settings, self.database)
+        self.sync = SyncEngine(
+            tmdb_client=self.tmdb,
+            jobs=self.jobs,
+            app_config=app_settings,
+            database=self.database,
+            downloads=self.downloads,
+            asset_locks=self.asset_storage.asset_locks,
+            provider_registry=self.provider_registry,
+            publisher=self.events,
+            local_assets=local_assets,
+            config_dir=self.config_dir,
+            groups=self.collections.groups,
+            server_copies=server_copies,
+        )
+        self.assets = AssetsService(
+            jobs=self.jobs,
+            runs=AssetRuns(
+                downloads=self.downloads,
+                asset_locks=self.asset_storage.asset_locks,
+                provider_registry=self.provider_registry,
+                local_assets=local_assets,
+                art_matcher=self.art_matcher,
+                collection_art=self.collection_art,
+                candidates=candidates,
+                youtube_resolver=self.youtube,
+                app_config=app_settings,
+                database=self.database,
+            ),
+        )
+        self.schedules = NamedSchedules(
+            {
+                ScheduleKind.ASSETS: self.assets.run_schedule,
+                ScheduleKind.SYNC: self.sync.run_schedule,
+            },
+            provider_registry=self.provider_registry,
+            scheduler=self.scheduler,
+            publisher=self.events,
+            database=self.database,
+        )
+        self.art_sets = ArtSets(
+            database=self.database,
+            mediux=self.mediux,
+            art=self.art,
+            collection_art=self.collection_art,
+            tmdb_items=self.tmdb_items,
+        )
+        self.library = LibraryService(
+            database=self.database,
+            downloads=self.downloads,
+            publisher=self.events,
+            asset_storage=self.asset_storage,
+            image_cache=image_cache,
+            provider_registry=self.provider_registry,
+            images=self.images,
+        )
+        self.removals = AssetRemovals(
+            art=self.art,
+            themes=self.themes,
+            collection_art=self.collection_art,
+            collection_themes=self.collections.themes,
+        )
+        self.audit = AuditService(
+            jobs=self.jobs,
+            context=AuditContext(
+                provider_registry=self.provider_registry,
+                local_assets=local_assets,
+                server_copies=server_copies,
+                database=self.database,
+                collection_art=self.collection_art,
+                theme_handler=download_themes,
+                publisher=self.events,
+            ),
+            app_config=app_settings,
+        )
+        self.renamer = RenamerService(
+            jobs=self.jobs,
+            publisher=self.events,
+            app_config=app_settings,
+            local_assets=local_assets,
+            provider_registry=self.provider_registry,
+            database=self.database,
+        )
+        self.stats = StatsService(
+            database=self.database,
+            backups=self.backups,
+            image_cache=image_cache,
+            collections=self.collections.reader,
+        )
+        self.notifications = NotificationSettings(
+            database=self.database, notifier=self.notifier
+        )
 
     def server_listing(self) -> ServerListing:
         """Return what the media servers offer: their libraries and web links."""
@@ -196,12 +431,12 @@ class RuntimeServices:
 
     def job_snapshots(self) -> JobSnapshots:
         """Return what clients read and clear of the job slots' runs."""
-        return JobSnapshots(job_slots=self.job_slots, database=self.database)
+        return JobSnapshots(jobs=self.jobs, database=self.database)
 
     def realtime_snapshot(self) -> RealtimeSnapshotBuilder:
         """Return a builder of one realtime snapshot from the live services."""
         return RealtimeSnapshotBuilder(
-            jobs=tuple(self.job_slots.values()),
+            jobs=self.jobs,
             provider_registry=self.provider_registry,
             app_version=APP_VERSION,
             timezone=self.app_settings.TZ,
@@ -215,18 +450,10 @@ class RuntimeServices:
             LifecycleService(
                 "downloads", self.download_runner.start, self.download_runner.stop
             ),
-            LifecycleService("sync", self.sync.start, self.sync.stop),
+            LifecycleService("jobs", self.jobs.resume, self.jobs.stop),
             LifecycleService("backups", self.backups.start, self.backups.stop),
-            LifecycleService(
-                "asset schedules",
-                self.assets.start,
-                self.assets.stop,
-            ),
-            LifecycleService(
-                "catalog",
-                self.catalog.start,
-                self.catalog.stop,
-            ),
+            LifecycleService("schedules", self.schedules.start, self.schedules.stop),
+            LifecycleService("catalog", self.catalog.start),
             LifecycleService("scheduler", self.scheduler.start, self.scheduler.stop),
         )
 
@@ -266,7 +493,6 @@ class RuntimeServices:
                 "your instance open to anyone who can reach its port. Never expose an "
                 "unprotected instance to the internet."
             )
-        self._ensure_config_dir()
 
         await owned_thread(clean_abandoned_operations, self.config_dir)
         faulthandler.enable()
@@ -275,15 +501,6 @@ class RuntimeServices:
             database=self.database, provider_registry=self.provider_registry
         ).reconcile()
         await self.needs.apply_all()
-        await interrupt_unfinished(self.database)
-        runs = await latest_runs(self.database)
-        for kind, job in self.job_slots.items():
-            if latest := runs.get(kind):
-                job.remember(
-                    latest.event,
-                    event_model(latest.event, latest.summary, JobEnvelope),
-                )
-
         for service in self._lifecycle():
             self._started.add(service.name)
             result = service.start()
@@ -314,29 +531,12 @@ class RuntimeServices:
             raise TimeoutError("Application teardown incomplete")
         self._shutdown_task.result()
 
-    def _announce_media_server(
-        self, server: MediaServerConfig, health: MediaServerHealth
-    ) -> None:
+    def _announce_media_server(self, provider: Provider) -> None:
         """Tell clients a media server went down or came back."""
-        # Shutting down closes the sockets a broadcast would reach.
+        # Shutting down closes the sockets an event would reach.
         if self._shutdown_task is not None:
             return
-        server_id = next(
-            provider.server_id
-            for provider in self.provider_registry.providers()
-            if provider.server.key == server.key
-        )
-        task = asyncio.create_task(
-            self.events.broadcast(
-                "media-server.status",
-                media_server_status(server_id, server.title, health).model_dump(
-                    mode="json"
-                ),
-            )
-        )
-        self._announcements.add(task)
-        task.add_done_callback(self._announcements.discard)
-        task.add_done_callback(self._observe_task)
+        self.events.publish("media-server.status", media_server_status(provider))
 
     @staticmethod
     def _observe_task(task: asyncio.Task[None]) -> None:
@@ -350,16 +550,12 @@ class RuntimeServices:
         await self._cancel_background_task(
             "connectivity check", self._connectivity_task
         )
-        for announcement in list(self._announcements):
-            await self._cancel_background_task(
-                "media server announcement", announcement
-            )
         await self._shutdown_step("scheduler", self.scheduler.stop)
         self._started.discard("scheduler")
-        await self._shutdown_step("background jobs", self.background_jobs.stop)
         for service in reversed(self._lifecycle()):
             if service.name in self._started:
-                await self._shutdown_step(service.name, service.stop)
+                if service.stop is not None:
+                    await self._shutdown_step(service.name, service.stop)
                 self._started.discard(service.name)
         await self._shutdown_step("collection sources", self.collections.close)
         await self._shutdown_step("notifications", self.notifier.close)
@@ -367,7 +563,7 @@ class RuntimeServices:
         await self._shutdown_step("authentication", self.auth.close)
         await self._shutdown_step("art matcher", self.art_matcher.close)
         await self._shutdown_step("provider registry", self.provider_registry.close)
-        await self._shutdown_step("proxy clients", self.proxy_clients.close)
+        await self._shutdown_step("image clients", self.images.close)
         await self._shutdown_step("tmdb client", self.tmdb.close)
         await self._shutdown_step("Mediux client", self.mediux.close)
         await self._shutdown_step("image workers", self.image_workers.close)
@@ -418,13 +614,11 @@ class RuntimeServices:
     async def readiness_checks(self) -> dict[str, bool]:
         """Return dependency readiness checks for authenticated traffic."""
         checks = {
-            "config": True,
             "database": False,
             "theme_runtime": theme_runtime_available(),
             "downloads": self.download_runner.healthy,
             "image_workers": self.image_workers.healthy,
-            "asset_schedules": self.assets.healthy,
-            "sync_schedules": self.sync.schedules.healthy,
+            "schedules": self.schedules.healthy,
             "scheduler": self.scheduler.running,
             "websocket_ping": self._ping_task is not None
             and not self._ping_task.done(),
@@ -439,24 +633,10 @@ class RuntimeServices:
             logger.warning("Readiness check could not reach the database: %s", exc)
         return checks
 
-    def _ensure_config_dir(self) -> None:
-        """Create and validate the persistent config directory."""
-        try:
-            self.config_dir.mkdir(parents=True, exist_ok=True)
-        except OSError as exc:
-            raise RuntimeError(
-                f"Could not create persistent config directory {self.config_dir}"
-            ) from exc
-        if not self.config_dir.is_dir() or not os.access(self.config_dir, os.W_OK):
-            raise RuntimeError(
-                f"Persistent config directory {self.config_dir} is not writable "
-                f"by {process_owner()}"
-            )
-
     async def _log_connectivity(self) -> None:
         """Report once, after startup, which external services answer."""
         config = self.app_settings
-        status = await self.connectivity_probe(self.provider_registry, self.tmdb)
+        status = await self.settings_service().connectivity()
         # Without a media server, its health stays unknown and no notice shows.
         services = {
             provider.server.title: (
@@ -475,307 +655,3 @@ class RuntimeServices:
                 logger.info("Connected to %s", name)
             else:
                 logger.warning("%s is not reachable; check %s", name, settings)
-
-
-def build_runtime(
-    *,
-    app_settings: Settings | None = None,
-    database: Database | None = None,
-    config_dir: Path | None = None,
-) -> RuntimeServices:
-    """Construct the production runtime with its real service wiring."""
-    app_config = (
-        app_settings if app_settings is not None else load_configuration(Settings)
-    )
-    config_dir = (
-        config_dir if config_dir is not None else app_config.OVERTURE_CONFIG_DIR
-    )
-    database = database if database is not None else Database(database_url(config_dir))
-    # A local names a service more than one other takes; a service only the
-    # runtime holds is built where it is handed over.
-
-    # Infrastructure: events, storage, images and the clients of outside services.
-    websockets = ConnectionManager()
-    notifier = RunNotifier(app_config=app_config, database=database)
-    events: EventPublisher = NotifyingPublisher(
-        WebSocketEventEmitter(websockets), notifier
-    )
-    image_workers = ImageWorkers(app_config.IMAGE_WORKERS)
-    asset_storage = AssetStorage(app_config=app_config)
-    image_cache = ImageCache(
-        image_cache_path(config_dir), uploads_path(config_dir), workers=image_workers
-    )
-    local_assets = LocalAssets(
-        asset_storage=asset_storage,
-        image_workers=image_workers,
-        image_cache=image_cache,
-        database=database,
-        publisher=events,
-    )
-    tmdb = TMDBClient(app_config=app_config)
-    mediux = MediuxClient(app_version=APP_VERSION)
-    youtube = YouTubeResolver(
-        config_dir,
-        download_workers=app_config.THEME_DOWNLOAD_WORKERS,
-        cookies_file=app_config.youtube_cookies_file,
-    )
-    proxy_clients = ProxyClientManager(app_config=app_config)
-    provider_registry = ProviderRegistry(app_config=app_config)
-    background_jobs = BackgroundJobRegistry(events, database=database)
-    scheduler = SchedulerService(app_config=app_config)
-
-    # Art primitives: finding, choosing, storing and removing artwork.
-    candidates = ArtCandidates(
-        database=database,
-        provider_registry=provider_registry,
-        tmdb_client=tmdb,
-        mediux=mediux,
-        app_config=app_config,
-    )
-    art_matcher = ArtMatcher(
-        app_config=app_config,
-        database=database,
-        image_workers=image_workers,
-        local_assets=local_assets,
-        provider_registry=provider_registry,
-        candidates=candidates,
-        image_clients=proxy_clients,
-        # Twice the image workers keeps the process pool fed while one batch is
-        # still downloading, without flooding the image hosts.
-        compare_concurrency=max(2, app_config.IMAGE_WORKERS * 2),
-    )
-    remover = AssetRemover(
-        asset_storage=asset_storage,
-        provider_registry=provider_registry,
-        database=database,
-    )
-    art_uploads = ArtUploads(image_cache=image_cache, image_workers=image_workers)
-    server_copies = ServerCopies(
-        image_workers=image_workers,
-        image_clients=proxy_clients,
-        uploads=art_uploads,
-        config_dir=config_dir,
-    )
-    art_selector = ArtSelector(
-        app_config=app_config,
-        database=database,
-        provider_registry=provider_registry,
-        image_clients=proxy_clients,
-        uploads=art_uploads,
-    )
-    collection_art = CollectionArtService(
-        app_config=app_config,
-        database=database,
-        asset_locks=asset_storage.asset_locks,
-        matcher=art_matcher,
-        image_workers=image_workers,
-        publisher=events,
-        provider_registry=provider_registry,
-        candidates=candidates,
-        image_clients=proxy_clients,
-        image_cache=image_cache,
-        selector=art_selector,
-        uploads=art_uploads,
-        remover=remover,
-        server_copies=server_copies,
-    )
-
-    # Feature services.
-    download_events = DownloadEventPublisher(events)
-    downloads = DownloadQueue(events=download_events, database=database)
-    download_themes = DownloadThemeHandler(
-        asset_storage=asset_storage,
-        youtube_resolver=youtube,
-        database=database,
-    )
-    download_runner = DownloadRunner(
-        queue=downloads,
-        art_handler=DownloadArtHandler(
-            provider_registry=provider_registry,
-            asset_storage=asset_storage,
-            image_cache=image_cache,
-            image_workers=image_workers,
-            image_clients=proxy_clients,
-            app_config=app_config,
-            database=database,
-        ),
-        collection_art=collection_art,
-        theme_handler=download_themes,
-        provider_registry=provider_registry,
-        events=download_events,
-        publisher=events,
-        asset_locks=asset_storage.asset_locks,
-        app_config=app_config,
-        database=database,
-    )
-    backups = BackupService(
-        scheduler=scheduler,
-        publisher=events,
-        store=BackupStore(
-            database_path(config_dir),
-            config_dir / "backups",
-            timezone=app_config.tzinfo,
-        ),
-        image_cache=image_cache,
-        app_config=app_config,
-        database=database,
-    )
-    themes = ThemesService(
-        database=database,
-        asset_storage=asset_storage,
-        downloads=downloads,
-        publisher=events,
-        youtube_resolver=youtube,
-        remover=remover,
-    )
-    art = ArtService(
-        database=database,
-        asset_storage=asset_storage,
-        matcher=art_matcher,
-        downloads=downloads,
-        publisher=events,
-        candidates=candidates,
-        uploads=art_uploads,
-        selector=art_selector,
-        collections=collection_art,
-        remover=remover,
-        local_assets=local_assets,
-    )
-    needs = AssetNeeds(database=database, provider_registry=provider_registry)
-    collections = CollectionsService(
-        needs=needs,
-        tmdb=tmdb,
-        mdblist=MDBListClient(app_config=app_config),
-        art=collection_art,
-        remover=remover,
-        database=database,
-        provider_registry=provider_registry,
-        publisher=events,
-        downloads=downloads,
-        asset_locks=asset_storage.asset_locks,
-        proxy_clients=proxy_clients,
-        app_config=app_config,
-    )
-    catalog = CatalogService(
-        scheduler=scheduler,
-        publisher=events,
-        app_config=app_config,
-        database=database,
-        config_dir=config_dir,
-        needs=needs,
-        app_version=APP_VERSION,
-    )
-
-    tmdb_items = TmdbItemsService(
-        app_config=app_config,
-        database=database,
-        tmdb_client=tmdb,
-        art=art,
-        themes=themes,
-        downloads=downloads,
-        asset_locks=asset_storage.asset_locks,
-        publisher=events,
-        catalog=catalog.browser,
-    )
-    return RuntimeServices(
-        notifier=notifier,
-        notifications=NotificationSettings(database=database, notifier=notifier),
-        app_settings=app_config,
-        database=database,
-        auth=AuthService(app_config, database),
-        redactor=Redactor(app_config.secret_values()),
-        config_dir=config_dir,
-        scheduler=scheduler,
-        websockets=websockets,
-        events=events,
-        background_jobs=background_jobs,
-        image_workers=image_workers,
-        asset_storage=asset_storage,
-        tmdb=tmdb,
-        mediux=mediux,
-        youtube=youtube,
-        provider_registry=provider_registry,
-        art_matcher=art_matcher,
-        proxy_clients=proxy_clients,
-        downloads=downloads,
-        download_runner=download_runner,
-        sync=SyncEngine(
-            tmdb_client=tmdb,
-            library_gate=background_jobs.library_gate,
-            app_config=app_config,
-            database=database,
-            downloads=downloads,
-            asset_locks=asset_storage.asset_locks,
-            provider_registry=provider_registry,
-            scheduler=scheduler,
-            publisher=events,
-            local_assets=local_assets,
-            config_dir=config_dir,
-            groups=collections.groups,
-            server_copies=server_copies,
-        ),
-        backups=backups,
-        assets=AssetsService(
-            background_jobs=background_jobs,
-            downloads=downloads,
-            asset_locks=asset_storage.asset_locks,
-            provider_registry=provider_registry,
-            art_matcher=art_matcher,
-            art=collection_art,
-            candidates=candidates,
-            youtube_resolver=youtube,
-            scheduler=scheduler,
-            publisher=events,
-            app_config=app_config,
-            local_assets=local_assets,
-            database=database,
-        ),
-        catalog=catalog,
-        art=art,
-        art_sets=ArtSets(
-            database=database, mediux=mediux, art=art, tmdb_items=tmdb_items
-        ),
-        remover=remover,
-        library=LibraryService(
-            database=database,
-            downloads=downloads,
-            publisher=events,
-            asset_storage=asset_storage,
-            image_cache=image_cache,
-            provider_registry=provider_registry,
-            proxy_clients=proxy_clients,
-            art=art,
-            themes=themes,
-            remover=remover,
-        ),
-        audit=AuditService(
-            background_jobs=background_jobs,
-            provider_registry=provider_registry,
-            local_assets=local_assets,
-            image_workers=image_workers,
-            publisher=events,
-            database=database,
-            collection_art=collection_art,
-            server_copies=server_copies,
-            theme_handler=download_themes,
-            app_config=app_config,
-        ),
-        collections=collections,
-        themes=themes,
-        tmdb_items=tmdb_items,
-        renamer=RenamerService(
-            background_jobs=background_jobs,
-            publisher=events,
-            app_config=app_config,
-            local_assets=local_assets,
-            provider_registry=provider_registry,
-            database=database,
-        ),
-        stats=StatsService(
-            database=database,
-            backups=backups,
-            image_cache=image_cache,
-            collections=collections.reader,
-        ),
-        needs=needs,
-    )

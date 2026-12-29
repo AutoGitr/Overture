@@ -1,634 +1,323 @@
-import { toLibrarySummary } from "../../../lib/rest/mediaItemSummary";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { listItemsOptions } from "../../../generated/rest/@tanstack/svelte-query.gen";
+import type { AppSettingsRead } from "../../../generated/rest/types.gen";
+import {
+  AUTO_ADVANCE_DELAY_MS,
+  advance,
+  beginAutoAdvance,
+  openStored,
+  preloadNext,
+} from "../../../lib/features/autoAdvance";
 import { queryClient } from "../../../lib/rest/queryClient";
 import {
-  goToItemArt,
-  goToItemThemes,
-  goToSeason,
+  goToCatalogEntry,
+  goToCollection,
+  goToItem,
+  navigate,
   route,
-  goToItemView,
 } from "../../../lib/router/routes";
 import { settingsState } from "../../../lib/stores/settingsState.svelte";
-import { sidebarState } from "../../../lib/stores/sidebarState.svelte";
-import {
-  advanceToNextItem,
-  beginAutoAdvance,
-  cancelPendingAutoAdvance,
-  computeNextArtworkTarget,
-  computeNextThemeTarget,
-  handleArtworkSelectionAdvance,
-  handleThemeSelectionAdvance,
-  preloadNextItem,
-  scheduleAutoAdvance,
-  type AutoAdvanceSettings,
-  handleFirstSelectionAdvance,
-} from "../../../lib/features/autoAdvance";
-import { appSettings, assetFile, mediaItem, season, withAsset } from "../../helpers/fixtures";
+import { sidebarState, type AdvanceRecord } from "../../../lib/stores/sidebarState.svelte";
+import type { Slot } from "../../../lib/utils/artTypes";
+import { appSettings, mediaItem } from "../../helpers/fixtures";
 import { showInSidebar } from "../../helpers/sidebar";
 
-const { preloadImages } = vi.hoisted(() => ({ preloadImages: vi.fn() }));
-vi.mock("../../../lib/utils/sidebar/imagePreload", () => ({ preloadImages }));
-const { prefetchItemPage } = vi.hoisted(() => ({ prefetchItemPage: vi.fn() }));
-const { started } = vi.hoisted(() => ({ started: { navigations: 0 } }));
-vi.mock("../../../lib/features/itemPrefetch", () => ({ prefetchItemPage }));
+const TITLE_SLOTS: Slot[] = ["poster", "background", "theme"];
 
-vi.mock("../../../lib/router/routes", () => {
-  const shown = { pathname: "/movies/100-current/art/poster" };
+/** What auto-advance opened, as "key slot". */
+let opened: string[] = [];
+
+/** A row that notes being opened; *done* names its complete slots. */
+function row(key: string, done: Slot[] = [], slots = TITLE_SLOTS): AdvanceRecord {
   return {
-    goToItemArt: vi.fn(),
-    goToItemThemes: vi.fn(),
-    goToItemView: vi.fn(),
-    goToSeason: vi.fn(),
-    routedItemView: () => ({ mode: "art", artSubTab: "poster", drillSeasonNum: null }),
-    route: shown,
-    navigationCount: () => started.navigations,
-    routeScope: () => ({ source: "library", tab: "movie", mode: "items" }),
-    routedItem: () => {
-      const id = /^\/\w+\/(\d+)-/.exec(shown.pathname)?.[1];
-      return id ? { kind: "item", id: Number(id) } : null;
+    key,
+    slots: slots.map((slot) => ({ slot, complete: done.includes(slot) })),
+    open(slot) {
+      opened.push(`${key} ${slot}`);
     },
-    routedItemId: () => Number(/^\/\w+\/(\d+)-/.exec(shown.pathname)?.[1]),
-    routedCollectionId: () => null,
-    routedCatalogEntry: () => null,
   };
-});
-
-const baseSettings: AutoAdvanceSettings = {
-  workflow: "art_and_themes",
-  auto_advance: "slots_and_items",
-  auto_advance_skip_completed: false,
-};
-const current = mediaItem({ id: 100 });
-// Completeness is reported by the backend, which owns the rules.
-const complete = mediaItem({
-  id: 200,
-  art_status: "complete",
-  assets: {
-    poster: { status: "complete" },
-    background: { status: "complete" },
-    theme: { status: "complete" },
-  },
-});
-const s1 = season({ id: 10, season_num: 1 });
-const s2 = season({ id: 20, season_num: 2 });
-const completedSeason = season({ ...s2, poster: { status: "complete" } });
-
-function setLibrary(items: ReturnType<typeof mediaItem>[]) {
-  queryClient.setQueryData(listItemsOptions().queryKey, {
-    items: items.map(toLibrarySummary),
-    total: items.length,
-  });
-  showInSidebar({
-    current: { type: "movie", itemIds: [current.id, ...items.map((item) => item.id)] },
-  });
 }
 
-beforeEach(() => {
+function configure(settings: Partial<AppSettingsRead> = {}) {
+  settingsState.load(
+    appSettings({
+      workflow: "art_and_themes",
+      auto_advance: "slots_and_items",
+      auto_advance_skip_completed: false,
+      ...settings,
+    }),
+  );
+}
+
+/** Save *slot* of *page*, wait out the delay and return what opened. */
+async function save(slot: Slot, page: AdvanceRecord, context = beginAutoAdvance()) {
+  await advance(context, slot, () => page);
+  await vi.advanceTimersByTimeAsync(AUTO_ADVANCE_DELAY_MS);
+  return opened;
+}
+
+beforeEach(async () => {
+  opened = [];
   queryClient.clear();
-  showInSidebar({ current: null });
-  sidebarState.walk = null;
-  sidebarState.listed = null;
-  settingsState.load(appSettings(baseSettings));
-  route.pathname = "/movies/100-current/art/poster";
+  configure();
+  await navigate("/movies/:itemSlug", { params: { itemSlug: "1-first" }, replace: true });
+  vi.useFakeTimers();
 });
 
 afterEach(() => {
-  cancelPendingAutoAdvance();
+  sidebarState.listed = null;
+  sidebarState.searched = null;
   settingsState.reset();
 });
 
-describe("artwork workflow", () => {
-  const options = {
-    item: current,
-    artType: "poster" as const,
-    seasonId: null,
-    seasons: [],
-    settings: baseSettings,
-  };
+describe("the next slot", () => {
+  const show: Slot[] = ["poster", "background", "season:1", "season:2", "theme"];
 
-  it("advances poster to background", () => {
-    expect(computeNextArtworkTarget(options)).toEqual({ type: "art", subtab: "background" });
-  });
-
-  it("does not advance between slots when that option is disabled", () => {
-    expect(
-      computeNextArtworkTarget({
-        ...options,
-        settings: { ...baseSettings, auto_advance: "off" },
-      }),
-    ).toBeNull();
-  });
-
-  it.each([
-    ["art", { type: "next_item" }],
-    ["art_and_themes", { type: "theme" }],
-    ["themes", null],
-  ] as const)("finishes artwork according to the %s workflow", (workflow, target) => {
-    expect(
-      computeNextArtworkTarget({
-        ...options,
-        artType: "background",
-        settings: { ...baseSettings, workflow },
-      }),
-    ).toEqual(target);
-  });
-
-  it("skips a complete background and theme", () => {
-    expect(
-      computeNextArtworkTarget({
-        ...options,
-        item: complete,
-        settings: { ...baseSettings, auto_advance_skip_completed: true },
-      }),
-    ).toEqual({ type: "next_item" });
-  });
-
-  it("visits seasons in season order", () => {
-    const specials = season({ id: 5, season_num: 0 });
-    expect(
-      computeNextArtworkTarget({
-        ...options,
-        item: mediaItem({ media_type: "show" }),
-        artType: "background",
-        seasons: [s2, specials, s1],
-      }),
-    ).toEqual({ type: "season", season: specials });
-  });
-
-  it("advances through seasons and then to Themes", () => {
-    const showOptions = {
-      ...options,
-      item: mediaItem({ media_type: "show" }),
-      artType: "season_poster" as const,
-      seasons: [s1, s2],
-    };
-    expect(computeNextArtworkTarget({ ...showOptions, seasonId: s1.id })).toEqual({
-      type: "season",
-      season: s2,
-    });
-    expect(computeNextArtworkTarget({ ...showOptions, seasonId: s2.id })).toEqual({
-      type: "theme",
-    });
-    expect(
-      computeNextArtworkTarget({
-        ...showOptions,
-        seasonId: s2.id,
-        settings: { ...baseSettings, auto_advance: "off" },
-      }),
-    ).toBeNull();
-  });
-
-  it("skips completed remaining seasons", () => {
-    expect(
-      computeNextArtworkTarget({
-        ...options,
-        item: mediaItem({ media_type: "show" }),
-        artType: "season_poster",
-        seasonId: s1.id,
-        seasons: [s1, completedSeason],
-        settings: { ...baseSettings, auto_advance_skip_completed: true },
-      }),
-    ).toEqual({ type: "theme" });
-  });
-
-  it("advances from Themes to the next item only in the item mode", () => {
-    expect(computeNextThemeTarget(baseSettings)).toEqual({ type: "next_item" });
-    expect(computeNextThemeTarget({ ...baseSettings, auto_advance: "slots" })).toBeNull();
-    expect(computeNextThemeTarget({ ...baseSettings, auto_advance: "off" })).toBeNull();
-  });
-
-  it("stops after the item's last slot in the slots mode", () => {
-    const slots = { ...baseSettings, auto_advance: "slots" as const };
-    expect(computeNextArtworkTarget({ ...options, settings: slots })).toEqual({
-      type: "art",
-      subtab: "background",
-    });
-    expect(
-      computeNextArtworkTarget({
-        ...options,
-        artType: "background",
-        settings: { ...slots, workflow: "art" },
-      }),
-    ).toBeNull();
-    expect(
-      computeNextArtworkTarget({
-        ...options,
-        artType: "background",
-        settings: { ...slots, workflow: "art_and_themes" },
-      }),
-    ).toEqual({ type: "theme" });
+  it.each<[string, Partial<AppSettingsRead>, Slot, Slot[], string[]]>([
+    ["the next slot", {}, "poster", [], ["item:1 background"]],
+    ["each season in turn", {}, "season:1", [], ["item:1 season:2"]],
+    ["the theme after the art", {}, "season:2", [], ["item:1 theme"]],
+    ["a complete slot too", {}, "poster", ["background"], ["item:1 background"]],
+    [
+      "the next incomplete slot when complete ones are skipped",
+      { auto_advance_skip_completed: true },
+      "poster",
+      ["background", "season:1"],
+      ["item:1 season:2"],
+    ],
+    ["the next row after the last slot", {}, "theme", [], ["item:2 poster"]],
+    [
+      "the next row after the last art of an art workflow",
+      { workflow: "art" },
+      "season:2",
+      [],
+      ["item:2 poster"],
+    ],
+    [
+      "the next row's theme in a themes workflow",
+      { workflow: "themes" },
+      "theme",
+      [],
+      ["item:2 theme"],
+    ],
+    ["nothing for art in a themes workflow", { workflow: "themes" }, "poster", [], []],
+    [
+      "the next slot when only slots advance",
+      { auto_advance: "slots" },
+      "poster",
+      [],
+      ["item:1 background"],
+    ],
+    [
+      "nothing after the last slot when only slots advance",
+      { auto_advance: "slots" },
+      "theme",
+      [],
+      [],
+    ],
+    ["nothing when auto-advance is off", { auto_advance: "off" }, "poster", [], []],
+    ["nothing after a slot the page does not have", {}, "season:9", [], []],
+  ])("is %s", async (_, settings, slot, done, expected) => {
+    configure(settings);
+    showInSidebar({ records: [row("item:1"), row("item:2")] });
+    expect(await save(slot, row("item:1", done, show))).toEqual(expected);
   });
 });
 
-describe("next item navigation", () => {
-  it.each(["art", "art_and_themes", "themes"] as const)(
-    "uses the %s workflow regardless of the current tab",
-    (workflow) => {
-      route.pathname = `/movies/100-current/${workflow === "themes" ? "art/poster" : "themes"}`;
-      const next = mediaItem({ id: 200 });
-      setLibrary([next]);
-      advanceToNextItem(current, { ...baseSettings, workflow });
-      if (workflow === "themes") {
-        expect(goToItemThemes).toHaveBeenCalledExactlyOnceWith(toLibrarySummary(next));
-      } else {
-        expect(goToItemArt).toHaveBeenCalledExactlyOnceWith(toLibrarySummary(next), {
-          subtab: "poster",
-        });
-      }
-    },
-  );
-
-  it("skips complete art without requiring a theme in the art workflow", () => {
-    const next = mediaItem({ id: 300 });
-    setLibrary([withAsset(complete, "theme", { status: "partial" }), next]);
-    advanceToNextItem(current, {
-      ...baseSettings,
-      workflow: "art",
-      auto_advance_skip_completed: true,
+describe("the next row", () => {
+  it("opens at its first incomplete slot, passing over complete rows", async () => {
+    configure({ auto_advance_skip_completed: true });
+    showInSidebar({
+      records: [row("item:1"), row("item:2", TITLE_SLOTS), row("item:3", ["poster"])],
     });
-    expect(goToItemArt).toHaveBeenCalledExactlyOnceWith(toLibrarySummary(next), {
-      subtab: "poster",
-    });
-    expect(goToItemThemes).not.toHaveBeenCalled();
+    expect(await save("theme", row("item:1"))).toEqual(["item:3 background"]);
   });
 
-  it("stops at the end without wrapping", () => {
-    showInSidebar({ current: { type: "movie", itemIds: [current.id] } });
-    expect(advanceToNextItem(current, baseSettings)).toBe(false);
-    expect(goToItemArt).not.toHaveBeenCalled();
+  it("is none after the last row, or a row the sidebar does not list", async () => {
+    showInSidebar({ records: [row("item:2"), row("item:1")] });
+    expect(await save("theme", row("item:1"))).toEqual([]);
+    expect(await save("theme", row("item:5"))).toEqual([]);
   });
 
-  it("skips complete cached items and lands on the first incomplete slot", () => {
-    const next = {
-      ...withAsset(complete, "background", { status: "missing" }),
-      id: 300,
-      art_status: "partial" as const,
-    };
-    setLibrary([complete, next]);
-    expect(advanceToNextItem(current, { ...baseSettings, auto_advance_skip_completed: true })).toBe(
-      true,
-    );
-    expect(goToItemArt).toHaveBeenCalledExactlyOnceWith(toLibrarySummary(next), {
-      subtab: "background",
-    });
-  });
-
-  it("opens Themes for an item whose art is complete", () => {
-    const next = withAsset(complete, "theme", { status: "missing" });
-    setLibrary([next]);
-    advanceToNextItem(current, { ...baseSettings, auto_advance_skip_completed: true });
-    expect(goToItemThemes).toHaveBeenCalledExactlyOnceWith(toLibrarySummary(next));
-  });
-
-  it("skips complete themes even if their artwork is missing", () => {
-    route.pathname = "/movies/100-current/themes";
-    const next = mediaItem({ id: 300 });
-    setLibrary([mediaItem({ id: 200, assets: { theme: { status: "complete" } } }), next]);
-    advanceToNextItem(current, {
-      ...baseSettings,
-      workflow: "themes",
-      auto_advance_skip_completed: true,
-    });
-    expect(goToItemThemes).toHaveBeenCalledExactlyOnceWith(toLibrarySummary(next));
-  });
-
-  it.each(["cached", "uncached"])("preserves the themes workflow for %s items", (cache) => {
-    route.pathname = "/movies/100-current/themes";
-    const next = mediaItem({ id: 200 });
-    if (cache === "cached") setLibrary([next]);
-    else showInSidebar({ current: { type: "movie", itemIds: [100, 200] } });
-    advanceToNextItem(current, { ...baseSettings, workflow: "themes" });
-    expect(goToItemThemes).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ id: 200, media_type: "movie" }),
-    );
-  });
-
-  it("uses the list captured before a save changes its filter/order", () => {
-    vi.useFakeTimers();
-    route.pathname = "/movies/100-current/themes";
-    setLibrary([mediaItem({ id: 200 })]);
-    const context = beginAutoAdvance();
-    showInSidebar({ current: { type: "movie", itemIds: [200] } });
-    settingsState.load(
-      appSettings({
-        ...baseSettings,
-        workflow: "themes",
-      }),
-    );
-    handleThemeSelectionAdvance(current, context);
-    vi.advanceTimersByTime(300);
-    expect(goToItemThemes).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 200 }));
-  });
-
-  it("opens a show at its seasons once only they are left", () => {
-    const next = {
-      ...complete,
-      media_type: "show" as const,
-      season_posters_status: "missing" as const,
-      art_status: "partial" as const,
-    };
-    setLibrary([next]);
-    advanceToNextItem(current, { ...baseSettings, auto_advance_skip_completed: true });
-    expect(goToItemArt).toHaveBeenCalledExactlyOnceWith(toLibrarySummary(next), {
-      subtab: "seasons",
-    });
-  });
-
-  it("opens art to improve at its poster when themes are not chosen", () => {
-    const next = { ...complete, art_status: "partial" as const };
-    setLibrary([next]);
-    advanceToNextItem(current, {
-      ...baseSettings,
-      workflow: "art",
-      auto_advance_skip_completed: true,
-    });
-    expect(goToItemArt).toHaveBeenCalledExactlyOnceWith(toLibrarySummary(next), {
-      subtab: "poster",
-    });
+  it("is the TMDB search's while the sidebar shows one", async () => {
+    showInSidebar({ records: [row("item:1"), row("item:2")] });
+    sidebarState.search({ records: [row("item:1"), row("tmdb:movie:3")] });
+    expect(await save("theme", row("item:1"))).toEqual(["tmdb:movie:3 poster"]);
   });
 });
 
 describe("the walk through the sidebar", () => {
+  const [first, second, third] = [row("item:1"), row("item:2"), row("item:3")];
+
   // Sorted by poster shape: saving a poster makes it the right shape, which
-  // moves the item to the end of the list the user is working through.
-  it("keeps the order the item was reached in across its selections", () => {
-    vi.useFakeTimers();
-    setLibrary([mediaItem({ id: 200 }), mediaItem({ id: 300 })]);
+  // moves the title to the end of the list the user is working through.
+  it("keeps the order the title was reached in across its selections and the next title's", async () => {
+    showInSidebar({ records: [first, second, third] });
+    await save("poster", first);
+    showInSidebar({ records: [third, second, first] });
+
+    expect(await save("theme", first)).toEqual(["item:1 background", "item:2 poster"]);
+    await goToItem(mediaItem({ id: 2, title: "Second" }));
+    expect((await save("theme", second)).at(-1)).toBe("item:3 poster");
+  });
+
+  it("starts again from the list shown when a title is opened by hand", async () => {
+    showInSidebar({ records: [first, second, third] });
     beginAutoAdvance();
-    showInSidebar({ current: { type: "movie", itemIds: [200, 300, 100] } });
+    await goToItem(mediaItem({ id: 3, title: "Third" }));
+    showInSidebar({ records: [third, second, first] });
 
-    handleThemeSelectionAdvance(current, beginAutoAdvance());
-    vi.advanceTimersByTime(300);
-
-    expect(goToItemArt).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 200 }), {
-      subtab: "poster",
-    });
+    expect(await save("theme", third)).toEqual(["item:2 poster"]);
   });
 
-  it("goes on from the item it advanced to in the same order", () => {
-    setLibrary([mediaItem({ id: 200 }), mediaItem({ id: 300 })]);
-    const first = beginAutoAdvance();
-    expect(advanceToNextItem(current, baseSettings, first.order)).toBe(true);
-    route.pathname = "/movies/200-next/art/poster";
-    showInSidebar({ current: { type: "movie", itemIds: [300, 100, 200] } });
-
-    expect(beginAutoAdvance().order).toEqual(first.order);
-  });
-
-  it("starts again from the list shown when the item was opened by hand", () => {
-    setLibrary([mediaItem({ id: 200 }), mediaItem({ id: 300 })]);
+  it("starts again when the sidebar's sort or filters change", async () => {
+    showInSidebar({ records: [first, second, third] });
     beginAutoAdvance();
-    route.pathname = "/movies/300-other/art/poster";
-    showInSidebar({ current: { type: "movie", itemIds: [300, 200] } });
+    showInSidebar({ view: "another sort", records: [first, third] });
 
-    expect(beginAutoAdvance().order).toEqual([
-      { kind: "item", id: 300 },
-      { kind: "item", id: 200 },
-    ]);
+    expect(await save("theme", first)).toEqual(["item:3 poster"]);
   });
 
-  it("starts again when the sidebar's sort or filters change", () => {
-    setLibrary([mediaItem({ id: 200 })]);
-    beginAutoAdvance();
-    showInSidebar({ view: "another sort" });
-    showInSidebar({ current: { type: "movie", itemIds: [200, 100] } });
-
-    expect(beginAutoAdvance().order).toEqual([
-      { kind: "item", id: 200 },
-      { kind: "item", id: 100 },
-    ]);
-  });
-
-  it("starts on a page that opens no row of the sidebar", () => {
-    route.pathname = "/settings";
-    beginAutoAdvance();
-    expect(sidebarState.walk?.key).toBeNull();
-  });
-});
-
-describe("asynchronous navigation safety", () => {
-  it("waits for the configured delay", () => {
-    vi.useFakeTimers();
-    const action = vi.fn<() => void>();
-    scheduleAutoAdvance(action, beginAutoAdvance(), 300);
-    vi.advanceTimersByTime(299);
-    expect(action).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(1);
-    expect(action).toHaveBeenCalledOnce();
-  });
-
-  it.each([0, 300])("ignores late responses after leaving the item (delay %s)", (delay) => {
-    vi.useFakeTimers();
-    const context = beginAutoAdvance();
-    route.pathname = "/movies/200-next/art/poster";
-    const action = vi.fn<() => void>();
-    scheduleAutoAdvance(action, context, delay);
-    vi.runAllTimers();
-    expect(action).not.toHaveBeenCalled();
-  });
-
-  it("does not override a manual tab change on the same item", () => {
-    vi.useFakeTimers();
-    const action = vi.fn<() => void>();
-    scheduleAutoAdvance(action, beginAutoAdvance(), 300);
-    route.pathname = "/movies/100-current/themes";
-    vi.runAllTimers();
-    expect(action).not.toHaveBeenCalled();
-  });
-
-  it("does not override a navigation whose page is still loading", () => {
-    vi.useFakeTimers();
-    const action = vi.fn<() => void>();
-    scheduleAutoAdvance(action, beginAutoAdvance(), 300);
-    started.navigations++;
-    vi.runAllTimers();
-    expect(action).not.toHaveBeenCalled();
-  });
-
-  it("invalidates in-flight work even when the user returns to the original route", () => {
-    const context = beginAutoAdvance();
-    cancelPendingAutoAdvance();
-    const action = vi.fn<() => void>();
-    scheduleAutoAdvance(action, context, 0);
-    expect(action).not.toHaveBeenCalled();
-  });
-
-  it("keeps a newer timer when an older response arrives", () => {
-    vi.useFakeTimers();
-    const oldContext = beginAutoAdvance();
-    const currentAction = vi.fn<() => void>();
-    scheduleAutoAdvance(currentAction, beginAutoAdvance(), 300);
-    const oldAction = vi.fn<() => void>();
-    scheduleAutoAdvance(oldAction, oldContext, 0);
-    vi.advanceTimersByTime(300);
-    expect(currentAction).toHaveBeenCalledOnce();
-    expect(oldAction).not.toHaveBeenCalled();
-  });
-
-  it("waits for seasons instead of mistaking a pending query for no seasons", async () => {
-    const show = mediaItem({ id: 100, media_type: "show" });
-    vi.useFakeTimers();
-    settingsState.load(appSettings(baseSettings));
-    const { promise, resolve: resolveSeasons } =
-      Promise.withResolvers<ReturnType<typeof season>[]>();
-    vi.spyOn(queryClient, "query").mockImplementationOnce(async () => promise);
-    const pending = handleArtworkSelectionAdvance({
-      item: show,
-      artType: "background",
-      seasonId: null,
-      context: beginAutoAdvance(),
-    });
-    expect(goToItemThemes).not.toHaveBeenCalled();
-    resolveSeasons([s1]);
-    await pending;
-    vi.advanceTimersByTime(300);
-    expect(goToSeason).toHaveBeenCalledExactlyOnceWith(show, s1);
-  });
-
-  it("stays on a show whose seasons cannot be read, without failing the save", async () => {
-    const show = mediaItem({ id: 100, media_type: "show" });
-    vi.useFakeTimers();
-    settingsState.load(appSettings(baseSettings));
-    vi.spyOn(queryClient, "query").mockRejectedValueOnce(new Error("Seasons failed"));
-
-    await handleArtworkSelectionAdvance({
-      item: show,
-      artType: "background",
-      seasonId: null,
-      context: beginAutoAdvance(),
-    });
-    vi.advanceTimersByTime(300);
-
-    expect(goToSeason).not.toHaveBeenCalled();
-    expect(goToItemThemes).not.toHaveBeenCalled();
-  });
-
-  it("rechecks cancellation after the seasons request finishes", async () => {
-    const show = mediaItem({ id: 100, media_type: "show" });
-    vi.useFakeTimers();
-    settingsState.load(appSettings(baseSettings));
-    const { promise, resolve: resolveSeasons } =
-      Promise.withResolvers<ReturnType<typeof season>[]>();
-    vi.spyOn(queryClient, "query").mockImplementationOnce(async () => promise);
-    const pending = handleArtworkSelectionAdvance({
-      item: show,
-      artType: "background",
-      seasonId: null,
-      context: beginAutoAdvance(),
-    });
-    cancelPendingAutoAdvance();
-    resolveSeasons([s1]);
-    await pending;
-    vi.advanceTimersByTime(300);
-    expect(goToSeason).not.toHaveBeenCalled();
-  });
-
-  it("runs only the last of two advances scheduled for one selection", () => {
-    vi.useFakeTimers();
-    const context = beginAutoAdvance();
-    const first = vi.fn<() => void>();
-    const last = vi.fn<() => void>();
-    scheduleAutoAdvance(first, context, 300);
-    scheduleAutoAdvance(last, context, 300);
-    vi.runAllTimers();
-    expect(first).not.toHaveBeenCalled();
-    expect(last).toHaveBeenCalledOnce();
-  });
-
-  it("goes from the last artwork to the theme", async () => {
-    vi.useFakeTimers();
-    await handleArtworkSelectionAdvance({
-      item: current,
-      artType: "background",
-      seasonId: null,
-      context: beginAutoAdvance(),
-    });
-    vi.runAllTimers();
-    expect(goToItemThemes).toHaveBeenCalledExactlyOnceWith(current);
-  });
-
-  it("stays after a selection, reading no seasons, while auto-advance is off", async () => {
-    vi.useFakeTimers();
-    settingsState.load(appSettings({ ...baseSettings, auto_advance: "off" }));
-    const query = vi.spyOn(queryClient, "query");
-    setLibrary([mediaItem({ id: 200 })]);
-    await handleArtworkSelectionAdvance({
-      item: mediaItem({ id: 100, media_type: "show" }),
-      artType: "poster",
-      seasonId: null,
-      context: beginAutoAdvance(),
-    });
-    handleThemeSelectionAdvance(current, beginAutoAdvance());
-    vi.runAllTimers();
-    expect(query).not.toHaveBeenCalled();
-    expect(goToItemArt).not.toHaveBeenCalled();
-    expect(goToItemThemes).not.toHaveBeenCalled();
-  });
-
-  it("opens a title's stored item though its seasons cannot be read", async () => {
-    const show = mediaItem({ id: 100, media_type: "show" });
-    vi.spyOn(queryClient, "query").mockRejectedValueOnce(new Error("Seasons failed"));
-    await handleFirstSelectionAdvance(
-      show,
-      { artType: "poster", seasonNum: null },
-      beginAutoAdvance(),
-    );
-    expect(goToItemView).toHaveBeenCalledOnce();
-    expect(goToItemArt).not.toHaveBeenCalled();
-  });
-});
-
-describe("next item preloading", () => {
-  it("fetches the detail images of the item auto-advance would open", () => {
-    const next = mediaItem({
-      id: 300,
-      folder_path: "/movies/Next",
-      assets: { poster: { file: assetFile("p3") }, background: { file: assetFile("b3") } },
-    });
-    setLibrary([complete, next]);
-    settingsState.show_background_image = true;
-
-    preloadNextItem(current, { ...baseSettings, auto_advance_skip_completed: true });
-
-    expect(preloadImages).toHaveBeenCalledExactlyOnceWith(
+  it("knows the row each kind of page opens", async () => {
+    const pages: [string, () => unknown][] = [
+      ["item:1", async () => goToItem({ id: 1, title: "A", media_type: "show" })],
+      ["tmdb:show:603", async () => goToItem({ tmdb_id: 603, title: "A", media_type: "show" })],
+      ["collection:4", () => goToCollection({ id: 4, title: "A" })],
       [
-        "/api/library/items/300/local-image/poster?t=p3&size=display",
-        "/api/library/items/300/local-image/background?t=b3&size=display",
+        "catalog:movie:tmdb-1",
+        () => goToCatalogEntry({ media_type: "movie", entry_key: "tmdb-1" }),
       ],
-      "next",
-    );
+    ];
+    for (const [key, open] of pages) {
+      const left = route.pathname;
+      open();
+      await vi.waitFor(() => expect(route.pathname).not.toBe(left));
+      expect(beginAutoAdvance().walk.key).toBe(key);
+    }
+    await navigate("/movies");
+    expect(beginAutoAdvance().walk.key).toBeNull();
+  });
+});
+
+describe("a selection the user has moved on from", () => {
+  it("shows for a moment before advancing", async () => {
+    await advance(beginAutoAdvance(), "poster", () => row("item:1"));
+    await vi.advanceTimersByTimeAsync(AUTO_ADVANCE_DELAY_MS - 1);
+    expect(opened).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(opened).toEqual(["item:1 background"]);
   });
 
-  it("fetches the next item's page on the tab auto-advance opens it on", () => {
-    const next = mediaItem({ id: 300, assets: { poster: { status: "complete" } } });
-    setLibrary([next]);
-
-    preloadNextItem(current, { ...baseSettings, auto_advance_skip_completed: true });
-    preloadNextItem(current, baseSettings);
-    preloadNextItem(current, { ...baseSettings, workflow: "themes" });
-
-    expect(prefetchItemPage.mock.calls).toEqual([
-      [300, "background"],
-      [300, "poster"],
-      [300, "themes"],
-    ]);
+  it("stays where the user went while it was saved, though its page is still loading", async () => {
+    const context = beginAutoAdvance();
+    void navigate("/movies");
+    expect(await save("poster", row("item:1"), context)).toEqual([]);
   });
 
-  it("fetches nothing when auto-advance is off or there is no next item", () => {
-    setLibrary([mediaItem({ id: 300 })]);
-    preloadNextItem(current, { ...baseSettings, auto_advance: "off" });
-    showInSidebar({ current: { type: "movie", itemIds: [current.id] } });
-    preloadNextItem(current, baseSettings);
-
-    expect(preloadImages).not.toHaveBeenCalled();
-    expect(prefetchItemPage).not.toHaveBeenCalled();
+  it("stays where the user went while it showed", async () => {
+    await advance(beginAutoAdvance(), "poster", () => row("item:1"));
+    void navigate("/movies");
+    await vi.advanceTimersByTimeAsync(AUTO_ADVANCE_DELAY_MS);
+    expect(opened).toEqual([]);
   });
 
-  it("prepares a listed item the app has not loaded, without its images", () => {
-    showInSidebar({ current: { type: "movie", itemIds: [100, 200] } });
-    preloadNextItem(current, { ...baseSettings, auto_advance_skip_completed: true });
-    expect(prefetchItemPage).toHaveBeenCalledExactlyOnceWith(200, "poster");
-    expect(preloadImages).not.toHaveBeenCalled();
+  it("gives way to a newer selection", async () => {
+    const older = beginAutoAdvance();
+    const newer = beginAutoAdvance();
+    await advance(newer, "poster", () => row("item:1"));
+    expect(await save("background", row("item:1"), older)).toEqual(["item:1 background"]);
+  });
+
+  it("stops an advance that waits when the next selection begins", async () => {
+    await advance(beginAutoAdvance(), "poster", () => row("item:1"));
+    beginAutoAdvance();
+    await vi.advanceTimersByTimeAsync(AUTO_ADVANCE_DELAY_MS);
+    expect(opened).toEqual([]);
+  });
+
+  it("stays when the page's slots cannot be read, and does not read them when off", async () => {
+    const page = vi.fn<() => null>(() => null);
+    await advance(beginAutoAdvance(), "poster", page);
+    configure({ auto_advance: "off" });
+    await advance(beginAutoAdvance(), "poster", page);
+    await vi.advanceTimersByTimeAsync(AUTO_ADVANCE_DELAY_MS);
+    expect(page).toHaveBeenCalledOnce();
+    expect(opened).toEqual([]);
+  });
+});
+
+describe("the first selection on a TMDB title", () => {
+  const stored = mediaItem({ id: 7, tmdb_id: 603, title: "The Matrix" });
+  let before: number;
+
+  beforeEach(async () => {
+    vi.useRealTimers();
+    await navigate("/shows");
+    await goToItem({ tmdb_id: 603, title: "The Matrix", media_type: "movie" });
+    before = history.length;
+    showInSidebar({ records: [row("tmdb:movie:603"), row("item:9")] });
+  });
+
+  it("shows the stored item in the title's place, on the same slot", async () => {
+    configure({ auto_advance: "off" });
+    await openStored(beginAutoAdvance(), stored, "theme");
+    await vi.waitFor(() => expect(location.pathname).toBe("/movies/7-the-matrix/themes"));
+    expect(history).toHaveLength(before);
+  });
+
+  it("advances without leaving the TMDB page in the history", async () => {
+    await openStored(beginAutoAdvance(), stored, "poster");
+    await vi.waitFor(() => expect(route.pathname).toBe("/movies/7-the-matrix/art/background"));
+    expect(history).toHaveLength(before + 1);
+    history.back();
+    await vi.waitFor(() => expect(location.pathname).toBe("/movies/7-the-matrix/art/poster"));
+  });
+
+  it("goes on through the results the title was one of", async () => {
+    await openStored(beginAutoAdvance(), stored, "theme");
+    await vi.waitFor(() => expect(opened).toEqual(["item:9 poster"]));
+  });
+
+  it("keeps the order the title was reached in for the item's later selections", async () => {
+    configure({ auto_advance_skip_completed: true });
+    const page = row("item:7");
+    showInSidebar({ records: [row("tmdb:movie:603"), row("item:9"), row("item:8")] });
+    await openStored(beginAutoAdvance(), stored, "poster");
+    await vi.waitFor(() => expect(route.pathname).toBe("/movies/7-the-matrix/art/background"));
+    showInSidebar({ records: [row("item:8"), row("item:7"), row("item:8")] });
+    await advance(beginAutoAdvance(), "theme", () => page);
+    await vi.waitFor(() => expect(opened).toEqual(["item:9 poster"]));
+  });
+
+  it("leaves the user where they went meanwhile", async () => {
+    const context = beginAutoAdvance();
+    await navigate("/shows");
+    await openStored(context, stored, "poster");
+    expect(location.pathname).toBe("/shows");
+  });
+});
+
+describe("preloading what auto-advance opens next", () => {
+  it("asks the next row for the slot it would open, in the order being walked", () => {
+    const preload = vi.fn<(slot: Slot) => void>();
+    const next = { ...row("item:2", ["poster"]), preload };
+    showInSidebar({ records: [row("item:1"), next] });
+    preloadNext();
+    configure({ auto_advance_skip_completed: true });
+    beginAutoAdvance();
+    showInSidebar({ records: [next, row("item:1")] });
+    preloadNext();
+    expect(preload.mock.calls).toEqual([["poster"], ["background"]]);
+  });
+
+  it("prepares nothing without a next row to open, or a row with nothing to prepare", () => {
+    const preload = vi.fn<(slot: Slot) => void>();
+    showInSidebar({ records: [row("item:1"), row("item:2")] });
+    preloadNext();
+    showInSidebar({ records: [{ ...row("item:1"), preload }] });
+    preloadNext();
+    configure({ auto_advance: "slots" });
+    showInSidebar({ records: [row("item:1"), { ...row("item:2"), preload }] });
+    preloadNext();
+    expect(preload).not.toHaveBeenCalled();
   });
 });

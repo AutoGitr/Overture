@@ -9,18 +9,13 @@ lazy import overture.integrations.http as http_module
 lazy from overture.config import Settings
 lazy from overture.domain import MediaType
 lazy from overture.integrations.http import (
-    RequestLimiter,
     create_client,
     request_with_retry,
     retrying,
 )
-lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.integrations.tmdb import TMDBClient
-lazy from overture.media_servers.http_client import server_answer
-lazy from overture.media_servers.plex.client import PlexClient
-lazy from overture.utils.cache import TimedRegistry
+lazy from overture.media_servers.connection import server_answer
 lazy from tests.helpers.http_mock import RecordingMockTransport
-lazy from tests.helpers.media_servers import server_of
 
 
 async def test_create_client_applies_standard_timeout() -> None:
@@ -34,21 +29,13 @@ async def test_create_client_applies_standard_timeout() -> None:
         await client.aclose()
 
 
-async def test_http_client_owners_reject_reuse_after_close(
+async def test_a_closed_client_refuses_reuse(
     app_config: Settings,
 ) -> None:
     tmdb = TMDBClient(app_config=app_config)
-    proxy = ProxyClientManager(app_config=app_config)
-    plex = PlexClient(server=server_of(app_config), app_config=app_config)
     await tmdb.close()
-    await proxy.close()
-    await plex.close()
     with pytest.raises(RuntimeError, match="closed"):
         await tmdb.get_details(MediaType.MOVIE, 1)
-    with pytest.raises(RuntimeError, match="closed"):
-        await proxy.get_client()
-    with pytest.raises(RuntimeError, match="closed"):
-        await plex.get_client()
 
 
 async def test_request_with_retry_retries_transient_5xx() -> None:
@@ -101,25 +88,28 @@ async def test_request_with_retry_raises_last_transient_exception() -> None:
             )
 
 
-def test_host_rate_limit_tracking_stays_bounded() -> None:
-    """Per-host pacing must not grow without limit across arbitrary URLs."""
-    registry: TimedRegistry[str, float] = TimedRegistry(
-        maxsize=1000,
-        ttl_seconds=300.0,
-    )
+@pytest.mark.parametrize(("idempotent", "attempts"), [(False, 1), (True, 2)])
+async def test_writes_are_retried_only_when_idempotent(
+    idempotent: bool, attempts: int
+) -> None:
+    calls = 0
 
-    for index in range(1000 * 2):
-        registry.set(f"host-{index}.example.test", float(index), float(index))
+    def handler(_request: httpx2.Request) -> httpx2.Response:
+        nonlocal calls
+        calls += 1
+        return httpx2.Response(503 if calls == 1 else 200)
 
-    assert len(registry) <= 1000
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as client:
+        response = await request_with_retry(
+            client,
+            "PUT",
+            "https://server.test/refresh",
+            retry_delays=(0,),
+            idempotent=idempotent,
+        )
 
-
-def test_idle_hosts_are_forgotten_once_past_the_window() -> None:
-    registry: TimedRegistry[str, float] = TimedRegistry(maxsize=10, ttl_seconds=300.0)
-    registry.set("stale.example.test", 1.0, now=0.0)
-
-    assert registry.get("stale.example.test", now=100.0) == pytest.approx(1.0)
-    assert registry.get("stale.example.test", now=1_000.0) is None
+    assert calls == attempts
+    assert response.status_code == (503 if attempts == 1 else 200)
 
 
 def test_a_servers_answer_is_kept_short_readable_and_without_its_key() -> None:
@@ -144,22 +134,6 @@ def test_a_servers_answer_is_kept_short_readable_and_without_its_key() -> None:
     assert len(answer("x " * 500)) == 200
 
 
-async def test_requests_to_one_host_are_spaced_apart() -> None:
-    now = 10.0
-    waits: list[float] = []
-
-    async def sleep(seconds: float) -> None:
-        nonlocal now
-        waits.append(seconds)
-        now += seconds
-
-    limiter = RequestLimiter(min_interval=0.5, clock=lambda: now, sleep=sleep)
-    for url in ("https://a.test/1", "https://a.test/2", "https://b.test/1", "/local"):
-        await limiter.wait(url)
-
-    assert waits == [0.5]
-
-
 async def test_retries_end_with_the_time_they_have_in_all(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -169,8 +143,8 @@ async def test_retries_end_with_the_time_they_have_in_all(
     async def hanging() -> None:
         await asyncio.Event().wait()
 
+    monkeypatch.setattr(http_module, "_RETRY_BUDGET_SECONDS", 0.01)
     with pytest.raises(httpx2.ReadTimeout, match="deadline exceeded"):
         await retrying(failing, label="test", retry_delays=(3600,))
-    monkeypatch.setattr(http_module, "_RETRY_BUDGET_SECONDS", 0.01)
     with pytest.raises(httpx2.ReadTimeout, match="deadline exceeded"):
         await retrying(hanging, label="test", retry_delays=(0,))

@@ -7,7 +7,6 @@
     getSettingsOptions,
     listItemsOptions,
   } from "./generated/rest/@tanstack/svelte-query.gen";
-  import { followLibrary } from "./lib/realtime/cache";
   import { realtimeTransport } from "./lib/realtime/transport";
   import type { NoticeTone } from "./lib/stores/notificationState.svelte";
   import { mediaServerState } from "./lib/stores/mediaServerState.svelte";
@@ -82,30 +81,12 @@
     console.error(error);
   }
 
-  let popups: Record<ActivePopupType, Component> | null = null;
-  let popupsLoad: Promise<Record<ActivePopupType, Component>> | null = null;
+  /** Raised to load a popup again after its code could not be fetched. */
   let popupAttempt = $state(0);
 
-  async function fetchPopups(): Promise<Record<ActivePopupType, Component>> {
-    return (popupsLoad ??= import("./lib/popups/registry")
-      .then(({ POPUP_COMPONENTS }) => {
-        popups = POPUP_COMPONENTS;
-        return POPUP_COMPONENTS;
-      })
-      .catch((error: unknown) => {
-        popupsLoad = null;
-        throw error;
-      }));
-  }
-
-  async function resolvePopup(name: ActivePopupType, _attempt: number) {
-    if (popups) return popups[name];
-    return fetchPopups()
-      .then((loaded) => loaded[name])
-      .catch((error: unknown) => {
-        reportFailure(error);
-        throw error;
-      });
+  async function loadPopup(name: ActivePopupType, _attempt: number): Promise<Component> {
+    const { POPUP_COMPONENTS } = await import("./lib/popups/registry");
+    return POPUP_COMPONENTS[name];
   }
 
   async function waitForHiddenLayoutFrame(): Promise<void> {
@@ -152,13 +133,13 @@
     }
 
     ready = true;
-    void fetchPopups().catch(() => {});
+    // Fetched ahead, so the first popup opens at once.
+    void Promise.allSettled([import("./lib/popups/registry")]);
   }
 
   onMount(() => {
     let cancelled = false;
     void revealWhenInitialLayoutSettles(() => cancelled);
-    followLibrary();
     realtimeTransport.connect();
     return () => {
       cancelled = true;
@@ -226,8 +207,6 @@
     <Sidebar
       {movies}
       {shows}
-      totalMovies={movies.length}
-      totalShows={shows.length}
       loading={activeLibrary.isPending && activeLibrary.isFetching}
       error={activeLibrary.isError && !activeLibrary.data
         ? "Library unavailable. Use Retry in the notification to reconnect."
@@ -248,7 +227,7 @@
 
   {#if uiState.openPopup}
     {#key uiState.openPopup}
-      {#await resolvePopup(uiState.openPopup, popupAttempt) then ActivePopup}
+      {#await loadPopup(uiState.openPopup, popupAttempt) then ActivePopup}
         <svelte:boundary onerror={reportFailure}>
           <ActivePopup />
           {#snippet failed(error, reset)}

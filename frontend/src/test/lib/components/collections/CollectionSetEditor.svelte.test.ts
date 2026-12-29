@@ -1,16 +1,24 @@
 import { fireEvent, screen, waitFor } from "@testing-library/svelte";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { FilterGroupOutput, LibrarySectionRead } from "../../../../generated/rest/types.gen";
+import { beforeEach, describe, expect, it } from "vitest";
+import { DEFAULT_GROUP_POLICY } from "../../../../generated/settings";
+import type {
+  CollectionGeneratorOutput,
+  FilterGroupOutput,
+  LibrarySectionRead,
+} from "../../../../generated/rest/types.gen";
 import CollectionSetEditor from "../../../../lib/components/collections/CollectionSetEditor.svelte";
-import {
-  customValue,
-  defaultGenerator,
-} from "../../../../lib/features/collections/collectionFormShared.svelte";
+import { CollectionGroupForm } from "../../../../lib/features/collections/collectionGroupForm.svelte";
+import { customValue } from "../../../../lib/features/collections/collectionFormShared.svelte";
 import { queryClient } from "../../../../lib/rest/queryClient";
 import { settingsState } from "../../../../lib/stores/settingsState.svelte";
 import { mockFetchRoutes } from "../../../helpers/fetch";
-import { appSettings, collectionCapabilities, mediaServers } from "../../../helpers/fixtures";
-import { renderWithQueryClient } from "../../../helpers/render";
+import {
+  appSettings,
+  collectionCapabilities,
+  collectionGenerator,
+  dimension,
+} from "../../../helpers/fixtures";
+import { construct, renderWithQueryClient } from "../../../helpers/render";
 
 const movies: LibrarySectionRead = {
   id: "movies",
@@ -25,21 +33,30 @@ const unoffered: FilterGroupOutput = {
   groups: [],
 };
 
-type Props = Parameters<typeof renderWithQueryClient>[1];
+const basics = {
+  "/api/collections/defaults": {},
+  "/api/collections/capabilities": collectionCapabilities(),
+};
 
-function edit(generator: ReturnType<typeof defaultGenerator>, overrides: Props = {}) {
-  renderWithQueryClient(CollectionSetEditor, {
-    generator: { current: generator },
-    libraryIds: ["movies"],
-    libraries: [movies],
-    capabilities: collectionCapabilities(),
-    capabilitiesFor: () => collectionCapabilities(),
-    mediaTypes: ["movie"],
-    group: "Decades",
-    minimum: null,
-    onkindchange: vi.fn(),
-    ...overrides,
+/** The editor over *generator*, as the form of its group holds it once its options load. */
+async function edit(
+  generator: Partial<CollectionGeneratorOutput>,
+  { libraries = [movies], name = "Decades" } = {},
+) {
+  const form = construct(
+    () =>
+      new CollectionGroupForm(
+        () => libraries,
+        () => [],
+      ),
+  );
+  form.reset({
+    ...DEFAULT_GROUP_POLICY,
+    generator: collectionGenerator({ library_ids: ["movies"], ...generator }),
   });
+  await expect.poll(() => form.capabilities).toBeDefined();
+  renderWithQueryClient(CollectionSetEditor, { form, name, libraries });
+  return form;
 }
 
 const entry = {
@@ -55,15 +72,15 @@ const entry = {
 describe("CollectionSetEditor", () => {
   beforeEach(() => {
     queryClient.clear();
-    settingsState.load(appSettings({ media_servers: mediaServers("plex") }));
+    settingsState.load(appSettings());
+    mockFetchRoutes(basics);
   });
 
   it("narrows the values a set makes collections for, and trims their names", async () => {
-    const generator = $state(defaultGenerator(["movies"]));
-    edit(generator);
+    const form = await edit({});
     const top = screen.getByLabelText("Most common only");
     await fireEvent.input(top, { target: { value: "25" } });
-    expect(generator.top).toBe(25);
+    expect(form.generator?.top).toBe(25);
     await fireEvent.input(top, { target: { value: "" } });
     await fireEvent.change(screen.getByLabelText("Only these values"), {
       target: { value: "1990, 2000" },
@@ -77,7 +94,7 @@ describe("CollectionSetEditor", () => {
     await fireEvent.input(screen.getByLabelText("Trailing text to remove"), {
       target: { value: "Collection" },
     });
-    expect($state.snapshot(generator)).toMatchObject({
+    expect(form.generator).toMatchObject({
       top: null,
       include: ["1990", "2000"],
       exclude: ["1980"],
@@ -86,48 +103,57 @@ describe("CollectionSetEditor", () => {
     });
   });
 
-  it("names the library its criteria test, or that it has none", () => {
-    const generator = $state({ ...defaultGenerator(["movies"]), criteria: unoffered });
-    edit(generator);
-    expect(screen.getByText(/cannot be tested for .*Movies/)).toBeInTheDocument();
+  it("names the first of its libraries, as they are listed, in what criteria cannot test", async () => {
+    const more = { ...movies, id: "more", title: "More" };
+    await edit(
+      { library_ids: ["more", "movies"], criteria: unoffered },
+      { libraries: [movies, more] },
+    );
+    expect(screen.getByText(/cannot be tested for Movies on Plex/)).toBeInTheDocument();
 
-    const without = $state({ ...defaultGenerator([]), criteria: structuredClone(unoffered) });
-    edit(without, { libraryIds: [], libraries: [], capabilities: undefined });
+    await edit({ library_ids: [], criteria: unoffered });
     expect(screen.getByText(/cannot be tested for these libraries/)).toBeInTheDocument();
   });
 
   it("makes a custom collection of either media type, or neither", async () => {
-    const generator = $state({
-      ...defaultGenerator(["movies"]),
-      dimension: "custom" as const,
-      custom_values: [customValue([])],
-    });
-    edit(generator, { mediaTypes: ["movie", "show"], capabilitiesFor: () => undefined });
+    const shows: LibrarySectionRead = { ...movies, id: "shows", media_type: "show" };
+    const form = await edit(
+      {
+        library_ids: ["movies", "shows"],
+        dimension: "custom",
+        custom_values: [customValue([])],
+      },
+      { libraries: [movies, shows] },
+    );
+    const made = () => Object.keys(form.generator!.custom_values[0]!.criteria);
     for (const titles of ["movies", "shows"]) {
       await fireEvent.click(
         screen.getByRole("checkbox", { name: `Makes a collection of ${titles}` }),
       );
     }
-    expect(Object.keys(generator.custom_values[0]!.criteria)).toEqual(["movie", "show"]);
+    expect(made()).toEqual(["movie", "show"]);
     await fireEvent.click(screen.getByRole("checkbox", { name: "Makes a collection of shows" }));
-    expect(Object.keys(generator.custom_values[0]!.criteria)).toEqual(["movie"]);
+    expect(made()).toEqual(["movie"]);
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Makes a collection of movies" }));
+    expect(made()).toEqual([]);
   });
 
-  it("names each custom collection's library in what its criteria cannot test", () => {
-    const custom = () => ({
-      ...defaultGenerator(["more", "movies"]),
-      dimension: "custom" as const,
-      custom_values: [{ name: "A", criteria: { movie: structuredClone(unoffered) } }],
-    });
-    const generator = $state(custom());
-    const libraries = [movies, { ...movies, id: "more", title: "More" }];
-    edit(generator, { libraries, libraryIds: ["more", "movies"] });
-    // The first library, as the libraries are listed.
-    expect(screen.getByText(/cannot be tested for .*Movies/)).toBeInTheDocument();
-
-    const without = $state(custom());
-    edit(without, { libraries: [], capabilitiesFor: () => undefined });
-    expect(screen.getByText(/cannot be tested for these libraries/)).toBeInTheDocument();
+  it("names each custom collection's library in what its criteria cannot test", async () => {
+    const shows: LibrarySectionRead = {
+      ...movies,
+      id: "shows",
+      title: "Shows",
+      media_type: "show",
+    };
+    await edit(
+      {
+        library_ids: ["movies", "shows"],
+        dimension: "custom",
+        custom_values: [{ name: "A", criteria: { show: unoffered } }],
+      },
+      { libraries: [movies, shows] },
+    );
+    expect(screen.getByText(/cannot be tested for Shows on Plex/)).toBeInTheDocument();
   });
 
   it("previews which collections are new, kept, too small or taken", async () => {
@@ -138,11 +164,10 @@ describe("CollectionSetEditor", () => {
       { ...entry, value: "1960", title: "1960s", title_taken_by: 8, library_id: "gone" },
     ];
     const { calls } = mockFetchRoutes({
+      ...basics,
       "/api/collections/sets/preview": () => Response.json(entries),
-      "/api/collection-groups/preview": () => Response.json(entries),
     });
-    const generator = $state(defaultGenerator(["movies", "gone"]));
-    edit(generator, { libraryIds: ["movies", "gone"], group: " " });
+    await edit({ library_ids: ["movies", "gone"] }, { name: " " });
     const run = screen.getByRole("button", { name: "Preview collections" });
     await fireEvent.click(run);
 
@@ -162,26 +187,39 @@ describe("CollectionSetEditor", () => {
   });
 
   it("says why a set could not be previewed", async () => {
-    const refuse = () => Response.json({ detail: "Plex is away" }, { status: 502 });
     mockFetchRoutes({
-      "/api/collections/sets/preview": refuse,
-      "/api/collection-groups/preview": refuse,
+      ...basics,
+      "/api/collections/sets/preview": () =>
+        Response.json({ detail: "Plex is away" }, { status: 502 }),
     });
-    const generator = $state(defaultGenerator(["movies"]));
-    edit(generator);
+    await edit({});
     await fireEvent.click(screen.getByRole("button", { name: "Preview collections" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Plex is away");
   });
 
-  it("names the first of several libraries in what the set's criteria cannot test", () => {
-    const generator = $state({
-      ...defaultGenerator(["more", "movies"]),
-      criteria: structuredClone(unoffered),
+  it("renames or merges values, and lists a custom set's own", async () => {
+    const form = await edit({});
+    await fireEvent.click(screen.getByRole("button", { name: "Add alias" }));
+    await fireEvent.change(screen.getByLabelText("Alias 1 values"), {
+      target: { value: "1990, 2000" },
     });
-    edit(generator, {
-      libraries: [movies, { ...movies, id: "more", title: "More" }],
-      libraryIds: ["more", "movies"],
+    await fireEvent.input(screen.getByLabelText("Alias 1 title"), {
+      target: { value: "Turn of the century" },
     });
-    expect(screen.getByText(/cannot be tested for .*Movies/)).toBeInTheDocument();
+    expect(form.generator?.aliases).toEqual([
+      { values: ["1990", "2000"], name: "Turn of the century" },
+    ]);
+    await fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(form.generator?.aliases).toEqual([]);
+
+    form.chooseDimension(dimension({ dimension: "custom", label: "Custom" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Add collection" }));
+    await fireEvent.input(screen.getByLabelText("Collection 2 name"), { target: { value: "B" } });
+    // A value makes a collection of each media type it names, with criteria of its own.
+    expect(
+      screen.getByRole("group", { name: "Collection 2 criteria for movies" }),
+    ).toBeInTheDocument();
+    await fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[0]!);
+    expect(form.generator?.custom_values.map((value) => value.name)).toEqual(["B"]);
   });
 });

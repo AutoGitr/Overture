@@ -1,13 +1,10 @@
 <script lang="ts">
   import { ASSET_LABELS } from "../../../generated/settings";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
-  import IssueRow from "./IssueRow.svelte";
   import JobPanel from "./JobPanel.svelte";
   import JobResultsList from "./JobResultsList.svelte";
-  import { renamerState, FALSE_POSITIVE_LABEL } from "../../stores/renamerState.svelte";
-  import { ASSET_BADGES } from "../../utils/artTypes";
-
-  let selectedCount = $derived(renamerState.selectedItems.length);
+  import { FALSE_POSITIVE_LABEL, renamerState } from "../../stores/renamerState.svelte";
+  import { ASSET_TONES } from "../../utils/artTypes";
 </script>
 
 <JobPanel
@@ -19,79 +16,54 @@
   ]}
 >
   <JobResultsList
-    rows={renamerState.shown}
-    total={renamerState.items.length}
+    job={renamerState}
     itemSize={72}
     noun="issues"
-    subtitle="{selectedCount} selected"
+    subtitle="{renamerState.selectedItems.length} selected"
     emptyLabel="All assets are correctly named!"
-    showEmpty={Boolean(renamerState.finished_at)}
-    {selectedCount}
-    hiddenSelectedCount={renamerState.hiddenSelectedCount}
-    actionableCount={renamerState.actionableItems.length}
-    groups={renamerState.groups}
-    running={renamerState.running}
-    findings={renamerState}
-    onSelectAll={(checked) => renamerState.setSelected(checked)}
-    onToggleGroup={(key) => renamerState.toggleGroup(key)}
+    dimmed={(issue) => issue.renamed || issue.deleted}
+    flagged={(issue) => issue.conflict}
   >
-    {#snippet row(
-      { index, item: issue }: (typeof renamerState.shown)[number],
-      _position: number,
-      style: string,
-    )}
-      <IssueRow
-        {style}
-        checked={issue.selected && renamerState.isActionable(issue)}
-        disabled={renamerState.running || !renamerState.isActionable(issue)}
-        dimmed={issue.renamed || issue.deleted}
-        flagged={issue.conflict}
-        ontoggle={(range) => renamerState.toggle(index, range)}
+    {#snippet title(issue)}
+      <span class="issue-name truncate" title={issue.current_path}>{issue.current_filename}</span>
+      <span class="arrow">-&gt;</span>
+      <span class="suggested truncate" title={issue.suggested_path}>{issue.suggested_filename}</span
       >
-        {#snippet title()}
-          <span class="issue-name truncate" title={issue.current_path}
-            >{issue.current_filename}</span
-          >
-          <span class="arrow">-&gt;</span>
-          <span class="suggested truncate" title={issue.suggested_path}
-            >{issue.suggested_filename}</span
-          >
-        {/snippet}
-        {#snippet meta()}
-          <span class="badge {ASSET_BADGES[issue.type]}">{ASSET_LABELS[issue.type]}</span>
-          {#if issue.potential_false_positive}
-            <span
-              class="badge badge-warning"
-              title="Only the file's shape suggests this type; its name does not. Check it before renaming."
-              >Warning: {FALSE_POSITIVE_LABEL}</span
-            >
-          {/if}
-          {#if issue.width && issue.height}
-            <span class="badge badge-muted">{issue.width}x{issue.height}</span>
-          {/if}
-          <span class="issue-folder truncate" title={issue.folder}
-            >{issue.folder.split("/").slice(-2).join("/")}</span
-          >
-        {/snippet}
-        {#snippet status()}
-          {#if issue.renamed}
-            <span class="status-ok" title="Renamed successfully">OK</span>
-          {:else if issue.deleted}
-            <span class="status-ok" title="Deleted">Deleted</span>
-          {:else if issue.conflict}
-            <span
-              class="conflict"
-              title={issue.conflict_with
-                ? `${issue.conflict_with} already fills this slot or is suggested for it`
-                : "Another file already fills this slot"}
-            >
-              <TriangleAlert size={14} />
-            </span>
-          {:else if issue.rename_error}
-            <span class="status-err" title={issue.rename_error}>Error</span>
-          {/if}
-        {/snippet}
-      </IssueRow>
+    {/snippet}
+    {#snippet meta(issue)}
+      <span class="badge" data-tone={ASSET_TONES[issue.type]}>{ASSET_LABELS[issue.type]}</span>
+      {#if issue.potential_false_positive}
+        <span
+          class="badge"
+          data-tone="warning"
+          title="Only the file's shape suggests this type; its name does not. Check it before renaming."
+          >Warning: {FALSE_POSITIVE_LABEL}</span
+        >
+      {/if}
+      {#if issue.width && issue.height}
+        <span class="badge" data-tone="muted">{issue.width}x{issue.height}</span>
+      {/if}
+      <span class="issue-folder truncate" title={issue.folder}
+        >{issue.folder.split("/").slice(-2).join("/")}</span
+      >
+    {/snippet}
+    {#snippet status(issue)}
+      {#if issue.renamed}
+        <span class="status-ok" title="Renamed successfully">OK</span>
+      {:else if issue.deleted}
+        <span class="status-ok" title="Deleted">Deleted</span>
+      {:else if issue.conflict}
+        <span
+          class="conflict"
+          title={issue.conflict_with
+            ? `${issue.conflict_with} already fills this slot or is suggested for it`
+            : "Another file already fills this slot"}
+        >
+          <TriangleAlert size={14} />
+        </span>
+      {:else if issue.rename_error}
+        <span class="status-err" title={issue.rename_error}>Error</span>
+      {/if}
     {/snippet}
   </JobResultsList>
 </JobPanel>

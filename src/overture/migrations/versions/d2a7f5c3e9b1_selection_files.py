@@ -42,11 +42,3 @@ def upgrade() -> None:
         "UPDATE media_items SET theme_selection_hash = theme_file_hash "
         "WHERE youtube_id IS NOT NULL AND theme_file_hash IS NOT NULL"
     )
-
-
-def downgrade() -> None:
-    """Drop the hashes; the selections and files stay as they are."""
-    with op.batch_alter_table("media_items") as batch:
-        batch.drop_column("theme_selection_hash")
-    with op.batch_alter_table("art_slots") as batch:
-        batch.drop_column("selection_hash")

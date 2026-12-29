@@ -73,14 +73,3 @@ def upgrade() -> None:
     _share(op.get_bind())
     with op.batch_alter_table("saved_filters") as batch:
         batch.create_unique_constraint("uq_saved_filters_name", ["name"])
-
-
-def downgrade() -> None:
-    """Keep each shared filter as a movie filter; it cannot be told apart."""
-    op.execute("UPDATE saved_filters SET media_type = 'movie' WHERE media_type IS NULL")
-    with op.batch_alter_table("saved_filters") as batch:
-        batch.drop_constraint("uq_saved_filters_name", type_="unique")
-        batch.alter_column("media_type", existing_type=_MEDIA_TYPE, nullable=False)
-        batch.create_unique_constraint(
-            "uq_saved_filters_media_type_name", ["media_type", "name"]
-        )

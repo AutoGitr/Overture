@@ -1,9 +1,10 @@
+import { listOf } from "../utils/plural";
 import { getSettingsOptions } from "../../generated/rest/@tanstack/svelte-query.gen";
 import type { AppSettingsRead, MediaServerRead, ServerType } from "../../generated/rest/types.gen";
 import { followQuery } from "../rest/queryClient";
 import { DEFAULT_APP_SETTINGS } from "../../generated/settings";
 import { loadAppearancePreferences } from "../utils/appearance";
-import type { AssetMode } from "../utils/artTypes";
+import type { Slot } from "../utils/artTypes";
 
 /** What the dashboard assumes until the saved settings arrive. */
 const INITIAL_SETTINGS: AppSettingsRead = {
@@ -13,7 +14,6 @@ const INITIAL_SETTINGS: AppSettingsRead = {
   mdblist_configured: false,
   radarr_configured: false,
   sonarr_configured: false,
-  collections_supported: false,
   collection_themes_unavailable: null,
   art_download_workers: 1,
   theme_download_workers: 1,
@@ -31,13 +31,19 @@ class SettingsState {
     followQuery(getSettingsOptions().queryKey, (data) => this.load(data));
   }
 
-  get initial_tab(): AssetMode {
-    return this.current.workflow === "themes" ? "themes" : "art";
+  /** The slot a title opens on. */
+  get initial_slot(): Slot {
+    return this.current.workflow === "themes" ? "theme" : "poster";
   }
 
   /** The configured media servers, the lead first. */
   get servers(): MediaServerRead[] {
     return this.current.media_servers;
+  }
+
+  /** Whether any media server is configured, whose collections can be managed. */
+  get hasServers() {
+    return this.servers.length > 0;
   }
 
   /** The configured server the database numbers *id*, if it is configured. */
@@ -82,9 +88,7 @@ class SettingsState {
     const titles = this.servers
       .filter((server) => ids.includes(server.id))
       .map((server) => server.title);
-    const last = titles.pop();
-    if (last === undefined) return "media server";
-    return titles.length > 0 ? `${titles.join(", ")} and ${last}` : last;
+    return listOf(titles) || "media server";
   }
 
   /** Loaded settings say MEDIA_SERVERS=none: no server to sync, audit or manage. */
@@ -109,7 +113,6 @@ class SettingsState {
       mdblist_configured: _mdblist,
       radarr_configured: _radarr,
       sonarr_configured: _sonarr,
-      collections_supported: _collections,
       collection_themes_unavailable: _collectionThemes,
       art_download_workers: _artWorkers,
       theme_download_workers: _themeWorkers,

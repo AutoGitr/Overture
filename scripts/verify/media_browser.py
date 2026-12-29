@@ -93,16 +93,6 @@ class MediaBrowserServer(Server):
             **params,
         )
 
-    async def item(self, item_id: str) -> dict[str, Any]:
-        """One item as the server holds it.
-
-        Asked as a query by ID: Jellyfin 12 refuses ``/Items/{id}`` without a
-        user, which an API key has none of.
-        """
-        found = await self.get("/Items", Ids=item_id, Fields="SortName,Overview")
-        rows: list[dict[str, Any]] = found["Items"]
-        return rows[0] if rows else {}
-
     async def filter_values(self, library: Library) -> dict[str, list[Any]]:
         """The values the server lists for each of its item filters in a library."""
         kind = MEDIA_BROWSER_TYPES[library.media_type]
@@ -131,10 +121,7 @@ class MediaBrowserServer(Server):
         found = await self.items(library.key, library.media_type, Fields="")
         ours = {item_copy_id(item, library.id) for item in library.items}
         theirs = {str(row["Id"]) for row in found["Items"]}
-        case = library.case("inventory", "items")
-        inventory(case, ours, theirs, noun="items")
-        if extra := sorted(ours - theirs):
-            case.note = await self.unlisted(extra[0])
+        inventory(library.case("inventory", "items"), ours, theirs, noun="items")
         filters = await self.filter_values(library)
         for field_name, (param, listed) in MEDIA_BROWSER_FILTERS.items():
             spec = library.fields.get(field_name)
@@ -156,15 +143,12 @@ class MediaBrowserServer(Server):
                 case.note = (
                     f"Overture offers {len(offered)}, {self.server} lists {len(values)}"
                 )
-                spelt = {value.casefold(): value for value in values}
-                if missing := set(spelt) - offered:
+                if missing := {value.casefold() for value in values} - offered:
                     problem = f"Overture does not offer {named(missing)}"
                     if differs:
                         case.note += f"; {problem}: {differs}"
                     else:
                         case.error = problem
-                        first = spelt[min(missing)]
-                        case.note += await self.held_by(library, param, first)
             if not values:
                 continue
             value = values[0]
@@ -276,27 +260,6 @@ class MediaBrowserServer(Server):
         count: int = found["TotalRecordCount"]
         return count
 
-    async def unlisted(self, item_id: str) -> str:
-        """What the server holds under an ID its library listing leaves out."""
-        found = await self.get("/Items", Ids=item_id, Fields="Path")
-        admin = await self.administrator()
-        seen: list[dict[str, Any]] = (
-            (await self.get("/Items", Ids=item_id, UserId=admin["Id"], Fields="Path"))[
-                "Items"
-            ]
-            if admin
-            else []
-        )
-        rows: list[dict[str, Any]] = found["Items"] or seen
-        if not rows:
-            return f"{self.server} holds no item {item_id}, to the API key or a user"
-        row = rows[0]
-        to_whom = "the API key" if found["Items"] else "a user only"
-        return (
-            f"{self.server} answers {item_id} as {row.get('Name')} "
-            f"({row.get('Type')}) at {row.get('Path')}, to {to_whom}"
-        )
-
     async def members_to_a_user(self, collection_id: str) -> str:
         """How many members the server lists in a collection to an administrator.
 
@@ -312,52 +275,6 @@ class MediaBrowserServer(Server):
         return (
             f"{self.server} lists {found['TotalRecordCount']} members to "
             f"{admin['Name']}, and none to the API key alone"
-        )
-
-    async def held_by(self, library: Library, param: str, value: str) -> str:
-        """Name a title the server says holds a value, and what Overture keeps of it.
-
-        Overture's copy of the title holds the labels its last sync of it read,
-        so a label added on the server since then is not there yet.
-        """
-        found = await self.items(
-            library.key,
-            library.media_type,
-            Limit=1,
-            Fields="DateLastSaved",
-            **{param: value},
-        )
-        if not found["Items"]:
-            return ""
-        row = found["Items"][0]
-        note = f"; {self.server} says {row['Name']} holds {value!r}"
-        item = next(
-            (
-                item
-                for item in library.items
-                if item_copy_id(item, library.id) == str(row["Id"])
-            ),
-            None,
-        )
-        if item is None:
-            return f"{note}, as item {row['Id']}, which no title Overture lists holds"
-        record = await library.overture.get(f"/api/library/items/{item['id']}/record")
-        copy = next(
-            (
-                stored["values"]
-                for stored in record["stored"]
-                if stored["table"] == "media_item_copies"
-                and stored["values"].get("server_item_id") == str(row["Id"])
-            ),
-            None,
-        )
-        if copy is None:
-            return note + ", whose copy Overture does not hold"
-        labels: list[str] = copy.get("labels") or []
-        return (
-            f"{note}; {self.server} saved it at {row.get('DateLastSaved')}, and "
-            f"Overture last read it at {copy.get('verified_at')}, holding "
-            f"{len(labels)} label{'' if len(labels) == 1 else 's'}"
         )
 
     async def collection_ids(self) -> dict[str, dict[str, Any]]:
@@ -388,7 +305,7 @@ async def check_media_browser_collections(
     }
     case = Case(direct.server, "", "inventory", "collections")
     # A BoxSet holds movies and shows alike, so what it holds is not told apart.
-    skipped = collection_inventory(
+    collection_inventory(
         case,
         listing,
         "",
@@ -398,19 +315,6 @@ async def check_media_browser_collections(
             for key, row in listed.items()
         },
     )
-    # Sync leaves out a collection whose members it cannot place in a library.
-    if lacking := sorted(set(listed) - set(mine) - skipped):
-        members = await direct.get("/Items", ParentId=lacking[0], Limit=0)
-        if not members["TotalRecordCount"]:
-            case.note = "; ".join(
-                part
-                for part in (
-                    case.note,
-                    f"{listed[lacking[0]]['Name']}: "
-                    + await direct.members_to_a_user(lacking[0]),
-                )
-                if part
-            )
     cases = [case]
     held: dict[str, int] = {}
     shown: dict[str, ServerArt] = {}

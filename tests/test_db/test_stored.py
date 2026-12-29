@@ -12,5 +12,5 @@ def test_stored_id_is_the_rows_key() -> None:
 
 
 def test_stored_id_refuses_a_row_not_stored_yet() -> None:
-    with pytest.raises(ValueError, match="The MediaItem is not stored yet"):
+    with pytest.raises(ValueError, match="The MediaItem's ID is missing"):
         stored_id(MediaItem(media_type=MediaType.MOVIE, title="Unsaved"))

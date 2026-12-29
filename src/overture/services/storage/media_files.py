@@ -12,6 +12,7 @@ lazy import stat
 lazy from dataclasses import dataclass
 lazy from pathlib import Path
 
+lazy from overture.db.ledger import ContentFacts, FileFacts
 lazy from overture.utils.assets import (
     AUDIO_EXTENSIONS,
     IMAGE_EXTENSIONS,
@@ -34,6 +35,18 @@ class StoredFile:
     file_hash: str
     mtime_ns: int
     size: int
+
+    def holding(self, content: ContentFacts) -> FileFacts:
+        """Return the facts of the file, which holds *content*."""
+        return FileFacts(
+            self.file_hash,
+            self.mtime_ns,
+            self.size,
+            content.fingerprint,
+            content.width,
+            content.height,
+            content.duration,
+        )
 
 
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"

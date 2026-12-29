@@ -33,7 +33,6 @@ class AuthConfig(StrictBaseModel):
     """Public sign-in presentation with no provider credentials."""
 
     auth_mode: AuthMode
-    oidc_enabled: bool
     display_name: str
     auto_login: bool
 

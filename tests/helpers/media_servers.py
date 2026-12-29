@@ -1,5 +1,6 @@
 """The test media server, and titles it holds."""
 
+lazy import itertools
 lazy from collections.abc import Sequence
 lazy from datetime import UTC, datetime
 lazy from typing import Any
@@ -17,13 +18,14 @@ lazy from overture.db.models.media_item_copy import MediaItemCopy
 lazy from overture.db.models.media_server import MediaServer
 lazy from overture.domain import (
     ITEM_ASSETS,
+    ArtType,
     MediaType,
     ServerType,
     library_id,
     library_parts,
 )
 lazy from overture.media_servers.registry import ProviderRegistry
-lazy from tests.helpers.factories import build
+lazy from tests.helpers.factories import ArtSpec, build, seed_asset
 
 #: The database's number of the test media server.
 TEST_SERVER_ID = 1
@@ -40,7 +42,6 @@ TEST_SERVER = MediaServerConfig(
 _COPY_FIELDS = {
     "server_item_id": "server_item_id",
     "library_id": "library_id",
-    "server_verified_at": "verified_at",
     "credits_etag": "credits_etag",
 }
 
@@ -79,6 +80,32 @@ def served_item(**fields: Any) -> MediaItem:
             **copy,
         )
     ]
+    return item
+
+
+#: Numbers the server items of titles a test builds without an ID.
+_unsaved_items = itertools.count(1)
+
+
+def make_item(art: ArtSpec | None = None, **overrides: Any) -> MediaItem:
+    """A movie on the test server, its *art* slots filled in."""
+    values: dict[str, Any] = {
+        "id": 1,
+        "media_type": MediaType.MOVIE,
+        "title": "Test Movie",
+        "year": 2024,
+        "folder_path": "/media/Test Movie",
+        "library_id": "1:1",
+    } | overrides
+    # Each title is its own item on the test server.
+    values.setdefault(
+        "server_item_id",
+        str(99 + values["id"]) if values["id"] else f"new-{next(_unsaved_items)}",
+    )
+    values["media_type"] = MediaType(values["media_type"])
+    item = served_item(**values)
+    for kind, fields in (art or {}).items():
+        seed_asset(item, ArtType(kind), **fields)
     return item
 
 
@@ -125,19 +152,6 @@ async def copy_ids(session: AsyncSession) -> dict[int, str]:
         )
     )
     return dict(rows.all())
-
-
-def media_client(
-    client_type: type[Any],
-    app_config: Settings,
-    **options: Any,
-) -> Any:
-    """Build a Plex, Jellyfin or Emby client for the server *app_config* names."""
-    kinds = {"PlexClient": ServerType.PLEX, "EmbyClient": ServerType.EMBY}
-    server = server_of(app_config, kinds.get(client_type.__name__, ServerType.JELLYFIN))
-    if client_type.__name__ == "PlexClient":
-        return client_type(server=server, app_config=app_config, **options)
-    return client_type(server=server, **options)
 
 
 async def seed_test_server(

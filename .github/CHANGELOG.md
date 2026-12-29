@@ -4,12 +4,50 @@
 
 ### 🚨 Breaking Changes
 
-- **API:** The records of a title and a collection, at `/api/library/items/{item_id}/record` and `/api/collections/{collection_id}/record`, no longer give their OvertureDB rows a `catalog_synced_at`; `/api/catalog/status` says when OvertureDB last synced. The live `/ws` events of a run always carry their counts, name their findings `results` and `results_total`, and no longer repeat the number of log lines, which `log_outcomes` adds up to.
+- **API:** Monitor titles with `PATCH /api/library/items` and remove them from Overture with `POST /api/library/items/removal`. Both take one or many `item_ids` and answer with those they found. They replace `PATCH /api/library/items/{item_id}/monitored`, `DELETE /api/library/items/{item_id}` and `POST /api/library/items/bulk-operation`.
+- **API:** Remove art and themes, of one or many titles or collections, with `POST /api/assets/removal`, which says in `errors` why one was refused. It replaces the `DELETE` routes ending in `/art`, `/art/{art_type}` and `/theme`, the bulk operations `artwork` and `themes` of titles, and `remove_artwork` and `remove_themes` of collections. `POST /api/art/removal-options` is now `/api/assets/removal-options`.
+- **API:** Stop any running job with `POST /api/job-snapshots/{kind}/stop`. It replaces `POST /api/sync/stop`, `/api/assets/stop`, `/api/audit/scan/stop`, `/api/audit/fix/stop` and `/api/renamer/scan/stop`.
+- **API:** Clear a run's result with `DELETE /api/job-snapshots/{run_id}`, instead of by its kind and end time.
+- **API:** `POST /api/audit/fix`, `/api/renamer/rename` and `/api/renamer/delete` take a `run_id` and the places of its `findings`, instead of copies of them. A rename or delete notes each outcome in the run's results, not in its answer.
+- **API:** `/api/schedules` holds every saved schedule and replaces `/api/assets/schedules` and `/api/sync/schedules`. Each has a `kind`, `assets` or `sync`, which you also send when you save one. The readiness check reports `schedules` in place of `asset_schedules` and `sync_schedules`.
+- **API:** `POST /api/sync/run` syncs every library when `library_ids` is empty or left out, and refuses `null`. `GET /api/sync/status` is gone.
+- **API:** The live connection `/ws` starts with a `realtime.snapshot` and takes no messages, so `client.resync` is gone. The API description lists every event and its type under `WebSocketEvents`.
+- **API:** Live events of runs and downloads are now one `job` and one `download` event, in place of `sync.started`, `audit.completed`, `download.failed` and the like. `status`, `error` (a text), a run's `kind` and a download's `id` stand at the top of the event, not inside `job`.
+- **API:** A `job` event always has its counts, including `settled`, and calls its findings `results` and `results_total`. It leaves out the number of log lines, which is the sum of `log_outcomes`. The snapshot's `jobs` have the same form.
+- **API:** A `download` event's `target` names what it fills as `asset`, with `media_item_id`, `season_id` or `collection_id`. These replace `target_type`, `job_type` and `art_type`.
+- **API:** Live events of titles are `library.items.monitored` and `library.items.removed`, in place of `library.items.changed` and `library.item.removed`. `library.item.upserted` no longer says what changed the title, and a full sync sends none: read the library again when the sync's `job` event says `completed`.
+- **API:** `collection.updated` also covers monitoring, so `collection.monitored` is gone. `schedules.changed` carries no data.
+- **API:** `GET /api/library/items` drops `total` and gives the hash of a poster or background as `file.hash`, not `file_hash`. A delivery of art or a theme drops `required` and `checked_at`.
+- **API:** A season's poster is at `/api/library/items/{item_id}/local-image/season_poster` and `/provider-art?type=season_poster`, both with its `season_id`. They replace `/api/library/seasons/{season_id}/local-image` and `/provider-art`.
+- **API:** A collection gives its templates, active dates, visibility and other choices in `rule` only. It drops `catalog_title` and `theme_writable`; `theme_unavailable` says why it can have no theme. Setting or removing its theme no longer answers with the `theme`.
+- **API:** These collection routes are gone: `PATCH /api/collections/bulk-monitored`, which `POST /api/collections/bulk-operation` replaces, and `GET /api/collections/{collection_id}/theme` and `/adopt`.
+- **API:** `GET /api/collections/arr-tags?media_type=` gives the tags of Radarr or Sonarr, in place of `/api/collections/tags/radarr` and `/tags/sonarr`.
+- **API:** `/api/collections/capabilities` drops `smart`, `visibility`, `member_labels` and `arr`. Read `server_types` for whether a library is on Plex, and `/api/settings` for whether Radarr and Sonarr are configured. The fields a filter offers drop `library_status`, `labelled` and `free_values`.
+- **API:** A preset or collection file gives a collection's sort title and summary as `sort_title_format` and `summary_format` only. `GET /api/collections/presets` leaves out a preset this version cannot read, instead of naming it with a `problem`.
+- **API:** `PUT /api/collection-groups/{name}` with `new_set=true` keeps the group's own default wherever the request has `null`.
+- **API:** The OvertureDB entry of a title or collection is `catalog` in `/api/library/items/{item_id}/record` and `/api/collections/{collection_id}/record`. The three `/record` routes under `/api/catalog` are gone.
+- **API:** A title and a TMDB preview give their video IDs as `youtube_id_overturedb` and `youtube_id_themerrdb`, in place of `GET /api/catalog/items/{item_id}/sources` and `GET /api/tmdb/{media_type}/{tmdb_id}/catalog`.
+- **API:** Matching art answers with its `matches` and one `status` line that says what was found, or why nothing was.
+- **API:** `/api/settings` clears a Radarr or Sonarr quality profile with `null`, and refuses `null` for a setting that always has a value. It drops `collections_supported` and each media server's `collections`, as every server keeps collections.
+- **API:** `GET /api/auth/config` drops `oidc_enabled`, which `auth_mode` tells. `GET /api/themes/search` drops `thumbnail` and `url`. `/api/notifications` drops the kind `download`, for which no rule could be set.
+
+### 🌟 Enhancements
+
+- **Artwork:** The art of a title no sync has found, such as one added from TMDB, opens without searching every media server for it. The servers' own art is offered once a sync or a look for new media has found the title.
+- **Interface:** The sidebar's search and sort menus take typed letters to jump to a choice, as every other list does, and a list that has little room fits beside its field instead of covering it.
+- **Operations:** The Assets tab starts once from the default order and choice of sources, as it stores them anew; what else you chose there is kept.
+- **Operations:** A source is dragged by its handle alone, with a mouse as with a finger.
+- **Themes:** Downloading a theme asks YouTube once instead of twice, so YouTube limits downloads less soon.
+- **Upgrades:** Starting an older version on a database a newer one upgraded says so and names the backup to restore, instead of ending in a long error.
 
 ### 🐛 Bug fixes
 
+- **Artwork:** Matching a collection's art names the sources that could not be asked, instead of saying that nothing matches.
 - **Artwork and themes:** Deleting an image or theme no longer ends in an error when its file is gone but a media server could not be told to refresh, and open pages show it gone.
 - **Audit:** The reason a fix failed never shows a credential.
+- **Audit:** Stopping a fix ends it as soon as the media server has answered the request on its way, instead of after the title it was fixing.
+- **Collections:** Jellyfin and Emby titles whose dynamic range the server does not know no longer count as HDR.
+- **Collections:** Images of Plex collections load when Plex is behind a reverse proxy that serves it under a path.
 - **Collections:** A title that several conditions of Plex smart collections pick through Overture's own labels keeps all of those labels, instead of only the last, so it no longer drops out of the other collections. Labels no collection uses are removed.
 - **Collections:** Collections that give their titles the same **Member label**, such as `{group}`, no longer take it from each other's titles at every sync.
 - **Collections:** A collection that spans a server taken out of `MEDIA_SERVERS` can be synced, edited and deleted on the others, alone or with its group, and its missing titles requested.
@@ -25,11 +63,36 @@
 - **Collections:** Deleting a collection's theme shows what was deleted when a server refuses the rest.
 - **Collections:** Deleting a group whose separator the server keeps says so, and shows at once what became of its collections.
 - **Collections:** Exporting leaves out a collection or set whose library is gone, and says so, instead of failing.
+- **Collections:** Choosing or forgetting a collection's theme leaves its queued artwork alone, and forgetting its artwork cancels the download still queued for it.
+- **Collections:** A theme one server took before another refused it is recorded, so it shows as delivered there.
+- **Collections:** A collection or set of movies on Jellyfin or Emby and shows on Plex can be smart, and offers visibility and member labels.
+- **Collections:** Settings of a set, a group and missing titles that hold both movies and shows name only the Radarr or Sonarr that is configured.
+- **Collections:** A preview of a collection's members hides once its criteria change, instead of showing what the earlier criteria picked.
+- **Collections:** The **Members** link of a collection no longer also opens **Missing**, which asks TMDB and MDBList.
+- **Collections:** The sync log names every library a deleted server collection covered.
+- **Interface:** A collection changed while a sync runs, in this browser or another, shows its change at once.
 - **Interface:** Auto-advance no longer takes you back when you open another page right after choosing art or a theme.
+- **Interface:** Drafting another theme in the OvertureDB view keeps marking the theme OvertureDB has, instead of marking the draft as OvertureDB's.
+- **Interface:** Back after the first choice for a TMDB title returns to the title in your library, instead of the TMDB page it replaced.
+- **Interface:** Auto-advance goes on through a collection's art and theme when the sidebar's filters hide the collection.
+- **Interface:** Artwork whose download failed while the browser was offline no longer keeps showing as chosen.
+- **Interface:** Editing a new-media polling schedule while OvertureDB is off keeps what it downloads.
+- **Interface:** A title OvertureDB says has no theme no longer shows its theme as missing in the catalog, and a catalog that cannot load says why.
+- **Interface:** A show's season page no longer says "No seasons found" for a moment while the show is still loading.
+- **Interface:** A filter that says nothing about the list shown, such as one for OvertureDB while it is off, neither narrows the list nor counts as active.
+- **Library:** Looking for new media no longer counts as a full sync: it shows no message, holds no other operation back, reloads no list and keeps the last sync's result. A sync started meanwhile waits for it instead of being refused.
+- **Library:** A title whose folder and IDs both changed on the server syncs as the title it now is, instead of failing at every sync.
 - **Live updates:** Overture stays connected with thousands of downloads queued, instead of dropping every browser as it opens.
 - **Notifications:** A rule for scheduled runs only is told of scheduled backups and OvertureDB syncs too.
 - **Notifications:** Renaming or deleting files the Renamer found, or fixing audit results, no longer sends the notification of the finished run again.
+- **Operations:** An Assets run asks an image host that rate-limits it again before it counts an image as no match.
+- **Operations:** **Stop** ends a run at once, instead of when the title being worked on is done, and what it was writing is saved whole or not at all.
 - **Operations:** An Assets run using Mediux gives a new season the poster of the Set the show already uses, instead of always the most downloaded one.
+- **OvertureDB:** An export's report also names refused season posters and links that point at no image, instead of leaving them out unmentioned.
+- **OvertureDB:** One artwork host that cannot be reached no longer fails the whole OvertureDB sync.
+- **OvertureDB:** Contributing No theme over a theme says that it needs a reason, and contributing the theme ThemerrDB already gives no longer does.
+- **Settings:** The Radarr and Sonarr quality profiles can be set back to **None**.
+- **Storage:** Old run results and unused cached images are cleared out every night at 04:30, also when Overture is restarted every day.
 
 ## 0.9.0 - 2026-12-19
 
@@ -98,6 +161,7 @@
 - **Artwork:** An image host that rate-limits Overture no longer empties the list of alternatives Plex offers; the images it holds are listed without their size.
 - **Artwork:** Uploading an image of more than about 179 megapixels is refused with the reason, instead of failing with an internal server error.
 - **Audit:** A media server that does not answer is reported as an error of its own, instead of as a missing image, and what the other servers hold is still compared.
+- **Audit:** A title, season or collection that could not be compared at all is listed among the results with the reason, instead of only in the log.
 - **Audit:** Fixing results that include a theme no media server holds a copy of fixes the others, instead of failing the whole fix.
 - **Collections:** **Actor**, **Writer** and **Producer** criteria and sets find titles on Jellyfin and Emby. The next full sync reads every title's people once, so it takes longer than usual.
 - **Collections:** A bulk change, a change to a group's collections and adding several presets name everything that failed and why, instead of only the last failure.

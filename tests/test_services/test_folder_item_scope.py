@@ -8,14 +8,14 @@ lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
-lazy from overture.domain import ArtType, MediaType
+lazy from overture.domain import ArtType, MediaType, ServerAsset
 lazy from overture.repositories.media_items import MediaItemRepository
 lazy from overture.schemas.audit import AuditRequest
 lazy from overture.schemas.renamer import ScanRequest
 lazy from overture.services.audit.work import AuditTarget, plan_audit
 lazy from overture.services.renamer import scan
 lazy from overture.utils.time import utc_now
-lazy from tests.helpers.factories import MediaItemFactory
+lazy from tests.helpers.media_servers import make_item
 lazy from tests.helpers.runtime_helpers import make_local_assets, row_id
 
 
@@ -44,20 +44,20 @@ def test_item_scopes_are_deduplicated(
 
 
 async def test_item_folders_skip_removed_and_folderless_items(
-    db_session: AsyncSession, media_item_factory: MediaItemFactory
+    db_session: AsyncSession,
 ) -> None:
-    movie = media_item_factory(
+    movie = make_item(
         id=None, server_item_id="movie", folder_path="/media/movies/Alien"
     )
-    show = media_item_factory(
+    show = make_item(
         id=None,
         server_item_id="show",
         media_type=MediaType.SHOW,
         folder_path="/media/tv/Atlanta",
         monitored=False,
     )
-    folderless = media_item_factory(id=None, server_item_id="none", folder_path=None)
-    removed = media_item_factory(
+    folderless = make_item(id=None, server_item_id="none", folder_path=None)
+    removed = make_item(
         id=None,
         server_item_id="removed",
         folder_path="/media/movies/Gone",
@@ -77,9 +77,9 @@ async def test_item_folders_skip_removed_and_folderless_items(
 
 
 async def test_an_item_scope_may_name_more_titles_than_sqlite_binds(
-    db_session: AsyncSession, media_item_factory: MediaItemFactory
+    db_session: AsyncSession,
 ) -> None:
-    movie = media_item_factory(
+    movie = make_item(
         id=None, server_item_id="movie", folder_path="/media/movies/Alien"
     )
     db_session.add(movie)
@@ -107,7 +107,6 @@ def test_selected_folders_are_scanned_movies_first_then_by_name() -> None:
 async def test_audit_work_covers_only_the_selected_items(
     tmp_path: Path,
     db_session: AsyncSession,
-    media_item_factory: MediaItemFactory,
     *,
     app_config: Settings,
     database: Database,
@@ -117,9 +116,7 @@ async def test_audit_work_covers_only_the_selected_items(
         folder.mkdir(parents=True)
         (folder / "poster.jpg").write_bytes(b"poster")
     items = [
-        media_item_factory(
-            id=None, server_item_id=name, title=name, folder_path=str(folder)
-        )
+        make_item(id=None, server_item_id=name, title=name, folder_path=str(folder))
         for name, folder in folders.items()
     ]
     db_session.add_all(items)
@@ -132,4 +129,4 @@ async def test_audit_work_covers_only_the_selected_items(
         database=database,
     )
 
-    assert targets == [AuditTarget(selected, ArtType.POSTER)]
+    assert targets == [AuditTarget(ServerAsset.POSTER, selected)]

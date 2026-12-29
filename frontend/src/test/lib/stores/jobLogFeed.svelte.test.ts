@@ -4,8 +4,7 @@ import { JobLogFeed } from "../../../lib/stores/jobLogFeed.svelte";
 import { JobLifecycleState } from "../../../lib/stores/jobLifecycleState.svelte";
 import { syncEvent, logEntry, mediaServers, appSettings } from "../../helpers/fixtures";
 import { type FetchCall, mockFetchRoutes } from "../../helpers/fetch";
-import type { MediaServerRead } from "../../../generated/rest/types.gen";
-import type { JobOutcome } from "../../../generated/ws";
+import type { JobOutcome, MediaServerRead } from "../../../generated/rest/types.gen";
 
 /** A stored log of `total` lines whose targets name their position. */
 function storedLog(total: number) {

@@ -154,7 +154,6 @@
       {active}
       anchor={input}
       onchoose={choose}
-      onclose={settle}
     />
   {/if}
 </div>

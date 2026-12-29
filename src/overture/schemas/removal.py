@@ -5,7 +5,7 @@ lazy from typing import Literal, Self
 lazy from pydantic import Field, model_validator
 
 lazy from overture.domain import ArtType
-lazy from overture.schemas.base import PositiveId, StrictBaseModel
+lazy from overture.schemas.base import PositiveId, PublicText, StrictBaseModel
 lazy from overture.schemas.validators import UniqueList
 
 #: An item's art a removal names: one slot, or every slot of it and its seasons.
@@ -36,17 +36,6 @@ class AssetRemoval(StrictBaseModel):
         return self
 
 
-class ArtRemoval(AssetRemoval):
-    """Removing one art slot, of every season or of one.
-
-    A query model reads every query parameter, so the season is one of its
-    fields rather than a parameter beside it.
-    """
-
-    #: The season; omit to remove every season's poster.
-    season_id: PositiveId | None = None
-
-
 class RemovalTarget(StrictBaseModel):
     """The items or collections, and which of their assets, a removal acts on."""
 
@@ -68,6 +57,21 @@ class RemovalTarget(StrictBaseModel):
         ):
             raise ValueError("A season belongs to one show's season posters")
         return self
+
+
+class AssetRemovalRequest(StrictBaseModel):
+    """Which assets to remove, and what removing them does."""
+
+    target: RemovalTarget
+    removal: AssetRemoval
+
+
+class AssetRemovalResult(StrictBaseModel):
+    """The items or collections whose asset was removed, each on its own."""
+
+    ids: list[int] = Field(default_factory=list[int])
+    #: Those it was not removed from, and why.
+    errors: dict[int, PublicText] = Field(default_factory=dict[int, PublicText])
 
 
 class RemovalOption(StrictBaseModel):

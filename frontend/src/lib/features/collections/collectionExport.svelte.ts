@@ -2,6 +2,7 @@ import { createMutation } from "@tanstack/svelte-query";
 import { exportCollectionPresetMutation } from "../../../generated/rest/@tanstack/svelte-query.gen";
 import type { PresetExportRequest } from "../../../generated/rest/types.gen";
 import { createNotifier } from "../../stores/notificationState.svelte";
+import { downloadFile } from "../../utils/downloadFile";
 import { errorMessage } from "../../utils/errors";
 import { countOf } from "../../utils/plural";
 
@@ -48,14 +49,7 @@ export class CollectionExport {
       });
       return;
     }
-    const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = fileName(title);
-    link.click();
-    // Following the link resolves the blob URL at once, so the download keeps
-    // the file after the URL is revoked.
-    URL.revokeObjectURL(url);
+    downloadFile(fileName(title), new Blob([text], { type: "application/json" }));
     (notes ? this.feedback.warning : this.feedback.success)(
       notes || "Load it beside Presets on another install.",
       {

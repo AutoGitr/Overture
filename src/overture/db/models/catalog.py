@@ -1,108 +1,31 @@
 """Catalog models - curated external art and theme metadata."""
 
 lazy from datetime import datetime
-lazy from typing import Any, ClassVar, Optional
+lazy from typing import Any, ClassVar
 
-lazy from sqlmodel import JSON, CheckConstraint, Field, Index, Relationship, SQLModel
+lazy from sqlmodel import JSON, Field, Index, SQLModel
 
 lazy from overture.catalog_contract.contract import Entry
 lazy from overture.db.columns import enum_type, typed_columns
-lazy from overture.domain import CatalogMediaType, MediaType
-
-#: An entry never repeats ThemerrDB's theme as OvertureDB's own.
-_DIFFERENT_YOUTUBE_IDS = (
-    "youtube_id_overturedb IS NULL "
-    "OR youtube_id_themerrdb IS NULL "
-    "OR youtube_id_overturedb != youtube_id_themerrdb"
-)
+lazy from overture.domain import CatalogMediaType
 
 
-class CatalogItem(SQLModel, table=True):
-    """An OvertureDB catalog movie or show."""
+class StoredEntry(SQLModel, table=True):
+    """An entry of the OvertureDB catalog, beside what it is looked up by."""
 
-    __tablename__: ClassVar[Any] = "catalog_items"
+    __tablename__: ClassVar[Any] = "catalog_entries"
     __table_args__ = (
-        Index("ix_catalog_item_tmdb", "media_type", "tmdb_id"),
-        Index("ix_catalog_item_tvdb", "media_type", "tvdb_id"),
-        Index("ix_catalog_item_imdb", "media_type", "imdb_id"),
-        CheckConstraint(
-            _DIFFERENT_YOUTUBE_IDS,
-            name="ck_catalog_item_different_youtube_ids",
-        ),
+        Index("ix_catalog_entries_tmdb", "media_type", "tmdb_id"),
+        Index("ix_catalog_entries_tvdb", "media_type", "tvdb_id"),
+        Index("ix_catalog_entries_imdb", "media_type", "imdb_id"),
     )
 
     id: int | None = Field(default=None, primary_key=True)
-    media_type: MediaType = Field(sa_type=enum_type(MediaType), index=True)
-    tmdb_id: int | None = Field(default=None, index=True)
-    tvdb_id: int | None = Field(default=None, index=True)
-    imdb_id: str | None = Field(default=None, index=True)
-    title: str | None = None
-    year: int | None = None
-    poster_url: str | None = None
-    background_url: str | None = None
-    youtube_id_overturedb: str | None = None
-    youtube_id_themerrdb: str | None = None
-    #: OvertureDB says the title has no theme music.
-    no_theme: bool = False
-
-    seasons: list["CatalogItemSeason"] = Relationship(
-        back_populates="item",
-        cascade_delete=True,
-        sa_relationship_kwargs={"lazy": "raise"},
-    )
-
-
-class CatalogItemSeason(SQLModel, table=True):
-    """A season of an OvertureDB catalog show."""
-
-    __tablename__: ClassVar[Any] = "catalog_item_seasons"
-    __table_args__ = (
-        Index(
-            "ix_catalog_item_season_number",
-            "catalog_item_id",
-            "season_num",
-            unique=True,
-        ),
-    )
-
-    id: int | None = Field(default=None, primary_key=True)
-    catalog_item_id: int | None = Field(
-        default=None,
-        foreign_key="catalog_items.id",
-        ondelete="CASCADE",
-        nullable=False,
-        index=True,
-    )
-    season_num: int = Field(index=True)
-    poster_url: str | None = None
-
-    item: Optional["CatalogItem"] = Relationship(back_populates="seasons")
-
-
-class CatalogCollection(SQLModel, table=True):
-    """An OvertureDB catalog movie collection, by its TMDB collection."""
-
-    __tablename__: ClassVar[Any] = "catalog_collections"
-    __table_args__ = (
-        CheckConstraint(
-            _DIFFERENT_YOUTUBE_IDS,
-            name="ck_catalog_collection_different_youtube_ids",
-        ),
-    )
-
-    id: int | None = Field(default=None, primary_key=True)
-    tmdb_id: int = Field(unique=True)
-    title: str
-    poster_url_individual: str | None = None
-    #: The collection's consistent poster in the DarkMatte layout.
-    poster_url_matte: str | None = None
-    #: The collection's consistent poster in the Silva overlay layout.
-    poster_url_overlay: str | None = None
-    background_url: str | None = None
-    youtube_id_overturedb: str | None = None
-    youtube_id_themerrdb: str | None = None
-    #: OvertureDB says the collection has no theme music.
-    no_theme: bool = False
+    media_type: CatalogMediaType = Field(sa_type=enum_type(CatalogMediaType))
+    tmdb_id: int | None = None
+    tvdb_id: int | None = None
+    imdb_id: str | None = None
+    entry: Entry = Field(sa_type=JSON)
 
 
 class CatalogDraft(SQLModel, table=True):
@@ -125,5 +48,5 @@ class CatalogDraft(SQLModel, table=True):
     updated_at: datetime
 
 
-typed_columns(CatalogItem)
+typed_columns(StoredEntry)
 typed_columns(CatalogDraft)

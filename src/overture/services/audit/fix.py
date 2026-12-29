@@ -2,47 +2,32 @@
 
 A media server queues a refresh and answers at once, so an accepted request
 says nothing about what the server shows. Each fixed file is audited again
-until it matches, and only then is its row marked fixed.
+until it matches, and only then is its finding marked fixed.
 """
 
 lazy import asyncio
 lazy import time
 lazy from collections import defaultdict
-lazy from collections.abc import Awaitable, Callable, Mapping, Sequence
-lazy from contextlib import aclosing, suppress
+lazy from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+lazy from contextlib import aclosing
 lazy from dataclasses import dataclass, field, replace
-lazy from typing import Any
 
-lazy from sqlmodel import col, select
-
-lazy from overture.db.models.media_collection import MediaCollection
-lazy from overture.db.models.media_item import MediaItem
-lazy from overture.db.models.season import Season
-lazy from overture.db.session import Database
 lazy from overture.domain import JobOutcome, ServerAsset
-lazy from overture.jobs.runner import JobContext, ManagedJob, run_managed_job
-lazy from overture.jobs.tally import JobTally
-lazy from overture.media_servers.errors import MediaServerError
+lazy from overture.jobs.runner import ManagedJob
 lazy from overture.media_servers.registry import log_server
-lazy from overture.schemas.audit import AuditRefreshTarget, AuditThemeDeleteTarget
+lazy from overture.schemas.audit import AuditResult
 lazy from overture.schemas.job_log import LogServer
-lazy from overture.services.art.targets import target_label
 lazy from overture.services.audit.compare import (
     AUDIT_CONCURRENCY,
     audit_target,
     differences,
 )
 lazy from overture.services.audit.context import NO_SERVER_COPY, AuditContext
-lazy from overture.services.audit.work import (
-    AuditTarget,
-    AuditWork,
-    CollectionAuditTarget,
-)
-lazy from overture.services.downloads.collection_theme import reupload_collection_theme
-lazy from overture.services.servers.identity import resolve_owners
+lazy from overture.services.audit.work import AuditTarget
 lazy from overture.utils.concurrency import in_order
+lazy from overture.utils.errors import ConflictError, InvalidRequestError
 lazy from overture.utils.failures import Failure, attempt
-lazy from overture.utils.security import sanitise_error
+lazy from overture.utils.threads import finish
 
 #: Seconds between audits of the fixed files the server does not show yet.
 CHECK_INTERVAL_SECONDS = 10.0
@@ -52,306 +37,144 @@ CHECK_INTERVAL_SECONDS = 10.0
 #: makes progress.
 IDLE_TIMEOUT_SECONDS = 180.0
 
-#: One audit result row: ``("art", item, season, type, server)``,
-#: ``("collection", collection, None, type, server)`` or
-#: ``("theme", item, server item, theme, server)``.
-type AuditRowKey = tuple[str, object, object, object, object]
-
-
-def audit_row_key(
-    row: Mapping[str, Any] | AuditRefreshTarget | AuditThemeDeleteTarget,
-) -> AuditRowKey:
-    """Return the stable key shared by audit result rows and fix targets."""
-    match row:
-        case AuditRefreshTarget() if row.collection_id is not None:
-            return ("collection", row.collection_id, None, row.art_type, row.server_id)
-        case AuditRefreshTarget():
-            return ("art", row.item_id, row.season_id, row.art_type, row.server_id)
-        case AuditThemeDeleteTarget() if row.collection_id is not None:
-            return (
-                "collection",
-                row.collection_id,
-                None,
-                ServerAsset.THEME,
-                row.server_id,
-            )
-        case AuditThemeDeleteTarget():
-            return (
-                "theme",
-                row.item_id,
-                row.server_item_id,
-                row.theme_id,
-                row.server_id,
-            )
-        case _ if row.get("collection_id") is not None:
-            return (
-                "collection",
-                row.get("collection_id"),
-                None,
-                row.get("art_type"),
-                row.get("server_id"),
-            )
-        case _ if row.get("kind") == "theme":
-            return (
-                "theme",
-                row.get("item_id"),
-                row.get("server_item_id"),
-                row.get("theme_id"),
-                row.get("server_id"),
-            )
-        case _:
-            return (
-                "art",
-                row.get("item_id"),
-                row.get("season_id"),
-                row.get("art_type"),
-                row.get("server_id"),
-            )
-
-
-@dataclass(slots=True, frozen=True)
-class RowFix:
-    """Where a fix of one audit row stands: under way, verified or failed."""
-
-    verified: bool = False
-    error: str | None = None
-
-
-#: A fix is under way.
-PENDING = RowFix()
-VERIFIED = RowFix(verified=True)
-
-#: Records fix outcomes on the audit rows they name.
-type MarkRows = Callable[[Mapping[AuditRowKey, RowFix]], Awaitable[None]]
-
-
-def patch_audit_row(row: dict[str, Any], fixes: Mapping[AuditRowKey, RowFix]) -> None:
-    """Apply the outcome *fixes* has for the audit result *row*, if any."""
-    fix = fixes.get(audit_row_key(row))
-    if fix is None:
-        return
-    row["refresh_error"] = None if fix.error is None else sanitise_error(fix.error)
-    if fix.verified:
-        row["refreshed"] = True
+#: Stores changed audit findings at their places in the audit's results.
+type SaveFindings = Callable[[Mapping[int, AuditResult]], Awaitable[None]]
 
 
 @dataclass(slots=True, eq=False)
-class _Fix:
-    """One audited file being fixed on one server, and the result rows it settles.
+class AuditFix:
+    """One audited file being fixed on one server, and the findings it settles."""
 
-    It belongs to an item, or with ``collection_id`` to a collection.
-    """
-
-    item_id: int | None
-    asset: ServerAsset
+    target: AuditTarget
     #: The database's number of the server whose copy is fixed.
     server: int
-    season_id: int | None = None
-    collection_id: int | None = None
-    server_item_id: str | None = None
-    theme_ids: list[str] = field(default_factory=list[str])
-    rows: list[AuditRowKey] = field(default_factory=list[AuditRowKey])
-    label: str = ""
+    #: That server's ID of the title, season or collection.
+    server_item_id: str
+    label: str
+    #: The findings, by their places in the audit's results.
+    findings: dict[int, AuditResult] = field(default_factory=dict[int, AuditResult])
     #: The server as the log names it, while it is configured.
     log_server: LogServer | None = None
+    #: Why the fix failed, or how the server still differs.
     error: str | None = None
-    #: How the latest audit found the server to differ.
-    difference: str = ""
-
-    @property
-    def target(self) -> AuditWork:
-        """The audit target that checks this fix."""
-        if self.collection_id is not None:
-            return CollectionAuditTarget(self.collection_id, self.asset)
-        return AuditTarget(self.item_id or 0, self.asset.art_type, self.season_id)
 
 
-def _plan(
-    art: Sequence[AuditRefreshTarget],
-    themes: Sequence[AuditThemeDeleteTarget],
-) -> list[_Fix]:
-    """Return one fix per file and server; a server's themes of an item are one."""
-    fixes: dict[object, _Fix] = {}
-    for target in art:
-        key = audit_row_key(target)
-        fixes[key] = _Fix(
-            target.item_id,
-            target.art_type.server_asset,
-            target.server_id,
-            target.season_id,
-            collection_id=target.collection_id,
-            rows=[key],
+def plan_fixes(findings: Mapping[int, AuditResult]) -> list[AuditFix]:
+    """Return one fix per file and server; a server's themes of an item are one.
+
+    Raises:
+        InvalidRequestError: When a finding, such as a missing local file, is
+            about no server, so there is nothing to fix.
+    """
+    fixes: dict[object, AuditFix] = {}
+    for place, finding in findings.items():
+        label = f"{finding.title} ({finding.art_type})"
+        if finding.server_id is None:
+            raise InvalidRequestError(f"No media server holds {label} to fix")
+        target = AuditTarget(
+            finding.art_type, finding.item_id, finding.season_id, finding.collection_id
         )
-    for target in themes:
-        if target.collection_id is not None:
-            key = audit_row_key(target)
-            fix = fixes.setdefault(
-                ("collection_theme", target.collection_id, target.server_id),
-                _Fix(
-                    None,
-                    ServerAsset.THEME,
-                    target.server_id,
-                    collection_id=target.collection_id,
-                ),
-            )
-            fix.rows.append(key)
-            continue
-        fix = fixes.setdefault(
-            ("theme", target.item_id, target.server_id),
-            _Fix(
-                target.item_id,
-                ServerAsset.THEME,
-                target.server_id,
-                server_item_id=target.server_item_id,
-            ),
-        )
-        fix.rows.append(audit_row_key(target))
-        if target.theme_id:
-            fix.theme_ids.append(target.theme_id)
+        copy = (finding.server_id, finding.server_item_id or "")
+        fix = fixes.setdefault((target, copy), AuditFix(target, *copy, label))
+        fix.findings[place] = finding
     return list(fixes.values())
 
 
-async def _label(fixes: Sequence[_Fix], database: Database) -> None:
-    """Name each fix for the log, and fail those whose item is gone."""
-    async with database.read_session() as session:
-        collections = {
-            row.id: row
-            for row in await session.exec(
-                select(MediaCollection).where(
-                    col(MediaCollection.id).in_(
-                        {fix.collection_id for fix in fixes if fix.collection_id}
-                    )
-                )
-            )
-        }
-        items = {
-            item.id: item
-            for item in await session.exec(
-                select(MediaItem).where(
-                    col(MediaItem.id).in_(
-                        {fix.item_id for fix in fixes if fix.item_id is not None}
-                    )
-                )
-            )
-        }
-        seasons = {
-            season.id: season
-            for season in await session.exec(
-                select(Season).where(
-                    col(Season.id).in_(
-                        {fix.season_id for fix in fixes if fix.season_id is not None}
-                    )
-                )
-            )
-        }
-    for fix in fixes:
-        if fix.collection_id is not None:
-            collection = collections.get(fix.collection_id)
-            title = (
-                collection.title if collection else f"collection {fix.collection_id}"
-            )
-            fix.label = f"{title} ({fix.asset})"
-            if collection is None:
-                fix.error = "Collection not found"
-            continue
-        item = items.get(fix.item_id)
-        if item is None:
-            fix.label = f"item {fix.item_id} ({fix.asset})"
-            fix.error = "Item not found"
-            continue
-        season = seasons.get(fix.season_id) if fix.season_id is not None else None
-        fix.label = f"{target_label(item, season=season)} ({fix.asset})"
-
-
-async def _apply(fixes: Sequence[_Fix], context: AuditContext) -> None:
-    """Fix every selected finding not already failed, on the media server."""
-    pending = [fix for fix in fixes if fix.error is None]
-    await _reupload([fix for fix in pending if fix.collection_id is not None], context)
-    await _refresh(
-        [(fix, fix.item_id) for fix in pending if fix.item_id is not None], context
-    )
-
-
-async def _reupload(fixes: Sequence[_Fix], context: AuditContext) -> None:
-    """Upload each collection asset Overture holds to the server again."""
-    seen: dict[tuple[int, ServerAsset], str | None] = {}
-    for fix in fixes:
-        collection_id = fix.collection_id or 0
-        key = (collection_id, fix.asset)
-        if key in seen:
-            fix.error = seen[key]
-            continue
-        art_type = fix.asset.art_type
-        sent = await attempt(
-            f"Sending the {fix.asset} of collection {collection_id}",
-            reupload_collection_theme(
-                collection_id,
-                theme_handler=context.theme_handler,
-                provider_registry=context.provider_registry,
-                asset_storage=context.asset_storage,
-                publisher=context.publisher,
-                database=context.database,
-            )
-            if art_type is None
-            else context.collection_art.reupload(collection_id, art_type),
+async def _mark(
+    fixes: Iterable[AuditFix], save: SaveFindings, *, refreshed: bool | None = None
+) -> None:
+    """Store where *fixes* stand on their findings: under way, verified or failed."""
+    changed = {
+        place: finding.model_copy(
+            update={"refreshed": refreshed, "refresh_error": fix.error}
         )
-        fix.error = sent.reason if isinstance(sent, Failure) else None
-        seen[key] = fix.error
+        for fix in fixes
+        for place, finding in fix.findings.items()
+    }
+    if changed:
+        await save(changed)
 
 
-async def _refresh(fixes: Sequence[tuple[_Fix, int]], context: AuditContext) -> None:
-    """Delete the selected server themes, then unlock and refresh each copy once."""
-    refreshes: defaultdict[tuple[int, str], list[_Fix]] = defaultdict(list)
-    for fix, item_id in fixes:
-        if not context.provider_registry.configured_server_id(fix.server):
-            fix.error = "That media server is no longer configured"
-            continue
-        provider = context.provider_registry.get(fix.server)
-        try:
-            if fix.server_item_id is None:
-                fix.server_item_id = next(
-                    (
-                        owner.server_item_id
-                        for owner in await resolve_owners(
-                            item_id,
-                            fix.season_id
-                            if fix.asset is ServerAsset.SEASON_POSTER
-                            else None,
-                            database=context.database,
-                            provider_registry=context.provider_registry,
-                        )
-                        if owner.provider.server_id == fix.server
-                    ),
-                    None,
+async def _apply(fixes: Sequence[AuditFix], context: AuditContext) -> None:
+    """Fix every selected finding on its media server.
+
+    A stop lets the server call under way end, so its outcome is never unknown.
+    """
+    # What sending each collection's file to its servers failed with.
+    sent: dict[AuditTarget, str | None] = {}
+    refreshes: defaultdict[tuple[int, str], list[AuditFix]] = defaultdict(list)
+    for fix in fixes:
+        target = fix.target
+        if target.collection_id is not None:
+            if target not in sent:
+                sent[target] = await _failed(
+                    fix, _reupload(target.asset, target.collection_id, context)
                 )
-            if fix.server_item_id is None:
-                fix.error = NO_SERVER_COPY
-                continue
-            for theme_id in fix.theme_ids:
-                await provider.delete_theme(fix.server_item_id, theme_id)
-        except MediaServerError as exc:
-            fix.error = str(exc)
-        if fix.error is None and fix.server_item_id is not None:
-            refreshes[fix.server, fix.server_item_id].append(fix)
+            fix.error = sent[target]
+        else:
+            fix.error = await _failed(fix, _delete_themes(fix, context))
+            if fix.error is None:
+                refreshes[fix.server, fix.server_item_id].append(fix)
 
+    # One refresh reloads everything selected of an item.
     for (server, server_item_id), group in refreshes.items():
-        try:
-            await context.provider_registry.get(server).refresh_item(
-                server_item_id, unlock={fix.asset for fix in group}
-            )
-        except MediaServerError as exc:
-            for fix in group:
-                fix.error = str(exc)
+        error = await _failed(
+            group[0],
+            finish(
+                context.provider_registry.get(server).refresh_item(
+                    server_item_id, unlock={fix.target.asset for fix in group}
+                )
+            ),
+        )
+        for fix in group:
+            fix.error = error
 
 
-async def _difference(fix: _Fix, context: AuditContext) -> tuple[_Fix, str | None]:
-    """Audit the fixed file again; return how its server differs, or ``None``."""
-    results = await attempt(
-        "Auditing the fix", audit_target(fix.target, context=context)
+async def _failed(fix: AuditFix, work: Awaitable[object]) -> str | None:
+    """Await a step of *fix*, and return why it failed, if it did."""
+    done = await attempt(f"Fixing {fix.label}", work)
+    return done.reason if isinstance(done, Failure) else None
+
+
+async def _reupload(
+    asset: ServerAsset, collection_id: int, context: AuditContext
+) -> None:
+    """Upload an asset Overture holds to each server's copy of its collection."""
+    art_type = asset.art_type
+    await finish(
+        context.theme_handler.reupload(collection_id)
+        if art_type is None
+        else context.collection_art.reupload(collection_id, art_type)
     )
-    if isinstance(results, Failure):
-        return fix, results.reason
-    results = [result for result in results if result.server_id == fix.server]
+
+
+async def _delete_themes(fix: AuditFix, context: AuditContext) -> None:
+    """Delete the selected themes from the server's item, which must still hold it."""
+    context.provider_registry.get(fix.server)
+    for owner in await context.owners(fix.target.item_id or 0, fix.target.season_id):
+        if (owner.provider.server_id, owner.server_item_id) == (
+            fix.server,
+            fix.server_item_id,
+        ):
+            break
+    else:
+        raise ConflictError(NO_SERVER_COPY)
+    for finding in fix.findings.values():
+        if finding.theme_id is not None:
+            await finish(
+                owner.provider.delete_theme(owner.server_item_id, finding.theme_id)
+            )
+
+
+async def _difference(
+    fix: AuditFix, context: AuditContext
+) -> tuple[AuditFix, str | None]:
+    """Audit the fixed file again; return how its server differs, or ``None``."""
+    results = [
+        result
+        for result in await audit_target(fix.target, context=context)
+        if result.server_id in {None, fix.server}
+    ]
     if not results:
         return fix, "The media server no longer holds it"
     if not (differing := differences(results)):
@@ -359,115 +182,73 @@ async def _difference(fix: _Fix, context: AuditContext) -> tuple[_Fix, str | Non
     return fix, differing[0].reason or differing[0].status
 
 
-async def _pause(job: ManagedJob[JobTally], seconds: float) -> None:
-    """Wait *seconds*, or until the run is asked to stop."""
-    with suppress(TimeoutError):
-        await asyncio.wait_for(job.context.stop_event.wait(), seconds)
-
-
 async def _verify(
-    fixes: list[_Fix],
-    job: ManagedJob[JobTally],
-    context: AuditContext,
-    mark: MarkRows,
+    fixes: list[AuditFix], job: ManagedJob, context: AuditContext, save: SaveFindings
 ) -> None:
     """Audit the fixed files until the server shows them, or stops changing."""
-    pending = fixes
+    pending = dict.fromkeys(fixes, "")
     changed_at = time.monotonic()
     while pending:
-        await _pause(job, CHECK_INTERVAL_SECONDS)
-        if job.stop_requested():
-            return
-        verified: list[_Fix] = []
-        differing: list[_Fix] = []
+        await asyncio.sleep(CHECK_INTERVAL_SECONDS)
+        verified: list[AuditFix] = []
         async with aclosing(
             in_order(
-                pending,
+                list(pending),
                 lambda fix: _difference(fix, context),
                 limit=AUDIT_CONCURRENCY,
             )
         ) as audited:
             async for fix, difference in audited:
-                if difference is None:
-                    verified.append(fix)
-                    await job.report(
-                        JobOutcome.MATCHED,
-                        fix.label,
-                        "media server now shows the local file",
-                        server=fix.log_server,
-                    )
-                else:
-                    fix.difference = difference
-                    differing.append(fix)
-        pending = differing
+                if difference is not None:
+                    pending[fix] = difference
+                    continue
+                del pending[fix]
+                verified.append(fix)
+                await job.report(
+                    JobOutcome.MATCHED,
+                    fix.label,
+                    "media server now shows the local file",
+                    server=fix.log_server,
+                )
         if verified:
             changed_at = time.monotonic()
-            await mark({row: VERIFIED for fix in verified for row in fix.rows})
+            await _mark(verified, save, refreshed=True)
         elif time.monotonic() - changed_at >= IDLE_TIMEOUT_SECONDS:
             break
 
-    unchanged = {
-        fix: f"Still differs after refresh: {fix.difference}" for fix in pending
-    }
-    for fix, reason in unchanged.items():
-        await job.report(JobOutcome.MISMATCH, fix.label, reason, server=fix.log_server)
-    await mark(
-        {
-            row: RowFix(error=reason)
-            for fix, reason in unchanged.items()
-            for row in fix.rows
-        }
-    )
-
-
-def _servers(
-    art: Sequence[AuditRefreshTarget],
-    themes: Sequence[AuditThemeDeleteTarget],
-) -> set[int]:
-    """The servers whose copies the selected findings fix."""
-    return {target.server_id for target in (*art, *themes)}
+    for fix, difference in pending.items():
+        fix.error = f"Still differs after refresh: {difference}"
+        await job.report(
+            JobOutcome.MISMATCH, fix.label, fix.error, server=fix.log_server
+        )
+    await _mark(pending, save)
 
 
 async def run_audit_fix(
-    art: Sequence[AuditRefreshTarget],
-    themes: Sequence[AuditThemeDeleteTarget],
-    job_context: JobContext,
+    job: ManagedJob,
+    fixes: Sequence[AuditFix],
     *,
-    audit_context: AuditContext,
-    mark: MarkRows,
+    context: AuditContext,
+    save: SaveFindings,
 ) -> None:
-    """Fix the selected findings, then verify each against the media server.
+    """Apply *fixes*, then verify each against the media server.
 
-    Every targeted row is first marked pending, so an outcome from an earlier
-    fix stops showing; each then settles as verified, unchanged or failed.
+    Every finding is first marked pending, so an outcome from an earlier fix
+    stops showing; each then settles as verified, unchanged or failed.
     """
-    tally = JobTally()
-    async with run_managed_job(job_context, tally) as job:
-        await job.started()
-        audit_context = replace(
-            audit_context,
-            servers=frozenset(_servers(art, themes)),
-        )
-        fixes = _plan(art, themes)
-        await _label(fixes, audit_context.database)
-        registry = audit_context.provider_registry
-        for fix in fixes:
-            if registry.configured_server_id(fix.server):
-                fix.log_server = log_server(registry.get(fix.server))
-        await job.planned(len(fixes))
-        await mark({row: PENDING for fix in fixes for row in fix.rows})
-        await _apply(fixes, audit_context)
+    context = replace(context, servers=frozenset(fix.server for fix in fixes))
+    registry = context.provider_registry
+    for fix in fixes:
+        if (provider := registry.find(fix.server)) is not None:
+            fix.log_server = log_server(provider)
+    await job.planned(len(fixes))
+    await _mark(fixes, save)
+    await _apply(fixes, context)
 
-        failed = {fix: fix.error for fix in fixes if fix.error is not None}
-        for fix, error in failed.items():
-            await job.report(JobOutcome.ERROR, fix.label, error, server=fix.log_server)
-        await mark(
-            {
-                row: RowFix(error=error)
-                for fix, error in failed.items()
-                for row in fix.rows
-            }
-        )
-        await _verify(
-            [fix for fix in fixes if fix.error is None], job, audit_context, mark
-        )
+    for fix in fixes:
+        if fix.error is not None:
+            await job.report(
+                JobOutcome.ERROR, fix.label, fix.error, server=fix.log_server
+            )
+    await _mark([fix for fix in fixes if fix.error is not None], save)
+    await _verify([fix for fix in fixes if fix.error is None], job, context, save)

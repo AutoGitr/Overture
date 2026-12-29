@@ -44,9 +44,7 @@ const items = Array.from({ length: TITLES }, (_, index) =>
 
 test.beforeEach(async ({ page }) => {
   await watchLongTasks(page);
-  await page.route("**/api/library/items?*", async (route) =>
-    route.fulfill({ json: { items, total: items.length } }),
-  );
+  await page.route("**/api/library/items?*", async (route) => route.fulfill({ json: { items } }));
   await page.route("**/api/library/items/*/provider-**", async (route) =>
     route.fulfill({
       contentType: "image/svg+xml",
@@ -59,6 +57,8 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("a large library loads without freezing the page", async ({ page }) => {
+  // Only the rows in view are mounted.
+  expect(await page.locator(".sidebar-item").count()).toBeLessThan(100);
   expect(await longestTask(page)).toBeLessThan(LOAD_BUDGET_MS);
 });
 
@@ -90,10 +90,10 @@ test("a burst of live updates keeps a large library responsive", async ({ page, 
 
 test("choosing from a dropdown keeps a large library responsive", async ({ page }) => {
   await resetLongestTask(page);
-  await page.getByRole("button", { name: "Choose sort order" }).click();
-  await page.getByRole("menuitemradio").nth(1).click();
-  await page.getByRole("button", { name: "Choose search field" }).click();
-  await page.getByRole("menuitemradio").nth(1).click();
+  await page.getByRole("combobox", { name: "Choose sort order" }).click();
+  await page.getByRole("option").nth(1).click();
+  await page.getByRole("combobox", { name: "Choose search field" }).click();
+  await page.getByRole("option").nth(1).click();
   await settle(page);
   expect(await longestTask(page)).toBeLessThan(INTERACTION_BUDGET_MS);
 });

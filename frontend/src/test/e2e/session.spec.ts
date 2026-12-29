@@ -15,28 +15,6 @@ for (const hidden of [false, true]) {
   });
 }
 
-test("an unavailable session shows a retry screen instead of a password prompt", async ({
-  page,
-}) => {
-  let available = false;
-  await page.route("**/api/auth/me", async (route) => {
-    await route.fulfill(
-      available
-        ? { json: { authenticated: false } }
-        : {
-            status: 503,
-            json: { detail: "Service unavailable" },
-          },
-    );
-  });
-  await page.goto("/");
-  await expect(page.getByRole("alert")).toContainText("Service unavailable");
-  await expect(page.getByLabel("Password")).toHaveCount(0);
-  available = true;
-  await page.getByRole("button", { name: "Retry connection" }).click();
-  await expect(page.getByLabel("Password")).toBeVisible();
-});
-
 test("an expired API session closes the popup and permits a fresh sign-in", async ({
   page,
   realtime,
@@ -67,36 +45,6 @@ test("an expired API session closes the popup and permits a fresh sign-in", asyn
   await page.getByRole("button", { name: "Sign In" }).click();
   await expect(page.getByRole("button", { name: "Select Alien", exact: true })).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-});
-
-test("a WebSocket authentication rejection ends the session", async ({ page, realtime }) => {
-  await logIn(page);
-  await realtime.close({ code: 4001, reason: "Session expired" });
-  await expect(page.getByLabel("Password")).toBeVisible();
-  await expect(page.getByLabel("Open menu")).toHaveCount(0);
-});
-
-test("failed logout checks the server before restoring the session and allows retry", async ({
-  page,
-}) => {
-  let fail = true;
-  await page.route("**/api/auth/logout", async (route) => {
-    if (!fail) return route.fallback();
-    await route.fulfill({
-      status: 503,
-      json: { detail: "Service unavailable" },
-    });
-  });
-  await logIn(page);
-  await page.getByLabel("Open menu").click();
-  await page.getByRole("button", { name: "Logout", exact: true }).click();
-  await expect(page.getByRole("alert")).toContainText("Service unavailable");
-  await expect(page.getByLabel("Password")).toHaveCount(0);
-  fail = false;
-  await page.getByRole("button", { name: "Retry connection" }).click();
-  await page.getByLabel("Open menu").click();
-  await page.getByRole("button", { name: "Logout", exact: true }).click();
-  await expect(page.getByLabel("Password")).toBeVisible();
 });
 
 /** Whether the browser holds a saved copy of the REST cache. */

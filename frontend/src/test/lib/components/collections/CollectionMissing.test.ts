@@ -4,7 +4,7 @@ import type { CollectionMissing as Missing } from "../../../../generated/rest/ty
 import CollectionMissing from "../../../../lib/components/collections/CollectionMissing.svelte";
 import { queryClient } from "../../../../lib/rest/queryClient";
 import { settingsState } from "../../../../lib/stores/settingsState.svelte";
-import { mockFetchRoutes } from "../../../helpers/fetch";
+import { mockFetchRoutes, sent } from "../../../helpers/fetch";
 import { appSettings, collectionDetail } from "../../../helpers/fixtures";
 import { renderWithQueryClient, retryEach } from "../../../helpers/render";
 
@@ -21,7 +21,7 @@ const title = {
 async function openMissing(missing: Partial<Missing>, request?: () => Response) {
   const routes = mockFetchRoutes({
     "/api/collections/12/missing": { titles: [], truncated: false, requestable: true, ...missing },
-    "/api/collections/12/missing/request": request ?? (() => Response.json({})),
+    "/api/collections/12/missing/request": request ?? { requested: 1, present: 0, errors: [] },
   });
   renderWithQueryClient(CollectionMissing, {
     collection: collectionDetail({ id: 12, media_types: ["movie", "show"] }),
@@ -32,7 +32,9 @@ async function openMissing(missing: Partial<Missing>, request?: () => Response) 
 describe("CollectionMissing", () => {
   beforeEach(() => {
     queryClient.clear();
-    settingsState.load(appSettings({ tmdb_configured: true }));
+    settingsState.load(
+      appSettings({ tmdb_configured: true, radarr_configured: true, sonarr_configured: true }),
+    );
   });
 
   it("says when the library lacks nothing", async () => {
@@ -49,6 +51,28 @@ describe("CollectionMissing", () => {
     expect(screen.queryByRole("button", { name: /^Request/ })).toBeNull();
   });
 
+  it("requests one title, and says which are already in Radarr", async () => {
+    const wanted = { ...title, tmdb_id: 98, title: "Wanted film", year: null, requested: true };
+    const { calls } = await openMissing({ titles: [{ ...title, requestable: true }, wanted] });
+    const request = await screen.findByRole("button", { name: "Request Missing film from Radarr" });
+    expect(screen.getByText("In Radarr")).toBeInTheDocument();
+    expect(screen.getByText("Wanted film")).toBeInTheDocument();
+    await fireEvent.click(request);
+    await waitFor(() =>
+      expect(sent(calls, "/request")).toEqual({ titles: [{ tmdb_id: 99, media_type: "movie" }] }),
+    );
+    expect(await screen.findByText("1 requested, 0 already held.")).toBeInTheDocument();
+  });
+
+  it("asks for a TMDB key rather than saying the library holds every title", async () => {
+    settingsState.load(appSettings({ tmdb_configured: false }));
+    await openMissing({});
+    expect(
+      await screen.findByText("Set TMDB_READ_ACCESS_TOKEN to list the titles the library lacks."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("The library holds every title the lists do.")).toBeNull();
+  });
+
   it("requests every title at once, saying which failed or that none could be sent", async () => {
     let refused = false;
     const { calls } = await openMissing({ titles: [title] }, () =>
@@ -61,9 +85,7 @@ describe("CollectionMissing", () => {
     expect(
       await screen.findByText("1 requested, 2 already held. Alien: no root folder"),
     ).toBeInTheDocument();
-    expect(
-      JSON.parse(String(calls.find((call) => call.url.endsWith("/request"))?.init.body)),
-    ).toEqual({ titles: null });
+    expect(sent(calls, "/request")).toEqual({ titles: null });
 
     refused = true;
     await waitFor(() => expect(all).toBeEnabled());

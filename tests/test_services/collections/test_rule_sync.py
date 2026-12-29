@@ -54,6 +54,7 @@ lazy from tests.helpers.collection_helpers import (
 lazy from tests.helpers.collection_workflows import (
     POPULAR,
     choose,
+    chosen,
     create,
     created,
     edit,
@@ -101,21 +102,15 @@ async def test_a_stopped_sync_leaves_the_collection_waiting_for_the_next(
     assert (detail.unsynced, detail.last_rule_sync) == (True, None)
 
 
-async def test_a_sync_tells_clients_once_what_it_has_already_stored(
-    manager: Manager, monkeypatch: pytest.MonkeyPatch
+async def test_a_rule_sync_leaves_telling_clients_to_the_run_it_is_part_of(
+    manager: Manager,
 ) -> None:
     identity = (await save(manager)).id
-    seen: list[tuple[str, bool]] = []
-
-    async def broadcast(event: str, _payload: object = None) -> None:
-        read = await manager.service.reader.get(identity)
-        seen.append((event, read.unsynced))
-
-    monkeypatch.setattr(manager.publisher, "broadcast", broadcast)
+    manager.publisher.events.clear()
 
     await manager.service.rules.sync(identity)
 
-    assert seen == [("collection.updated", False)]
+    assert manager.publisher.events == []
 
 
 async def test_a_failed_sync_keeps_the_saved_members(manager: Manager) -> None:
@@ -133,6 +128,12 @@ async def test_a_failed_sync_keeps_the_saved_members(manager: Manager) -> None:
     assert (detail.member_ids, detail.unsynced) == ([manager.ids[0]], True)
     assert detail.rule is not None
     assert detail.rule.last_error == "Write failed"
+    assert detail.rule.last_synced_at is not None
+
+    # The rule saved in its place has not failed: no sync has run it yet.
+    saved = (await edit(manager, identity, rule=chosen(manager))).rule
+    assert saved is not None
+    assert (saved.last_error, saved.last_synced_at) == (None, None)
 
 
 @pytest.mark.parametrize(
@@ -303,25 +304,6 @@ async def test_append_keeps_new_server_members_and_counts_them_for_minimum(
     assert len(detail.member_ids) == 3
 
 
-async def test_append_does_not_restore_a_manual_member_removed_on_the_server(
-    manager: Manager,
-) -> None:
-    identity = await create(manager)
-    manager.provider.members["1"] = ["m0", "m1"]
-    await edit(
-        manager,
-        identity,
-        rule=library_rule(
-            sources(MdblistSource(identifiers=["42"])),
-            order_type=CollectionOrder.CUSTOM,
-            sync_mode=SyncMode.APPEND,
-        ),
-    )
-    await manager.service.rules.sync(identity)
-    assert manager.provider.members["1"] == ["m1", "m0"]
-    assert (await manager.service.reader.get(identity)).child_count == 2
-
-
 async def test_append_keeps_a_member_removed_on_the_server_off_after_a_rename(
     manager: Manager,
 ) -> None:
@@ -339,6 +321,7 @@ async def test_append_keeps_a_member_removed_on_the_server_off_after_a_rename(
     await edit(manager, identity, title="Renamed")
     await manager.service.rules.sync(identity)
     assert manager.provider.members["1"] == ["m1", "m0"]
+    assert (await manager.service.reader.get(identity)).child_count == 2
 
 
 async def test_composable_builders_and_person_biography_summary(
@@ -367,7 +350,7 @@ async def test_composable_builders_and_person_biography_summary(
     assert manager.provider.summaries["1"] == "Famous director. Person biography"
 
 
-async def test_seasonal_inactive_withholds_and_deletes_server_collection(
+async def test_a_collection_saved_out_of_its_season_is_not_made_on_the_server(
     manager: Manager,
 ) -> None:
     detail = await created(
@@ -382,31 +365,6 @@ async def test_seasonal_inactive_withholds_and_deletes_server_collection(
     )
     assert detail.withheld
     assert manager.provider.created == []
-
-    # Active collection transitions to inactive and deletes server copy
-    active = await created(
-        manager,
-        library_rule(
-            titles(11, 12),
-            delete_when_inactive=True,
-            active_start_mmdd="01-01",
-            active_end_mmdd="12-31",
-        ),
-        title="Active Seasonal",
-    )
-    assert not active.withheld
-    assert active.title in manager.provider.created
-
-    await choose(
-        manager,
-        active.id,
-        active_start_mmdd="01-01",
-        active_end_mmdd="01-02",
-    )
-    await manager.service.rules.sync(active.id)
-    refreshed = await manager.service.reader.get(active.id)
-    assert refreshed.withheld is True
-    assert refreshed.child_count == 0
 
 
 async def test_a_collections_own_when_inactive_decides_whether_it_leaves(
@@ -427,9 +385,12 @@ async def test_a_collections_own_when_inactive_decides_whether_it_leaves(
             active_end_mmdd="01-02",
             delete_when_inactive=leaves,
         )
-        assert saved.delete_when_inactive is leaves
-        await manager.service.rules.sync(detail.id)
-        assert (await manager.service.reader.get(detail.id)).withheld is leaves
+        assert saved.rule is not None
+        assert saved.rule.delete_when_inactive is leaves
+        outcome = await manager.service.rules.sync(detail.id)
+        assert outcome.skipped is not leaves
+        kept = await manager.service.reader.get(detail.id)
+        assert (kept.withheld, kept.child_count) == (leaves, 0 if leaves else 2)
 
 
 async def test_radarr_and_sonarr_tag_builder_sync(manager: Manager) -> None:
@@ -493,21 +454,6 @@ async def test_a_collection_below_its_minimum_waits_in_overture_for_the_server(
     assert not (await manager.service.reader.get(detail.id)).withheld
 
 
-async def test_inactive_rule_without_delete_skips_sync(manager: Manager) -> None:
-    col = await created(
-        manager,
-        library_rule(
-            titles(11),
-            delete_when_inactive=False,
-            active_start_mmdd="01-01",
-            active_end_mmdd="01-02",
-        ),
-        title="Inactive Seasonal",
-    )
-    res = await manager.service.rules.sync(col.id)
-    assert res.skipped is True
-
-
 async def test_tmdb_lists_merge_in_order_and_failures_keep_members(
     manager: Manager,
 ) -> None:
@@ -565,6 +511,10 @@ async def test_source_summary_follows_the_first_list(manager: Manager) -> None:
         title="Listed",
     )
     assert detail.summary == "From TMDB: List 1"
+
+    edited = await edit(manager, detail.id, rule=library_rule(titles(11)))
+    assert edited.rule is not None
+    assert edited.rule.source_summary is None
 
 
 async def test_a_catch_all_collection_holds_what_no_other_collection_does(
@@ -658,6 +608,7 @@ async def test_the_summary_is_the_first_list_the_criteria_include(
     manager: Manager, keyed_config: Settings
 ) -> None:
     resolver = SourceResolver(
+        database=manager.database,
         tmdb=manager.tmdb,
         mdblist=manager.lists,
         radarr=manager.radarr,

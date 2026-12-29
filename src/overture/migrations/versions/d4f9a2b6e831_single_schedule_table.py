@@ -11,8 +11,6 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-from overture.migrations.sqltypes import auto_string
-
 revision: str = "d4f9a2b6e831"
 down_revision: str | Sequence[str] | None = "c3e8a1f5d927"
 branch_labels: str | Sequence[str] | None = None
@@ -62,31 +60,3 @@ def upgrade() -> None:
         "WHERE task_name IN ('backup', 'catalog')"
     )
     op.drop_table("task_schedule")
-
-
-def downgrade() -> None:
-    """Restore ``task_schedule`` and narrow ``saved_schedules.kind`` again."""
-    op.create_table(
-        "task_schedule",
-        sa.Column("enabled", sa.Boolean(), nullable=False),
-        sa.Column("cron_expression", auto_string(), nullable=False),
-        sa.Column("payload", sa.JSON(), nullable=False),
-        sa.Column("updated_at", sa.DateTime(), nullable=True),
-        sa.Column("task_name", auto_string(), nullable=False),
-        sa.CheckConstraint(
-            "json_valid(payload) AND json_type(payload) != 'null'",
-            name="ck_task_schedule_payload_json",
-        ),
-        sa.PrimaryKeyConstraint("task_name"),
-    )
-    conn = op.get_bind()
-    conn.exec_driver_sql(
-        "INSERT INTO task_schedule "
-        "(task_name, enabled, cron_expression, payload, updated_at) "
-        "SELECT kind, enabled, cron_expression, payload, updated_at "
-        "FROM saved_schedules WHERE kind IN ('backup', 'catalog')"
-    )
-    conn.exec_driver_sql(
-        "DELETE FROM saved_schedules WHERE kind IN ('backup', 'catalog')"
-    )
-    _retype(_BEFORE, _KINDS)

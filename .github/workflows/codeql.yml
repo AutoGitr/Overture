@@ -18,20 +18,6 @@ on:
       - .github/codeql/**
   push:
     branches: [main]
-    paths:
-      - src/**
-      - scripts/**
-      - packaging/**/*.py
-      - frontend/src/**
-      - "!frontend/src/test/**"
-      - "!frontend/src/generated/**"
-      - frontend/scripts/**
-      - frontend/*.ts
-      - frontend/*.js
-      - frontend/*.mjs
-      - frontend/*.cjs
-      - .github/workflows/**
-      - .github/codeql/**
   schedule:
     # Offset from the Trivy and Renovate schedules.
     - cron: "17 3 * * 1"
@@ -44,10 +30,34 @@ concurrency:
 jobs:
   analyze:
     name: Analyze
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+
     permissions:
       contents: read
       security-events: write
       actions: read
-    uses: $/.github/workflows/codeql-analysis.yml
-    with:
-      languages: '["python", "javascript-typescript", "actions"]'
+
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, javascript-typescript, actions]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          config-file: ./.github/codeql/codeql-config.yml
+          queries: security-extended
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: "/language:${{ matrix.language }}"

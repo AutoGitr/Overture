@@ -1,8 +1,8 @@
 <script lang="ts">
   import {
+    chooseCollectionGroups,
     chooseEveryCollection,
     toggleCollection,
-    toggleCollectionGroup,
     type ChoosableCollection,
     type CollectionChoice,
   } from "../../utils/popupSelection";
@@ -24,7 +24,8 @@
     onchange: (choice: CollectionChoice) => void;
   } = $props();
 
-  let chosenGroups = $derived<ReadonlySet<string>>(new Set(choice.all ? groups : choice.groups));
+  /** Every collection includes every group, so unticking one of them chooses the rest. */
+  let chosenGroups = $derived(choice.all ? groups : choice.groups);
   let chosenIds = $derived<ReadonlySet<number>>(new Set(choice.ids));
   let filter = $state("");
   /** Collections a chosen group already covers show as chosen, and stay so. */
@@ -32,7 +33,7 @@
     collections
       .filter((row) => row.title.toLowerCase().includes(filter.trim().toLowerCase()))
       .map((row) => {
-        const covered = chosenGroups.has(row.group);
+        const covered = chosenGroups.includes(row.group);
         return {
           value: String(row.id),
           label: row.title,
@@ -43,7 +44,7 @@
   );
   let selected = $derived(
     collections
-      .filter((row) => chosenGroups.has(row.group) || chosenIds.has(row.id))
+      .filter((row) => chosenGroups.includes(row.group) || chosenIds.has(row.id))
       .map((row) => String(row.id)),
   );
 </script>
@@ -51,20 +52,11 @@
 <div class="collection-checklist">
   <Checklist
     label="Collections"
-    groups={[
-      {
-        key: "groups",
-        label: "Groups",
-        options: groups.map((group) => ({
-          id: group,
-          label: group,
-          checked: chosenGroups.has(group),
-        })),
-      },
-    ]}
+    options={groups.map((group) => ({ value: group, label: group, group: "Groups" }))}
+    selected={chosenGroups}
+    onchange={(chosen) => onchange(chooseCollectionGroups(choice, chosen, collections))}
     allSelected={choice.all}
-    someSelected={selected.length > 0 || chosenGroups.size > 0}
-    ontoggle={(_key, group) => onchange(toggleCollectionGroup(choice, group, groups, collections))}
+    someSelected={selected.length > 0 || chosenGroups.length > 0}
     ontoggleall={(checked) => onchange(chooseEveryCollection(checked))}
   />
   {#if collections.length > 0}

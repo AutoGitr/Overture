@@ -2,8 +2,7 @@
 
 Every file or setting the two repositories share is listed here, so one table
 says what must match. The catalog contract is checked byte for byte by
-``scripts.catalog_contract --check`` instead, which also copies it; the preset
-schema and vocabulary in it are generated from Overture's models.
+``scripts.catalog_contract --check`` instead, which also copies it.
 
 OvertureDB is read from ``OVERTUREDB_DIR`` or beside this checkout. Without
 it these tests skip, unless ``OVERTURE_REQUIRE_SIBLING`` is set, as CI sets it
@@ -16,15 +15,15 @@ lazy import tomllib
 lazy from pathlib import Path
 
 lazy import pytest
+lazy import yaml
 
-lazy from overture.schemas.collection_presets import CollectionPresetFile
-lazy from scripts.preset_contract import generated
+lazy from overture.catalog_contract.contract import PRESET_ISSUE_FORM
+lazy from overture.domain import PresetCategory
+lazy from scripts.check_presets import published
 
 ROOT = Path(__file__).resolve().parents[2]
 #: The Renovate preset both repositories extend.
 SHARED_RENOVATE = ".github/renovate-shared"
-#: Lint rules only Overture needs: FastAPI's.
-OVERTURE_ONLY_RULES = frozenset({"FAST"})
 
 
 @pytest.fixture
@@ -62,11 +61,8 @@ def test_shared_tool_settings_match(overturedb: Path) -> None:
     theirs = tomllib.loads((overturedb / "pyproject.toml").read_text())["tool"]
     for key in ("target-version", "line-length", "indent-width", "format"):
         assert theirs["ruff"][key] == ours["ruff"][key], key
-    for key in ("preview", "explicit-preview-rules"):
+    for key in ("preview", "explicit-preview-rules", "select"):
         assert theirs["ruff"]["lint"][key] == ours["ruff"]["lint"][key], key
-    assert set(theirs["ruff"]["lint"]["select"]) == (
-        set(ours["ruff"]["lint"]["select"]) - OVERTURE_ONLY_RULES
-    )
     for key in (
         "typeCheckingMode",
         "pythonVersion",
@@ -84,17 +80,19 @@ def test_shared_tool_settings_match(overturedb: Path) -> None:
         assert theirs["pytest"][key] == ours["pytest"][key], key
 
 
-def test_overturedbs_preset_contract_is_generated_from_overtures_models(
-    overturedb: Path,
-) -> None:
-    for name, text in generated().items():
-        assert (overturedb / "schema" / name).read_text() == text, name
-
-
 def test_every_overturedb_preset_is_one_overture_can_add(overturedb: Path) -> None:
     presets = sorted((overturedb / "data/presets").glob("*.json"))
     assert presets
     for path in presets:
-        preset = CollectionPresetFile.model_validate_json(path.read_text())
-        assert preset.preset is not None
-        assert preset.preset.id == path.stem
+        text = path.read_text()
+        assert json.loads(text)["preset"]["id"] == path.stem
+        assert published(text)[0] == text, path.name
+
+
+def test_overturedbs_preset_form_offers_every_category(overturedb: Path) -> None:
+    form = yaml.safe_load(
+        (overturedb / ".github/ISSUE_TEMPLATE" / PRESET_ISSUE_FORM).read_text()
+    )
+    fields = {field["id"]: field for field in form["body"] if "id" in field}
+    options = fields["category"]["attributes"]["options"]
+    assert options == [category.value for category in PresetCategory]

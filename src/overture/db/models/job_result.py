@@ -18,7 +18,6 @@ class JobRun(SQLModel, table=True):
     kind: JobKind = Field(index=True, sa_type=enum_type(JobKind))
     started_at: datetime
     finished_at: datetime | None = Field(default=None, index=True)
-    event: str
     summary: dict[str, Any] = Field(default_factory=dict, sa_type=JSON)
     total: int = 0
     log_total: int = 0

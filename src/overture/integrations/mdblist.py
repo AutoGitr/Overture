@@ -1,6 +1,6 @@
 """MDBList JSON lists, resolved to TMDB IDs without fetching user URLs."""
 
-lazy from typing import Self
+lazy from typing import Self, Unpack, override
 
 lazy import httpx2
 lazy from pydantic import (
@@ -8,19 +8,14 @@ lazy from pydantic import (
     ConfigDict,
     Field,
     TypeAdapter,
-    ValidationError,
     model_validator,
 )
 
 lazy from overture.config import Settings
 lazy from overture.domain import Integration, MediaType
 lazy from overture.integrations.http import (
-    ClientFactory,
-    LazyClient,
-    QueryParams,
-    RequestLimiter,
-    create_client,
-    request_with_retry,
+    JsonClient,
+    RequestOptions,
 )
 lazy from overture.schemas.validators import mdblist_identifier
 lazy from overture.utils.errors import ConflictError, UpstreamError
@@ -71,76 +66,51 @@ class _ListInfo(BaseModel):
 _LIST_INFO = TypeAdapter(list[_ListInfo])
 
 
-class MDBListClient:
+class MDBListClient(JsonClient):
     """Own the authenticated client and read bounded list pages in source order."""
 
     def __init__(
         self,
         *,
         app_config: Settings,
-        client_factory: ClientFactory = create_client,
+        transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
+        super().__init__(
+            "MDBList",
+            base_url="https://api.mdblist.com",
+            params={"apikey": app_config.MDBLIST_API_KEY.get_secret_value()},
+            transport=transport,
+        )
         self._config = app_config
-        self._limiter = RequestLimiter()
 
-        async def build() -> httpx2.AsyncClient:
-            return client_factory(
-                base_url="https://api.mdblist.com",
-                params={"apikey": app_config.MDBLIST_API_KEY.get_secret_value()},
-            )
-
-        self._client = LazyClient(build, name="MDBList")
-
-    async def close(self) -> None:
-        """Close the owned HTTP client."""
-        await self._client.close()
-
-    async def _read[T](
-        self,
-        answer: TypeAdapter[T],
-        path: str,
-        params: QueryParams | None = None,
-        *,
-        failure: str,
-    ) -> T:
-        """Return what MDBList holds at *path*, checked to be an *answer*.
+    @override
+    async def send(
+        self, method: str, path: str, **options: Unpack[RequestOptions]
+    ) -> bytes:
+        """Send one request, as :meth:`JsonClient.send` does.
 
         Raises:
             ConflictError: When no key is set.
-            UpstreamError: Saying *failure*, when MDBList cannot answer.
         """
         if not self._config.mdblist_configured:
             raise ConflictError(Integration.MDBLIST.setup)
-        try:
-            response = await request_with_retry(
-                await self._client.get(),
-                "GET",
-                path,
-                params=params,
-                limiter=self._limiter,
-            )
-            response.raise_for_status()
-            return answer.validate_json(response.content)
-        except (httpx2.HTTPError, ValidationError) as exc:
-            raise UpstreamError(failure) from exc
+        return await super().send(method, path, **options)
 
     async def search_lists(self, query: str) -> list[MdblistList]:
         """Return the public lists MDBList names like *query*."""
-        return await self._read(
-            _LIST_RESULTS,
+        return await self.read(
+            _LIST_RESULTS.validate_json,
             "/lists/search",
-            {"query": query},
-            failure="MDBList could not search lists",
+            params={"query": query},
         )
 
     async def description(self, identifier: str) -> str | None:
         """Return a list's description, if its author wrote one and a key is set."""
         if not self._config.mdblist_configured:
             return None
-        found = await self._read(
-            _LIST_INFO,
+        found = await self.read(
+            _LIST_INFO.validate_json,
             f"/lists/{mdblist_identifier(identifier)}",
-            failure="MDBList could not describe the list",
         )
         return next(
             (text for info in found if (text := (info.description or "").strip())), None
@@ -152,17 +122,16 @@ class MDBListClient:
         ids: dict[int, None] = {}
         previous: tuple[int, ...] | None = None
         for offset in range(0, 100 * _PAGE_SIZE, _PAGE_SIZE):
-            page = await self._read(
-                _LIST_PAGE,
+            page = await self.read(
+                _LIST_PAGE.validate_json,
                 f"/lists/{identifier}/items",
-                {
+                params={
                     "limit": _PAGE_SIZE,
                     "offset": offset,
                     "unified": "false",
                     "sort": "rank",
                     "order": "asc",
                 },
-                failure="MDBList could not return a complete list; membership was kept",
             )
             items = page.movies if media_type is MediaType.MOVIE else page.shows
             current = tuple(item.id for item in items)

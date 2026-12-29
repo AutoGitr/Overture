@@ -16,9 +16,8 @@ vi.mock("../../../generated/rest/sdk.gen", () => ({
   getFolderRoots: vi.fn(async () => ({ movies: [], shows: [] })),
   getLibraries: vi.fn(async () => []),
   getCatalogStatus: vi.fn(async () => ({ enabled: true })),
-  listAssetsSchedules: vi.fn(async () => []),
   listServerLibraries: vi.fn(async () => []),
-  listSyncSchedules: vi.fn(async () => []),
+  listSchedules: vi.fn(async () => []),
 }));
 
 describe("OperationsPopup tab navigation", () => {
@@ -63,12 +62,7 @@ describe("OperationsPopup tab navigation", () => {
   });
 
   it("leaves full sync free during independent downloads, without an Assets spinner", async () => {
-    downloadState.trackQueuedItemJob({
-      jobId: "independent",
-      mediaItemId: 1,
-      jobType: "art",
-      artType: "poster",
-    });
+    downloadState.trackQueued("independent", { asset: "poster", media_item_id: 1 });
     renderWithQueryClient(OperationsPopup);
 
     expect(

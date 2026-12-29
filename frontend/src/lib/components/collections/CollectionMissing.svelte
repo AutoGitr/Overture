@@ -8,8 +8,7 @@
   import { createNotifier } from "../../stores/notificationState.svelte";
   import { getSectionView } from "../../stores/sectionState.svelte";
   import { settingsState } from "../../stores/settingsState.svelte";
-  import { errorMessage } from "../../utils/errors";
-  import { ARR_NAMES } from "../../features/collections/collectionFormShared.svelte";
+  import { ARR_NAMES, arrNames } from "../../features/collections/collectionFormShared.svelte";
   import DataStatus from "../ui/DataStatus.svelte";
   import DetailSection from "../detail/DetailSection.svelte";
   import PendingButton from "../ui/PendingButton.svelte";
@@ -27,23 +26,20 @@
   }));
   const request = createMutation(() => requestCollectionMissingMutation());
   const feedback = createNotifier();
-  let arrs = $derived(collection.media_types.map((type) => ARR_NAMES[type]).join(" and "));
+  let arrs = $derived(arrNames(collection.media_types));
 
   async function requestTitles(titles: CollectionRequestTitle[] | null) {
-    try {
+    await feedback.attempt(`Could not request from ${arrs}`, async () => {
       const result = await request.mutateAsync({ ...target, body: { titles } });
       const summary = `${result.requested} requested, ${result.present} already held`;
       if (result.errors.length > 0) feedback.error(`${summary}. ${result.errors.join("; ")}`);
       else feedback.success(`${summary}.`);
       await missing.refetch();
-    } catch (error) {
-      feedback.error(errorMessage(error, `Could not request from ${arrs}`));
-    }
+    });
   }
 </script>
 
 <DetailSection
-  collapsible
   title={TITLE}
   description="Titles the collection's lists hold that the library lacks."
 >
@@ -56,7 +52,7 @@
           <li>
             <span class="title">{title.title}{title.year ? ` (${title.year})` : ""}</span>
             {#if title.requested}
-              <span class="badge badge-muted">In {ARR_NAMES[title.media_type]}</span>
+              <span class="badge" data-tone="muted">In {ARR_NAMES[title.media_type]}</span>
             {:else if title.requestable}
               <button
                 type="button"

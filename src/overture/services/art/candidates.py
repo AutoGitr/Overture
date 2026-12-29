@@ -11,9 +11,8 @@ lazy from dataclasses import dataclass, field
 lazy from operator import attrgetter
 lazy from typing import Any, Self
 
-lazy from overture.catalog_contract.contract import art_source
+lazy from overture.catalog_contract.contract import Entry, art_source
 lazy from overture.config import Settings
-lazy from overture.db.models.catalog import CatalogCollection
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.settings import AppSettings, get_app_settings
@@ -35,12 +34,11 @@ lazy from overture.schemas.art import ArtCandidate
 lazy from overture.schemas.criteria import FilterGroup, TmdbPersonSource
 lazy from overture.services.catalog.entries import (
     COLLECTION_POSTER_FIELD,
-    catalog_collection_entry,
 )
 lazy from overture.services.catalog.lookup import build_candidate, get_art_candidates
 lazy from overture.services.collection_policy.effective import resolve_policy
 lazy from overture.services.schedules.store import catalog_enabled
-lazy from overture.services.servers.identity import resolve_art_owners
+lazy from overture.services.servers.identity import resolve_owners
 lazy from overture.utils.failures import Failure, attempt
 lazy from overture.utils.image import is_valid_aspect_ratio
 lazy from overture.utils.image_fetch import is_valid_image_format
@@ -214,10 +212,9 @@ class ArtCandidates:
                 item, art_type, season_num
             )
         if item.id is not None and not policy.disable_media_server_art:
-            for owner in await resolve_art_owners(
+            for owner in await resolve_owners(
                 item.id,
-                art_type,
-                season_id,
+                season_id if art_type.owned_by_season else None,
                 database=self._database,
                 provider_registry=self._providers,
             ):
@@ -356,9 +353,8 @@ class ArtCandidates:
         if not policy.disable_media_server_art:
             # A server's first copy stands for its copies in other libraries.
             for part in collection.copies:
-                if not self._providers.configured_server_id(part.server_id):
+                if (provider := self._providers.find(part.server_id)) is None:
                     continue
-                provider = self._providers.get(part.server_id)
                 if provider.server.title not in lookups:
                     lookups[provider.server.title] = self._server_art(
                         provider, part.copy_id, art_type, policy
@@ -492,7 +488,7 @@ class ArtCandidates:
 
     async def _collection_entry(
         self, collection: MediaCollection
-    ) -> tuple[CatalogCollection | None, tuple[CollectionPosterStyle, ...]]:
+    ) -> tuple[Entry | None, tuple[CollectionPosterStyle, ...]]:
         """OvertureDB's entry for the collection, if enabled, and its poster styles."""
         async with self._database.read_session() as session:
             posters = resolve_policy(
@@ -500,8 +496,8 @@ class ArtCandidates:
             ).overturedb_posters
             if not collection.tmdb_collection_id or not await catalog_enabled(session):
                 return None, posters
-            entries = await CatalogRepository(session).collections_by_tmdb_id(
-                {collection.tmdb_collection_id}
+            entries = await CatalogRepository(session).by_tmdb_id(
+                CatalogMediaType.COLLECTION, {collection.tmdb_collection_id}
             )
         return entries.get(collection.tmdb_collection_id), posters
 
@@ -529,7 +525,7 @@ async def _resolve(
 
 
 def _catalog_collection_candidates(
-    entry: CatalogCollection | None,
+    entry: Entry | None,
     art_type: ArtType,
     posters: tuple[CollectionPosterStyle, ...],
 ) -> list[ArtCandidate]:
@@ -540,9 +536,8 @@ def _catalog_collection_candidates(
     if entry is None:
         return []
     if art_type is not ArtType.POSTER:
-        candidate = build_candidate(entry.background_url, art_type)
+        candidate = build_candidate(entry["background_url"], art_type)
         return [candidate] if candidate else []
-    held = catalog_collection_entry(entry)
     styles = [
         *posters,
         *(style for style in CollectionPosterStyle if style not in posters),
@@ -550,6 +545,6 @@ def _catalog_collection_candidates(
     return [
         candidate.model_copy(update={"poster_style": style})
         for style in styles
-        if (url := held.get(COLLECTION_POSTER_FIELD[style]))
+        if (url := entry.get(COLLECTION_POSTER_FIELD[style]))
         and (candidate := build_candidate(url, art_type))
     ]

@@ -2,7 +2,7 @@ import { tick } from "svelte";
 import { authConfig, logout, me } from "../../generated/rest/sdk.gen";
 import { SIGNED_OUT_PATH } from "../../generated/settings";
 import type { AuthConfig } from "../../generated/rest/types.gen";
-import { resetRealtimeProjection } from "../realtime/projector";
+import { forgetLiveState } from "../realtime/events";
 import { realtimeTransport } from "../realtime/transport";
 import { forgetCache, restoreCache } from "../rest/persistedCache";
 import { queryClient } from "../rest/queryClient";
@@ -18,7 +18,6 @@ class Session {
   error = $state("");
   config = $state.raw<AuthConfig>({
     auth_mode: "password",
-    oidc_enabled: false,
     display_name: "Sign in with SSO",
     auto_login: false,
   });
@@ -110,7 +109,7 @@ class Session {
     realtimeTransport.disconnect();
     queryClient.clear();
     forgetCache();
-    resetRealtimeProjection();
+    forgetLiveState();
     settingsState.reset();
     uiState.closePopup();
     uiState.searchQuery = "";

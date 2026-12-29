@@ -1,12 +1,14 @@
-"""Fields shared by every named cron schedule's REST schemas."""
+"""Schemas for saved Assets and sync schedules."""
 
 lazy from datetime import datetime
-lazy from typing import Literal
+lazy from typing import Annotated, Literal, Self
 
-lazy from pydantic import BaseModel, Field
+lazy from pydantic import Field, model_validator
 
-lazy from overture.domain import NamedScheduleKind
+lazy from overture.domain import ScheduleKind
+lazy from overture.schemas.asset_runs import AssetsRequest
 lazy from overture.schemas.base import StrictBaseModel
+lazy from overture.schemas.sync import IncrementalSyncState, SyncScheduleConfig
 lazy from overture.schemas.validators import CronExpression, DisplayName
 
 #: ``queued`` waits behind another schedule of its kind; ``waiting`` has
@@ -14,13 +16,40 @@ lazy from overture.schemas.validators import CronExpression, DisplayName
 type ScheduleRunStatus = Literal["idle", "queued", "waiting", "running"]
 
 
-class ScheduleWrite[ConfigT: BaseModel](StrictBaseModel):
-    """Create or update a saved schedule: its name, timing and what it runs."""
+class _ScheduleWriteBase(StrictBaseModel):
+    """The name and timing every schedule is saved with."""
 
     name: DisplayName
     enabled: bool = True
     cron_expression: CronExpression
-    config: ConfigT
+
+
+class AssetsScheduleWrite(_ScheduleWriteBase):
+    """Create or update a saved assets schedule."""
+
+    kind: Literal[ScheduleKind.ASSETS]
+    config: AssetsRequest
+
+    @model_validator(mode="after")
+    def validate_schedule_scope(self) -> Self:
+        """Sidebar snapshots are only available for immediate runs."""
+        if self.config.item_ids is not None:
+            raise ValueError(
+                "Scheduled assets require libraries, collections or collection groups"
+            )
+        return self
+
+
+class SyncScheduleWrite(_ScheduleWriteBase):
+    """Create or update a saved sync schedule."""
+
+    kind: Literal[ScheduleKind.SYNC]
+    config: SyncScheduleConfig
+
+
+type ScheduleWrite = Annotated[
+    AssetsScheduleWrite | SyncScheduleWrite, Field(discriminator="kind")
+]
 
 
 class ScheduleRunSummary(StrictBaseModel):
@@ -32,8 +61,8 @@ class ScheduleRunSummary(StrictBaseModel):
     failed: bool = False
 
 
-class ScheduleResponseBase(StrictBaseModel):
-    """Saved schedule fields shared by every schedule kind."""
+class _ScheduleReadBase(StrictBaseModel):
+    """What every saved schedule says besides what it runs."""
 
     id: int
     name: str
@@ -51,7 +80,21 @@ class ScheduleResponseBase(StrictBaseModel):
     )
 
 
-class SchedulesChangedEvent(StrictBaseModel):
-    """WebSocket payload telling clients to reload one kind's schedules."""
+class AssetsScheduleRead(_ScheduleReadBase):
+    """A saved assets schedule."""
 
-    kind: NamedScheduleKind
+    kind: Literal[ScheduleKind.ASSETS]
+    config: AssetsRequest
+
+
+class SyncScheduleRead(_ScheduleReadBase):
+    """A saved sync schedule."""
+
+    kind: Literal[ScheduleKind.SYNC]
+    config: SyncScheduleConfig
+    state: IncrementalSyncState
+
+
+type ScheduleRead = Annotated[
+    AssetsScheduleRead | SyncScheduleRead, Field(discriminator="kind")
+]

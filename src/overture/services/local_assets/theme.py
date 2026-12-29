@@ -26,7 +26,6 @@ lazy from overture.services.storage.assets import AssetStorage, FolderListing
 lazy from overture.utils.audio import ThemeAudioMetadata, ffprobe_theme_metadata
 lazy from overture.utils.path import same_revision
 lazy from overture.utils.threads import owned_thread
-lazy from overture.utils.time import utc_now
 
 
 def _theme(item: MediaItem) -> Asset:
@@ -163,7 +162,7 @@ async def refresh_theme(
             or _selection(_theme(current)) != before_selection
         ):
             return False
-        record_file(current, ServerAsset.THEME, facts, at=utc_now())
+        record_file(current, ServerAsset.THEME, facts)
         _adopt_provenance(current, facts, metadata)
         session.add(current)
         unmonitored = await auto_unmonitor_completed(session, current)

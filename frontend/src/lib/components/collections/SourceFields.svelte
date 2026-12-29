@@ -4,8 +4,7 @@
   import { createQuery } from "@tanstack/svelte-query";
   import {
     getCollectionCapabilitiesOptions,
-    listRadarrTagsOptions,
-    listSonarrTagsOptions,
+    listArrTagsOptions,
   } from "../../../generated/rest/@tanstack/svelte-query.gen";
   import type {
     ArrTagRead,
@@ -45,16 +44,13 @@
     })),
   );
 
-  const radarrTags = createQuery(() => ({
-    ...listRadarrTagsOptions(),
-    enabled: source.type === "radarr_tag",
-  }));
-  const sonarrTags = createQuery(() => ({
-    ...listSonarrTagsOptions(),
-    enabled: source.type === "sonarr_tag",
-  }));
   /** The tags Radarr or Sonarr has, for a source that names its tags. */
-  let tags = $derived((source.type === "radarr_tag" ? radarrTags : sonarrTags).data);
+  const tags = createQuery(() => ({
+    ...listArrTagsOptions({
+      query: { media_type: source.type === "radarr_tag" ? "movie" : "show" },
+    }),
+    enabled: source.type === "radarr_tag" || source.type === "sonarr_tag",
+  }));
   /** Every tag in *known*, and those *named* by the condition even if the app lacks them. */
   function tagLabels(known: ArrTagRead[], named: string[]) {
     const labels = new Set([...known.map((tag) => tag.label), ...named]);
@@ -183,9 +179,9 @@
     />
   {:else}
     {const selected = $derived(source.tags)}
-    {#if tags?.length}
+    {#if tags.data?.length}
       <div role="group" aria-label="{label} tags">
-        {#each tagLabels(tags, selected) as tag (tag)}
+        {#each tagLabels(tags.data, selected) as tag (tag)}
           <button
             type="button"
             class={["btn btn-sm", selected.includes(tag) ? "btn-secondary" : "btn-ghost"]}

@@ -17,7 +17,6 @@ lazy from fastapi import (
     Request,
     Response,
     WebSocket,
-    WebSocketDisconnect,
 )
 lazy from fastapi.openapi.docs import get_swagger_ui_html
 lazy from fastapi.routing import APIRoute
@@ -27,7 +26,7 @@ lazy from starlette.exceptions import HTTPException as StarletteHTTPException
 lazy from starlette.middleware.gzip import GZipMiddleware
 lazy from starlette.responses import HTMLResponse, JSONResponse
 
-lazy from overture.config import API_PREFIX, Settings
+lazy from overture.config import API_PREFIX
 lazy from overture.dependencies import RuntimeDep
 lazy from overture.routers.art import router as art_router
 lazy from overture.routers.assets import router as assets_router
@@ -47,12 +46,13 @@ lazy from overture.routers.notifications import router as notifications_router
 lazy from overture.routers.realtime import router as realtime_router
 lazy from overture.routers.renamer import router as renamer_router
 lazy from overture.routers.responses import declare_framework_answers
+lazy from overture.routers.schedules import router as schedules_router
 lazy from overture.routers.settings import router as settings_router
 lazy from overture.routers.stats import router as stats_router
 lazy from overture.routers.sync import router as sync_router
 lazy from overture.routers.themes import router as themes_router
 lazy from overture.routers.tmdb import router as tmdb_router
-lazy from overture.runtime import RuntimeServices, build_runtime
+lazy from overture.runtime import RuntimeServices
 lazy from overture.runtime_paths import FRONTEND_DIR
 lazy from overture.schemas.app import HealthResponse, ReadinessResponse
 lazy from overture.services.auth.credentials import SESSION_COOKIE
@@ -94,8 +94,9 @@ _TAGS = {
     "collections": (
         "Collections, their groups, sets, criteria and presets, art and themes."
     ),
-    "assets": "Assets runs: art and themes for many titles at once, and schedules.",
-    "sync": "Library syncs and their schedules.",
+    "assets": "Assets runs: art and themes for many titles at once.",
+    "sync": "Library syncs.",
+    "schedules": "Saved Assets runs and syncs, and when they run.",
     "media-server": "The media servers: their libraries, links and health.",
     "audit": "Comparing what the servers hold with what Overture chose.",
     "renamer": "Misnamed art and theme files in the media folders, renamed or deleted.",
@@ -130,15 +131,9 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
 
 
 def create_app(
-    runtime: RuntimeServices | None = None,
-    *,
-    app_settings: Settings | None = None,
-    frontend_dir: Path | None = None,
+    runtime: RuntimeServices, *, frontend_dir: Path = FRONTEND_DIR
 ) -> FastAPI:
-    """Create a FastAPI application with an explicit runtime container."""
-    runtime = (
-        runtime if runtime is not None else build_runtime(app_settings=app_settings)
-    )
+    """Create the FastAPI application over the services of *runtime*."""
     config = runtime.app_settings
     app = FastAPI(
         title="Overture",
@@ -199,6 +194,7 @@ def _register_api_routes(app: FastAPI) -> None:
         catalog_router,
         realtime_router,
         audit_router,
+        schedules_router,
         settings_router,
         stats_router,
         sync_router,
@@ -315,28 +311,15 @@ async def websocket_endpoint(websocket: WebSocket, runtime: RuntimeDep) -> None:
     if session and await runtime.auth.token_expiry(session.token) is None:
         runtime.websockets.disconnect(websocket)
         return
+    runtime.websockets.admit(websocket, runtime.realtime_snapshot().capture)
 
     try:
         async with asyncio.timeout(session.timeout_seconds if session else None):
-            while True:
-                data = await websocket.receive_json()
-                if data == {"event": "client.resync"}:
-                    logger.debug("WebSocket client requested a state resync")
-                    await runtime.websockets.send_snapshot(
-                        websocket, runtime.realtime_snapshot().capture
-                    )
-                else:
-                    logger.debug(
-                        "Ignoring an unsupported WebSocket message (%s)",
-                        type(data).__name__,
-                    )
-
+            # A client has nothing to say; reading notices that it left.
+            while (await websocket.receive())["type"] != "websocket.disconnect":
+                pass
     except TimeoutError:
         await websocket.close(code=4001, reason="Session expired")
-    except WebSocketDisconnect:
-        pass
-    except (RuntimeError, ValueError) as e:
-        logger.warning("WebSocket client error: %s", e)
     finally:
         runtime.websockets.disconnect(websocket)
 
@@ -349,11 +332,10 @@ def _exclude_non_page_paths(request: Request) -> None:
         raise StarletteHTTPException(status_code=404, detail="Not Found")
 
 
-def _mount_static_frontend(app: FastAPI, frontend_dir: Path | None) -> None:
+def _mount_static_frontend(app: FastAPI, frontend_dir: Path) -> None:
     """Serve the built frontend when present in the runtime image."""
-    static_dir = frontend_dir if frontend_dir is not None else FRONTEND_DIR
-    if static_dir.is_dir():
-        assets_dir = static_dir / BUILD_ASSETS_PATH.strip("/")
+    if frontend_dir.is_dir():
+        assets_dir = frontend_dir / BUILD_ASSETS_PATH.strip("/")
         if assets_dir.is_dir():
             # A file a build lacks is not found, never answered with the page,
             # which a browser cannot load as the script or style it asked for.
@@ -363,5 +345,5 @@ def _mount_static_frontend(app: FastAPI, frontend_dir: Path | None) -> None:
                 name="assets",
             )
         frontend_router = APIRouter(dependencies=[Depends(_exclude_non_page_paths)])
-        frontend_router.frontend("/", directory=static_dir, fallback="index.html")
+        frontend_router.frontend("/", directory=frontend_dir, fallback="index.html")
         app.include_router(frontend_router)

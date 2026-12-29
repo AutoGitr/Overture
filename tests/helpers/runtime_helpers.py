@@ -6,107 +6,75 @@ lazy from collections.abc import (
     AsyncGenerator,
     Awaitable,
     Callable,
-    Generator,
+    Coroutine,
     Iterable,
     Sequence,
 )
-lazy from contextlib import asynccontextmanager, contextmanager
+lazy from contextlib import asynccontextmanager
 lazy from datetime import UTC, datetime
 lazy from pathlib import Path
 lazy from tempfile import mkdtemp
-lazy from typing import Any, NamedTuple, Protocol, cast, override
+lazy from types import ModuleType, SimpleNamespace
+lazy from typing import Any, Concatenate, NamedTuple, Protocol, cast, override
 lazy from uuid import uuid4
 
 lazy import httpx2
+lazy import pytest
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.config import MediaServerConfig, Settings
+lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.session import Database
 lazy from overture.domain import (
     ArtLanguageFilter,
     ArtType,
     CatalogMediaType,
     JobKind,
-    LifecycleStatus,
     MediaType,
     ServerAsset,
-    ServerType,
 )
-lazy from overture.integrations.mdblist import MDBListClient
 lazy from overture.integrations.mediux import MediuxClient
-lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.integrations.tmdb import TMDBClient
 lazy from overture.jobs import results as job_results
-lazy from overture.jobs.registry import BackgroundJobRegistry
-lazy from overture.jobs.runner import JobContext, JobPersistence
-lazy from overture.jobs.slot import JobSnapshot, ManagedBackgroundJob
+lazy from overture.jobs.runner import ManagedJob
+lazy from overture.jobs.slot import JobSlot
 lazy from overture.media_servers.adapters import ServerItem, ServerSection
+lazy from overture.media_servers.base import BaseMediaServerProvider
 lazy from overture.media_servers.health import (
     MediaServerHealthTracker,
 )
 lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.runtime import RuntimeServices
-lazy from overture.runtime_paths import (
-    database_path,
-    image_cache_path,
-    uploads_path,
-)
-lazy from overture.schemas.art import ArtCandidate
+lazy from overture.schemas.art import ArtCandidate, SaveCollectionArtRequest
 lazy from overture.schemas.base import StrictBaseModel
-lazy from overture.schemas.catalog import (
-    CatalogStatus,
-)
-lazy from overture.schemas.common import JobEnvelope, Status, StatusResponse
-lazy from overture.schemas.downloads import DownloadJobEvent
+lazy from overture.schemas.job_snapshots import FindingSelection
+lazy from overture.schemas.jobs import JobEvent
+lazy from overture.schemas.library import MediaItemRead
 lazy from overture.schemas.renamer import AssetIssue
-lazy from overture.schemas.schedules import ScheduleWrite
-lazy from overture.schemas.settings import ConnectivityStatusResponse
-lazy from overture.schemas.sync import SyncRunRequest
 lazy from overture.schemas.themes import ThemeSearchResult
 lazy from overture.services.art.candidates import ArtCandidates
 lazy from overture.services.art.choice import ArtSelector
 lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.art.matcher import ArtMatcher
 lazy from overture.services.art.service import ArtService
-lazy from overture.services.art_sets import ArtSets
-lazy from overture.services.assets import AssetsService
-lazy from overture.services.audit.service import AuditService
-lazy from overture.services.auth.service import AuthService
-lazy from overture.services.backup.files import BackupStore
-lazy from overture.services.backup.service import BackupService
-lazy from overture.services.catalog.browse import CatalogBrowser
-lazy from overture.services.catalog.service import CatalogService
-lazy from overture.services.collections.service import CollectionsService
+lazy from overture.services.collection_policy.delivery import CollectionDelivery
 lazy from overture.services.downloads.art import DownloadArtHandler
-lazy from overture.services.downloads.events import DownloadEventPublisher
-lazy from overture.services.downloads.queue import DownloadQueue, QueuedJob
+lazy from overture.services.downloads.queue import Download, DownloadQueue, JobTarget
 lazy from overture.services.downloads.runner import DownloadRunner
 lazy from overture.services.downloads.theme import DownloadThemeHandler
-lazy from overture.services.downloads.watch import DownloadWatch
-lazy from overture.services.downloads.youtube import ThemeAudio, YouTubeResolver
-lazy from overture.services.health import get_service_status
+lazy from overture.services.downloads.youtube import YouTubeResolver
 lazy from overture.services.image_workers import ImageWorkers
-lazy from overture.services.library import LibraryService
+lazy from overture.services.items.library import emit_library_item_upserted
 lazy from overture.services.local_assets.service import LocalAssets
-lazy from overture.services.needs import AssetNeeds
-lazy from overture.services.notifications import NotificationSettings, RunNotifier
 lazy from overture.services.removal import AssetRemover
-lazy from overture.services.renamer.service import RenamerService
-lazy from overture.services.schedules.named import NamedSchedules
-lazy from overture.services.schedules.scheduler import SchedulerService
 lazy from overture.services.servers.copies import ServerCopies
-lazy from overture.services.stats import StatsService
+lazy from overture.services.servers.images import RemoteImages
 lazy from overture.services.storage.assets import AssetStorage
-lazy from overture.services.storage.image_cache import ImageCache
-lazy from overture.services.storage.uploads import ArtUploads
-lazy from overture.services.sync.engine import SyncEngine
+lazy from overture.services.storage.content import Chosen, Content
+lazy from overture.services.storage.image_cache import CachedOriginal, ImageCache
 lazy from overture.services.sync.tmdb_enrichment import TmdbEnrichment
-lazy from overture.services.themes import ThemesService
-lazy from overture.services.tmdb_items import TmdbItemsService
-lazy from overture.utils.errors import ConflictError
-lazy from overture.utils.security import Redactor
-lazy from overture.ws.connection_manager import ConnectionManager
-lazy from overture.ws.events import EventPublisher, event_model, validate_event_payload
+lazy from overture.utils.locks import KeyedLock
+lazy from overture.ws.events import EventPublisher, validate_event_payload
 lazy from tests.helpers.media_servers import (
     TEST_SERVER,
     TEST_SERVER_ID,
@@ -205,16 +173,16 @@ def unused[T](protocol: type[T], label: str | None = None) -> T:
 def make_server_copies(
     *,
     app_config: Settings,
-    image_clients: ProxyClientManager | None = None,
+    images: RemoteImages | None = None,
     config_dir: Path | None = None,
-    uploads: ArtUploads | None = None,
+    image_cache: ImageCache | None = None,
     image_workers: ImageWorkers | None = None,
 ) -> ServerCopies:
     """Read server copies with whatever a test hands in; the rest is unused."""
     return ServerCopies(
         image_workers=image_workers or ImageWorkers(app_config.IMAGE_WORKERS),
-        image_clients=image_clients or unused(ProxyClientManager),
-        uploads=uploads or unused(ArtUploads),
+        images=images or unused(RemoteImages),
+        image_cache=image_cache or unused(ImageCache),
         config_dir=config_dir or app_config.OVERTURE_CONFIG_DIR,
     )
 
@@ -225,25 +193,15 @@ def art_service(
     database: Database,
     asset_storage: AssetStorage,
     matcher: ArtMatcher,
-    image_workers: ImageWorkers,
     downloads: DownloadQueue,
     publisher: EventPublisher,
-    provider_registry: ProviderRegistry,
     candidates: ArtCandidates,
-    image_clients: ProxyClientManager,
+    images: RemoteImages,
     image_cache: ImageCache,
     remover: AssetRemover,
     local_assets: LocalAssets | None = None,
 ) -> ArtService:
-    """Build the artwork services from their collaborators, as the runtime does."""
-    uploads = ArtUploads(image_cache=image_cache, image_workers=image_workers)
-    selector = ArtSelector(
-        app_config=app_config,
-        database=database,
-        provider_registry=provider_registry,
-        image_clients=image_clients,
-        uploads=uploads,
-    )
+    """Build the artwork service of titles, as the runtime does."""
     return ArtService(
         database=database,
         asset_storage=asset_storage,
@@ -251,273 +209,144 @@ def art_service(
         downloads=downloads,
         publisher=publisher,
         candidates=candidates,
-        uploads=uploads,
-        selector=selector,
-        collections=CollectionArtService(
+        image_cache=image_cache,
+        selector=ArtSelector(
             app_config=app_config,
             database=database,
-            asset_locks=asset_storage.asset_locks,
-            matcher=matcher,
-            image_workers=image_workers,
-            publisher=publisher,
-            provider_registry=provider_registry,
-            candidates=candidates,
-            image_clients=image_clients,
+            images=images,
             image_cache=image_cache,
-            selector=selector,
-            uploads=uploads,
-            remover=remover,
-            server_copies=make_server_copies(
-                app_config=app_config,
-                image_clients=image_clients,
-                uploads=uploads,
-                image_workers=image_workers,
-            ),
         ),
         remover=remover,
         local_assets=local_assets or unused(LocalAssets),
     )
 
 
+def collection_art_service(
+    *,
+    app_config: Settings,
+    database: Database,
+    matcher: ArtMatcher,
+    image_workers: ImageWorkers,
+    downloads: DownloadQueue,
+    publisher: EventPublisher,
+    provider_registry: ProviderRegistry,
+    candidates: ArtCandidates,
+    images: RemoteImages,
+    image_cache: ImageCache,
+    remover: AssetRemover,
+) -> CollectionArtService:
+    """Build the artwork service of collections, as the runtime does."""
+    return CollectionArtService(
+        database=database,
+        asset_locks=KeyedLock[int | str](),
+        matcher=matcher,
+        image_workers=image_workers,
+        publisher=publisher,
+        provider_registry=provider_registry,
+        candidates=candidates,
+        image_cache=image_cache,
+        selector=ArtSelector(
+            app_config=app_config,
+            database=database,
+            images=images,
+            image_cache=image_cache,
+        ),
+        remover=remover,
+        server_copies=make_server_copies(
+            app_config=app_config,
+            images=images,
+            image_cache=image_cache,
+            image_workers=image_workers,
+        ),
+        delivery=CollectionDelivery(
+            provider_registry=provider_registry,
+            publisher=publisher,
+            database=database,
+        ),
+        downloads=downloads,
+    )
+
+
 class NoopProviderRegistry(ProviderRegistry):
     """A registry serving one caller-supplied provider as the test server, or none.
 
-    *collections* says whether the provider stands for a server that has
-    collections. The provider is given the test server's number and
-    configuration when it has none of its own.
+    The provider is given what it lacks to be asked at all: the test server's
+    number and configuration, its health, and collections without extras.
     """
 
-    def __init__(
-        self, provider: Any | None = None, *, collections: bool = True
-    ) -> None:
+    def __init__(self, provider: Any | None = None) -> None:
         server = getattr(provider, "server", None)
         self._test_server = (
             server if isinstance(server, MediaServerConfig) else TEST_SERVER
         )
-        self._provider = provider
-        self._collections = collections
-        self._health_tracker = MediaServerHealthTracker()
-        if provider is not None:
-            for name, value in (
-                ("server_id", TEST_SERVER_ID),
-                ("server", self._test_server),
-                ("health", self._health_tracker),
-            ):
-                if not isinstance(getattr(provider, name, None), type(value)):
-                    with contextlib.suppress(AttributeError):
-                        setattr(provider, name, value)
+        self._providers = {} if provider is None else {TEST_SERVER_ID: provider}
+        if provider is None:
+            return
+        for name, value in (
+            ("server_id", TEST_SERVER_ID),
+            ("server", self._test_server),
+            ("server_type", self._test_server.type),
+            ("health", MediaServerHealthTracker()),
+        ):
+            if not isinstance(getattr(provider, name, None), type(value)):
+                with contextlib.suppress(AttributeError):
+                    setattr(provider, name, value)
+        for name, value in (
+            ("collections", SimpleNamespace(themes=None, smart=None)),
+            (
+                "require_reachable",
+                lambda: BaseMediaServerProvider[Any].require_reachable(provider),
+            ),
+        ):
+            if not hasattr(provider, name):
+                with contextlib.suppress(AttributeError):
+                    setattr(provider, name, value)
 
     @property
     @override
     def servers(self) -> tuple[MediaServerConfig, ...]:
-        return (self._test_server,)
+        return (self._test_server,) if self._providers else ()
+
+
+class StaticImages(RemoteImages):
+    """Fetch images over one caller-supplied client, recording requested URLs."""
+
+    def __init__(
+        self, client: Any = None, registry: ProviderRegistry | None = None
+    ) -> None:
+        super().__init__(registry or NoopProviderRegistry())
+        self._client = client
+        self.requested_urls: list[str] = []
 
     @override
-    def server_ids(self) -> list[int]:
-        return [TEST_SERVER_ID]
-
-    @override
-    def get(self, server_id: int) -> Any:
-        if self._provider is None:
-            raise AssertionError("This test configured no media server provider")
-        return self._provider
-
-    @override
-    def configured_server_id(self, server_id: int) -> bool:
-        return server_id == TEST_SERVER_ID
-
-    @override
-    def type_of(self, server_id: int) -> ServerType:
-        if not self.configured_server_id(server_id):
-            raise ConflictError("That media server is not configured")
-        return self._test_server.type
-
-    @override
-    def collection_providers(self) -> list[Any]:
-        return [self._provider] if self._collections and self._provider else []
-
-    @property
-    @override
-    def collections_supported(self) -> bool:
-        return self._collections and self._provider is not None
-
-
-class StaticImageClients(ProxyClientManager):
-    """Return one caller-supplied client while recording requested URLs."""
-
-    def __init__(self, client: Any | None = None) -> None:
-        self.client = client if client is not None else object()
-        self.requested_urls: list[str | None] = []
-
-    @override
-    async def get_client(self, url: str | None = None) -> httpx2.AsyncClient:
+    def client(self, url: str) -> httpx2.AsyncClient:
         self.requested_urls.append(url)
-        return cast("httpx2.AsyncClient", self.client)
-
-    @property
-    def pooled_clients(self) -> int:
-        return 1
-
-    @override
-    async def close(self) -> None:
-        pass
+        return cast("httpx2.AsyncClient", self._client)
 
 
-class NoopDownloads(DownloadQueue):
-    """A queue that accepts every job and runs none."""
-
-    def __init__(self) -> None:
-        pass
-
-    @override
-    async def snapshot_events(self) -> list[DownloadJobEvent]:
-        return []
-
-    @override
-    async def queue_job(self, *_args: object, **_kwargs: object) -> QueuedJob:
-        return QueuedJob("noop-job", created=True)
-
-    @override
-    async def committed(self, session: AsyncSession) -> None:
-        return None
-
-    @contextmanager
-    @override
-    def watch(self) -> Generator[DownloadWatch]:
-        yield DownloadWatch()
+def idle_downloads() -> DownloadQueue:
+    """Return a queue no runner works, so what is queued stays in it."""
+    return DownloadQueue(publisher=NullEventPublisher())
 
 
-class NoopDownloadRunner(DownloadRunner):
-    """Download workers that never start."""
+def delete_before_announcing(
+    monkeypatch: pytest.MonkeyPatch, module: ModuleType, database: Database
+) -> None:
+    """Have a title deleted between *module* storing a change to it and saying so."""
 
-    def __init__(self) -> None:
-        self.theme_handler = unused(DownloadThemeHandler)
+    async def deleted_first(
+        item_id: int, publisher: EventPublisher, **options: Any
+    ) -> MediaItemRead | None:
+        async with database.write_session() as session:
+            await session.delete(await session.get_one(MediaItem, item_id))
+        return await emit_library_item_upserted(item_id, publisher, **options)
 
-    @property
-    @override
-    def healthy(self) -> bool:
-        return True
-
-    @override
-    async def start(self) -> None:
-        return None
-
-    @override
-    async def stop(self) -> None:
-        return None
+    monkeypatch.setattr(module, "emit_library_item_upserted", deleted_first)
 
 
-class NoopSchedules(NamedSchedules[Any, Any]):
-    """Saved schedules that register nothing and run nothing."""
-
-    def __init__(self, *, app_config: Settings) -> None:
-        self.scheduler = SchedulerService(app_config=app_config)
-
-    @property
-    @override
-    def healthy(self) -> bool:
-        return True
-
-    @override
-    async def start(self) -> None:
-        return None
-
-    @override
-    async def stop(self) -> None:
-        return None
-
-
-class NoopSync(SyncEngine):
-    _running = False
-
-    @property
-    def running(self) -> bool:
-        return self._running
-
-    def __init__(self, *, app_config: Settings) -> None:
-        self.job = ManagedBackgroundJob(
-            JobKind.SYNC, NullEventPublisher(), database=unused(Database)
-        )
-        self.schedules = NoopSchedules(app_config=app_config)
-
-    @override
-    async def start(self) -> None:
-        return None
-
-    @override
-    async def stop(self) -> None:
-        self._running = False
-
-    def request_stop(self) -> bool:
-        running = self.running
-        self._running = False
-        return running
-
-    @override
-    def run_sync(self, body: SyncRunRequest) -> StatusResponse:
-        started = not self.running
-        self._running = True
-        return StatusResponse.start(started=started)
-
-
-class NoopBackgroundJobs(BackgroundJobRegistry):
-    def __init__(self) -> None:
-        super().__init__(NullEventPublisher(), database=unused(Database))
-
-    @override
-    def values(self) -> tuple[ManagedBackgroundJob, ...]:
-        return ()
-
-    @override
-    async def stop(self) -> None:
-        return None
-
-
-class NoopAssets(AssetsService):
-    """Assets runs whose saved schedules register nothing."""
-
-    def __init__(self, *, app_config: Settings) -> None:
-        self.schedules = NoopSchedules(app_config=app_config)
-
-
-class NoopCatalog(CatalogService):
-    def __init__(self, *, app_config: Settings) -> None:
-        self.job = ManagedBackgroundJob(
-            JobKind.CATALOG_SYNC, NullEventPublisher(), database=unused(Database)
-        )
-        self.scheduler = SchedulerService(app_config=app_config)
-        self._running = False
-
-    @override
-    async def start(self) -> None:
-        return None
-
-    @override
-    async def stop(self) -> None:
-        return None
-
-    @override
-    async def get_status(self) -> CatalogStatus:
-        return self._noop_status(enabled=False)
-
-    @override
-    async def set_enabled(self, *, enabled: bool) -> CatalogStatus:
-        return self._noop_status(enabled=enabled)
-
-    @staticmethod
-    def _noop_status(*, enabled: bool) -> CatalogStatus:
-        return CatalogStatus(
-            enabled=enabled,
-            repo_url="https://example.invalid/repo",
-            catalog_url="https://example.invalid/catalog",
-        )
-
-    @override
-    def start_background_sync(self) -> bool:
-        if self._running:
-            return False
-        self._running = True
-        return True
+def queued_targets(downloads: DownloadQueue) -> list[JobTarget]:
+    """Return what the active downloads are for, in the order they were queued."""
+    return [download.target for download in downloads.active]
 
 
 class NoopTmdb(TMDBClient):
@@ -569,7 +398,7 @@ class NoopYoutube(YouTubeResolver):
         progress_callback: Any = None,
         *,
         normalize_loudness: bool = False,
-    ) -> ThemeAudio:
+    ) -> tuple[Content, str | None]:
         raise NotImplementedError
 
 
@@ -577,325 +406,62 @@ def make_runtime(
     *,
     app_config: Settings,
     database: Database,
-    scheduler: SchedulerService | None = None,
     config_dir: Path,
-    connectivity_probe: Callable[
-        [ProviderRegistry, TMDBClient], Awaitable[ConnectivityStatusResponse]
-    ]
-    | None = None,
-    websockets: ConnectionManager | None = None,
     events: EventPublisher | None = None,
-    background_jobs: BackgroundJobRegistry | None = None,
     provider_registry: ProviderRegistry | None = None,
     downloads: DownloadQueue | None = None,
-    download_runner: DownloadRunner | None = None,
-    sync: SyncEngine | None = None,
-    backups: BackupService | None = None,
-    assets: AssetsService | None = None,
-    catalog: CatalogService | None = None,
-    image_workers: ImageWorkers | None = None,
-    asset_storage: AssetStorage | None = None,
-    art_matcher: ArtMatcher | None = None,
-    proxy_clients: ProxyClientManager | None = None,
-    tmdb: TMDBClient | None = None,
-    mediux: MediuxClient | None = None,
     youtube: YouTubeResolver | None = None,
-    art: ArtService | None = None,
-    library: LibraryService | None = None,
-    audit: AuditService | None = None,
-    collections: CollectionsService | None = None,
-    themes: ThemesService | None = None,
-    renamer: RenamerService | None = None,
-    stats: StatsService | None = None,
+    mediux: MediuxClient | None = None,
 ) -> RuntimeServices:
-    """Select typed collaborators before constructing the services that bind them."""
-    scheduler = (
-        SchedulerService(app_config=app_config) if scheduler is None else scheduler
-    )
-    connectivity_probe = (
-        get_service_status if connectivity_probe is None else connectivity_probe
-    )
-    websockets = unused(ConnectionManager) if websockets is None else websockets
-    events = NullEventPublisher() if events is None else events
-    background_jobs = (
-        BackgroundJobRegistry(events, database=database)
-        if background_jobs is None
-        else background_jobs
-    )
-    if provider_registry is None:
-        provider_registry = attached_registry(app_config)
-    downloads = NoopDownloads() if downloads is None else downloads
-    download_runner = (
-        NoopDownloadRunner() if download_runner is None else download_runner
-    )
-    sync = NoopSync(app_config=app_config) if sync is None else sync
-    image_cache = ImageCache(
-        image_cache_path(config_dir), uploads_path(config_dir), workers=ImageWorkers(1)
-    )
-    backups = (
-        BackupService(
-            scheduler=scheduler,
-            publisher=events,
-            store=BackupStore(
-                database_path(config_dir),
-                config_dir / "backups",
-                timezone=app_config.tzinfo,
-            ),
-            image_cache=image_cache,
-            app_config=app_config,
-            database=database,
-        )
-        if backups is None
-        else backups
-    )
-    assets = unused(AssetsService) if assets is None else assets
-    catalog = NoopCatalog(app_config=app_config) if catalog is None else catalog
-    image_workers = unused(ImageWorkers) if image_workers is None else image_workers
-    asset_storage = (
-        AssetStorage(app_config=app_config) if asset_storage is None else asset_storage
-    )
-    local_assets = LocalAssets(
-        asset_storage=asset_storage,
-        image_cache=image_cache,
-        image_workers=image_workers,
-        database=database,
-        publisher=events,
-    )
-    art_matcher = unused(ArtMatcher) if art_matcher is None else art_matcher
-    proxy_clients = (
-        unused(ProxyClientManager) if proxy_clients is None else proxy_clients
-    )
-    tmdb = NoopTmdb() if tmdb is None else tmdb
-    mediux = no_mediux() if mediux is None else mediux
-    youtube = NoopYoutube() if youtube is None else youtube
-    candidates = ArtCandidates(
-        database=database,
-        provider_registry=provider_registry,
-        tmdb_client=tmdb,
-        mediux=mediux,
-        app_config=app_config,
-    )
-
-    remover = AssetRemover(
-        asset_storage=asset_storage,
-        provider_registry=provider_registry,
-        database=database,
-    )
-    themes = (
-        ThemesService(
-            database=database,
-            asset_storage=asset_storage,
-            downloads=downloads,
-            publisher=events,
-            youtube_resolver=youtube,
-            remover=remover,
-        )
-        if themes is None
-        else themes
-    )
-    art = (
-        art_service(
-            app_config=app_config,
-            database=database,
-            asset_storage=asset_storage,
-            matcher=art_matcher,
-            image_workers=image_workers,
-            downloads=downloads,
-            publisher=events,
-            provider_registry=provider_registry,
-            candidates=candidates,
-            image_clients=proxy_clients,
-            image_cache=image_cache,
-            remover=remover,
-            local_assets=local_assets,
-        )
-        if art is None
-        else art
-    )
-    library = (
-        LibraryService(
-            database=database,
-            downloads=downloads,
-            publisher=events,
-            asset_storage=asset_storage,
-            image_cache=image_cache,
-            provider_registry=provider_registry,
-            proxy_clients=proxy_clients,
-            art=art,
-            themes=themes,
-            remover=remover,
-        )
-        if library is None
-        else library
-    )
-    audit = (
-        AuditService(
-            background_jobs=background_jobs,
-            provider_registry=provider_registry,
-            local_assets=local_assets,
-            image_workers=image_workers,
-            publisher=events,
-            database=database,
-            collection_art=art.collections,
-            server_copies=make_server_copies(
-                app_config=app_config,
-                image_clients=proxy_clients,
-                config_dir=config_dir,
-                image_workers=image_workers,
-            ),
-            theme_handler=download_runner.theme_handler,
-            app_config=app_config,
-        )
-        if audit is None
-        else audit
-    )
-    needs = AssetNeeds(database=database, provider_registry=provider_registry)
-    collections = (
-        CollectionsService(
-            needs=needs,
-            tmdb=tmdb,
-            mdblist=MDBListClient(app_config=app_config),
-            art=art.collections,
-            remover=remover,
-            database=database,
-            provider_registry=provider_registry,
-            publisher=events,
-            downloads=downloads,
-            asset_locks=asset_storage.asset_locks,
-            proxy_clients=proxy_clients,
-            app_config=app_config,
-        )
-        if collections is None
-        else collections
-    )
-    renamer = (
-        RenamerService(
-            background_jobs=background_jobs,
-            publisher=events,
-            app_config=app_config,
-            local_assets=local_assets,
-            provider_registry=provider_registry,
-            database=database,
-        )
-        if renamer is None
-        else renamer
-    )
-    stats = (
-        StatsService(
-            database=database,
-            backups=backups,
-            image_cache=image_cache,
-            collections=collections.reader,
-        )
-        if stats is None
-        else stats
-    )
-
-    notifier = RunNotifier(app_config=app_config, database=database)
-    tmdb_items = TmdbItemsService(
-        app_config=app_config,
-        database=database,
-        tmdb_client=tmdb,
-        art=art,
-        themes=themes,
-        downloads=downloads,
-        asset_locks=asset_storage.asset_locks,
-        publisher=events,
-        catalog=CatalogBrowser(database=database),
-    )
+    """Build the production services over collaborators that reach nothing outside."""
     return RuntimeServices(
-        notifier=notifier,
-        notifications=NotificationSettings(database=database, notifier=notifier),
-        app_settings=app_config,
+        app_config,
         database=database,
-        auth=AuthService(app_config, database),
-        redactor=Redactor(app_config.secret_values()),
-        scheduler=scheduler,
-        websockets=websockets,
-        events=events,
-        background_jobs=background_jobs,
-        provider_registry=provider_registry,
-        downloads=downloads,
-        download_runner=download_runner,
-        sync=sync,
-        backups=backups,
-        assets=assets,
-        catalog=catalog,
-        image_workers=image_workers,
-        asset_storage=asset_storage,
-        art_matcher=art_matcher,
-        proxy_clients=proxy_clients,
-        tmdb=tmdb,
-        mediux=mediux,
-        youtube=youtube,
-        art=art,
-        art_sets=ArtSets(
-            database=database, mediux=mediux, art=art, tmdb_items=tmdb_items
-        ),
-        remover=remover,
-        library=library,
-        audit=audit,
-        collections=collections,
-        themes=themes,
-        tmdb_items=tmdb_items,
-        renamer=renamer,
-        stats=stats,
-        needs=needs,
         config_dir=config_dir,
-        connectivity_probe=connectivity_probe,
+        events=events or NullEventPublisher(),
+        provider_registry=provider_registry or attached_registry(app_config),
+        downloads=downloads or idle_downloads(),
+        youtube=youtube or NoopYoutube(),
+        mediux=mediux or no_mediux(),
     )
 
 
 class RecordingPublisher(NullEventPublisher):
-    """Event publisher that records everything a managed job broadcasts."""
+    """Records what is published, a job's and a download's events by their status.
+
+    A sync's end is recorded as ``sync.completed``.
+    """
 
     def __init__(self) -> None:
         self.events: list[tuple[str, Any]] = []
-        self._published = asyncio.Condition()
+        self._published = asyncio.Event()
 
     @override
-    async def broadcast(
-        self,
-        event: str,
-        payload: Any = None,
-        *,
-        before_publish: Callable[[], None] | None = None,
-    ) -> None:
-        """Record one broadcast as the hub sends it, after its projection updates."""
-        await super().broadcast(event, payload, before_publish=before_publish)
-        async with self._published:
-            self.events.append((event, validate_event_payload(event, payload)))
-            self._published.notify_all()
-
-    @override
-    async def broadcast_built(
-        self,
-        builder: Callable[[], tuple[str, Any] | None],
-    ) -> None:
-        """Record the event the builder makes, as the hub would send it."""
-        if (built := builder()) is not None:
-            await self.broadcast(*built)
+    def publish(self, event: str, payload: object = None) -> None:
+        """Record *event* as the hub sends it."""
+        sent = validate_event_payload(event, payload)
+        if sent is not None and event in {"job", "download"}:
+            event = f"{sent.get('kind', event)}.{sent['status']}"
+        self.events.append((event, sent))
+        self._published.set()
 
     async def wait_until(self, condition: Callable[[], Awaitable[bool]]) -> None:
-        """Wait, one broadcast at a time, until *condition* holds.
+        """Wait, one event at a time, until *condition* holds.
 
         Services announce every state change, so a state the test waits for
-        is reached on a broadcast rather than after some amount of time.
+        is reached on an event rather than after some amount of time.
         """
-        while True:
-            seen = len(self.events)
-            if await condition():
-                return
-            async with self._published:
-                while len(self.events) == seen:
-                    await self._published.wait()
+        self._published.clear()
+        while not await condition():
+            await self._published.wait()
+            self._published.clear()
 
     def names(self) -> list[str]:
         """Return just the event names, in order."""
         return [event for event, _ in self.events]
 
     def payloads(self, event: str) -> list[Any]:
-        """Return the payloads broadcast for one event name."""
+        """Return the payloads published for one event name."""
         return [payload for name, payload in self.events if name == event]
 
 
@@ -924,78 +490,81 @@ EARLIER = datetime(2025, 12, 31, tzinfo=UTC)
 
 
 def job_payload(event: str, payload: dict[str, Any]) -> dict[str, Any]:
-    """Return *payload* with what every event of a run names, for the event *event*."""
-    prefix, status = event.rsplit(".", 1)
-    [kind] = [kind for kind in JobKind if kind.event_prefix == prefix]
+    """Return *payload* with what every event of a run names, for ``sync.started``."""
+    kind, status = event.split(".")
     return {
+        "kind": kind,
+        "status": status,
         "run_id": f"{kind}-run",
         "started_at": EARLIER,
         **payload,
-        "job": {"kind": kind, "status": status, **payload.get("job", {})},
     }
 
 
-def job_event(event: str, payload: dict[str, Any]) -> JobEnvelope:
-    """Return *payload* as the model of the job event *event*."""
-    return event_model(event, job_payload(event, payload), JobEnvelope)
+def job_event(event: str, payload: dict[str, Any] | None = None) -> JobEvent:
+    """Return *payload* as the job event *event*, such as ``sync.started``."""
+    return JobEvent.model_validate(job_payload(event, payload or {}))
 
 
 async def finish_run(
-    job: ManagedBackgroundJob, database: Database, *findings: StrictBaseModel
-) -> None:
-    """Leave *findings* as the result of a run of *job* that ended at FINISHED."""
-    event = f"{job.kind.event_prefix}.{LifecycleStatus.COMPLETED}"
+    job: JobSlot, database: Database, *findings: StrictBaseModel
+) -> FindingSelection:
+    """Leave *findings* as the result of a finished run of *job*, and select them all.
+
+    A selection must name something, so one of no findings names the first place.
+    """
+    run_id = uuid4().hex
     ended = job_event(
-        event,
+        f"{job.kind}.completed",
         {
-            "run_id": uuid4().hex,
+            "run_id": run_id,
             "finished_at": FINISHED,
             "results_total": len(findings),
         },
     )
-    await job_results.persist(database, event, ended, results=findings)
-    job.remember(event, ended)
+    await job_results.persist(database, ended, results=findings)
+    job.remember(ended)
+    return FindingSelection(run_id=run_id, findings=list(range(len(findings) or 1)))
 
 
-async def run_findings(
-    job: ManagedBackgroundJob, database: Database
-) -> list[dict[str, Any]]:
+async def run_findings(job: JobSlot, database: Database) -> list[dict[str, Any]]:
     """Return the stored findings of the finished run *job* shows."""
-    assert job.final_snapshot is not None
-    run_id = job.final_snapshot.payload.run_id
+    assert job.final is not None
+    run_id = job.final.run_id
     return (await job_results.results(database, run_id)).items
 
 
 class JobProbe:
-    """A real JobContext plus the events and snapshots it produced.
+    """A real job slot, and the events its runs publish."""
 
-    Managed jobs decide their own terminal status and snapshot behaviour, so
-    tests observe them through a genuine context rather than a stand-in.
-    """
-
-    def __init__(
-        self, kind: JobKind, database: Database, *, stop_requested: bool = False
-    ) -> None:
+    def __init__(self, kind: JobKind, database: Database) -> None:
         self.publisher = RecordingPublisher()
-        self.snapshots: list[JobSnapshot] = []
-        self.resume_snapshots: list[JobSnapshot] = []
-        self.context = JobContext(
-            persistence=JobPersistence(database, kind),
-            publisher=self.publisher,
-            remember=self._remember,
+        self.slot = JobSlot(kind, self.publisher, database=database)
+        #: A run on its own, for what a job hands to part of its work.
+        self.job = ManagedJob(
+            kind, self.publisher, database=database, remember=self.slot.remember
         )
-        if stop_requested:
-            self.request_stop()
 
-    def request_stop(self) -> None:
-        """Ask the job to stop, as the slot does when a client stops it."""
-        self.context.stop_event.set()
+    async def run[**P](
+        self,
+        body: Callable[Concatenate[ManagedJob, P], Coroutine[Any, Any, object]],
+        *args: P.args,
+        **kwargs: P.kwargs,
+    ) -> None:
+        """Run *body* to its end, raising the assertion that failed in it."""
+        failed: list[AssertionError] = []
 
-    def _remember(self, event: str, payload: JobEnvelope) -> None:
-        """Record a snapshot, of the run's end or of where it stands."""
-        ended = payload.job.status.terminal
-        snapshots = self.snapshots if ended else self.resume_snapshots
-        snapshots.append(JobSnapshot(event, payload))
+        async def checked(job: ManagedJob) -> None:
+            try:
+                await body(job, *args, **kwargs)
+            except AssertionError as exc:
+                failed.append(exc)
+                raise
+
+        assert self.slot.start(checked)
+        await self.slot.wait_idle()
+        if failed:
+            raise failed[0]
 
     @property
     def events(self) -> list[tuple[str, Any]]:
@@ -1006,10 +575,10 @@ class JobProbe:
         """Return just the broadcast event names, in order."""
         return self.publisher.names()
 
-    def terminal(self) -> JobSnapshot:
-        """Return the single terminal snapshot, failing if there is not exactly one."""
-        assert len(self.snapshots) == 1, self.snapshots
-        return self.snapshots[0]
+    def terminal(self) -> JobEvent:
+        """Return the run's terminal event."""
+        assert self.slot.final is not None
+        return self.slot.final
 
 
 TEMP_IMAGE_CACHES: list[Path] = []
@@ -1023,54 +592,126 @@ def make_image_cache(app_config: Settings | None = None) -> ImageCache:
     return ImageCache(root / "cache", root / "uploads", workers=ImageWorkers(1))
 
 
+async def cached(cache: ImageCache, data: bytes) -> CachedOriginal:
+    """Keep *data* in *cache* and return where it is kept."""
+    original = await cache.original((await cache.keep(data)).facts.content_hash)
+    assert original is not None
+    return original
+
+
+def static_images(
+    data: bytes,
+    media_type: str = "image/jpeg",
+    registry: ProviderRegistry | None = None,
+) -> StaticImages:
+    """Return image clients whose every host serves *data*."""
+    return StaticImages(
+        httpx2.AsyncClient(
+            transport=httpx2.MockTransport(
+                lambda _request: httpx2.Response(
+                    200, content=data, headers={"Content-Type": media_type}
+                )
+            )
+        ),
+        registry,
+    )
+
+
 class Downloads(NamedTuple):
     """A real download queue and the runner that works it."""
 
     queue: DownloadQueue
     runner: DownloadRunner
+    database: Database
+
+    async def add(
+        self, target: JobTarget, title: str = "Movie", *, supersede: bool = True
+    ) -> Download:
+        """Queue a download for *target* in a transaction of its own."""
+        async with self.database.write_session() as session:
+            queued = self.queue.queue_job(session, target, title, supersede=supersede)
+        return queued.download
+
+    async def run(self, target: JobTarget, title: str = "Movie") -> Download:
+        """Queue a download for *target* and run it to its end."""
+        download = await self.add(target, title)
+        await self.runner.run(download)
+        return download
+
+
+def make_theme_handler(
+    youtube_resolver: Any,
+    provider: Any = None,
+    *,
+    provider_registry: ProviderRegistry | None = None,
+    publisher: EventPublisher | None = None,
+    asset_locks: KeyedLock[int | str] | None = None,
+    database: Database,
+) -> DownloadThemeHandler:
+    """Fetch themes from a stand-in for YouTube, and send collections theirs."""
+    return DownloadThemeHandler(
+        youtube_resolver=youtube_resolver,
+        delivery=CollectionDelivery(
+            provider_registry=provider_registry or NoopProviderRegistry(provider),
+            publisher=publisher or NullEventPublisher(),
+            database=database,
+        ),
+        asset_locks=asset_locks or KeyedLock[int | str](),
+        database=database,
+    )
 
 
 def make_downloads(
     publisher: EventPublisher,
     *,
-    provider_registry: ProviderRegistry,
-    asset_storage: AssetStorage,
-    image_workers: ImageWorkers,
-    image_clients: ProxyClientManager,
-    youtube_resolver: YouTubeResolver,
+    provider: Any | None = None,
+    provider_registry: ProviderRegistry | None = None,
+    asset_storage: AssetStorage | None = None,
+    images: RemoteImages | None = None,
+    youtube_resolver: Any | None = None,
     app_config: Settings,
     database: Database,
     image_cache: ImageCache | None = None,
     collection_art: CollectionArtService | None = None,
 ) -> Downloads:
     """Wire a real download queue and runner with the test's external collaborators."""
-    events = DownloadEventPublisher(publisher)
-    queue = DownloadQueue(events=events, database=database)
+    queue = DownloadQueue(publisher=publisher)
+    registry = provider_registry or NoopProviderRegistry(provider)
+    storage = asset_storage or AssetStorage(app_config=app_config)
+    art = collection_art or unused(CollectionArtService)
+
+    async def fetch_collection_art(
+        collection_id: int, art_type: ArtType, body: SaveCollectionArtRequest
+    ) -> Chosen:
+        return await art.fetch(collection_id, art_type, body, wait=True)
+
     runner = DownloadRunner(
         queue=queue,
-        collection_art=collection_art or unused(CollectionArtService),
+        fetch_collection_art=fetch_collection_art,
+        delivery=CollectionDelivery(
+            provider_registry=registry, publisher=publisher, database=database
+        ),
         art_handler=DownloadArtHandler(
-            provider_registry=provider_registry,
-            asset_storage=asset_storage,
+            asset_storage=storage,
             image_cache=image_cache or make_image_cache(app_config),
-            image_workers=image_workers,
-            image_clients=image_clients,
+            images=images or unused(RemoteImages),
             app_config=app_config,
             database=database,
         ),
-        theme_handler=DownloadThemeHandler(
-            asset_storage=asset_storage,
-            youtube_resolver=youtube_resolver,
+        theme_handler=make_theme_handler(
+            youtube_resolver or unused(YouTubeResolver),
+            provider_registry=registry,
+            publisher=publisher,
+            asset_locks=storage.asset_locks,
             database=database,
         ),
-        provider_registry=provider_registry,
-        events=events,
+        provider_registry=registry,
         publisher=publisher,
-        asset_locks=asset_storage.asset_locks,
+        asset_locks=storage.asset_locks,
         app_config=app_config,
         database=database,
     )
-    return Downloads(queue, runner)
+    return Downloads(queue, runner, database)
 
 
 def quiet_candidates(
@@ -1103,37 +744,6 @@ def make_local_assets(
         database=database,
         publisher=publisher or NullEventPublisher(),
     )
-
-
-class RecordingSchedules(NoopSchedules):
-    def __init__(self, *, app_config: Settings) -> None:
-        super().__init__(app_config=app_config)
-        self.calls: list[tuple[str, object]] = []
-
-    @override
-    async def all(self) -> list[Any]:
-        self.calls.append(("list", None))
-        return []
-
-    @override
-    async def create(self, fields: ScheduleWrite[Any]) -> Any:
-        self.calls.append(("create", (fields.name, fields.config)))
-        return 1
-
-    @override
-    async def update(self, schedule_id: int, fields: ScheduleWrite[Any]) -> Any:
-        self.calls.append(("update", (schedule_id, fields.name, fields.config)))
-        return schedule_id
-
-    @override
-    async def delete(self, schedule_id: int) -> StatusResponse:
-        self.calls.append(("delete", schedule_id))
-        return StatusResponse(status=Status.DELETED)
-
-    @override
-    async def run_now(self, schedule_id: int) -> StatusResponse:
-        self.calls.append(("run", schedule_id))
-        return StatusResponse(status=Status.QUEUED)
 
 
 class NoTmdbFacts(TmdbEnrichment):

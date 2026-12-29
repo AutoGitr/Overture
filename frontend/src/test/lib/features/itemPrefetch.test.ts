@@ -1,14 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   getArtSourcesOptions,
-  getCatalogSourcesOptions,
-  getCatalogStatusOptions,
   getItemOptions,
   getSeasonsOptions,
 } from "../../../generated/rest/@tanstack/svelte-query.gen";
 import { queryClient } from "../../../lib/rest/queryClient";
 import { prefetchItemPage } from "../../../lib/features/itemPrefetch";
-import { realtimeSnapshot } from "../../helpers/fixtures";
 
 const path = { item_id: 7 };
 
@@ -26,6 +23,7 @@ describe("prefetchItemPage", () => {
 
     prefetchItemPage(7, "background");
     prefetchItemPage(7, "seasons");
+    prefetchItemPage(7, "theme");
 
     expect(fetchedKeys()).toEqual([
       getItemOptions({ path }).queryKey,
@@ -35,21 +33,16 @@ describe("prefetchItemPage", () => {
       }).queryKey,
       getItemOptions({ path }).queryKey,
       getSeasonsOptions({ path }).queryKey,
+      getItemOptions({ path }).queryKey,
     ]);
   });
 
-  it("fetches OvertureDB's theme candidates only while it is enabled", () => {
-    vi.spyOn(queryClient, "query").mockRejectedValue(new Error("Offline"));
-    const status = realtimeSnapshot().catalog_status;
-    queryClient.setQueryData(getCatalogStatusOptions().queryKey, { ...status, enabled: false });
-    prefetchItemPage(7, "themes");
-    queryClient.setQueryData(getCatalogStatusOptions().queryKey, { ...status, enabled: true });
-    prefetchItemPage(7, "themes");
+  it("leaves a failure to the page", async () => {
+    const query = vi.spyOn(queryClient, "query").mockRejectedValue(new Error("offline"));
 
-    expect(fetchedKeys()).toEqual([
-      getItemOptions({ path }).queryKey,
-      getItemOptions({ path }).queryKey,
-      getCatalogSourcesOptions({ path }).queryKey,
-    ]);
+    // A rejection nobody handles fails the test.
+    prefetchItemPage(7, "theme");
+
+    await expect(query.mock.results[0]?.value).rejects.toThrow("offline");
   });
 });

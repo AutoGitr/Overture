@@ -28,7 +28,6 @@ lazy from overture.schemas.collections import (
     BulkCollectionOperation,
     BulkCollectionOperationResult,
     CollectionAdoptionRequest,
-    CollectionCreate,
     CollectionDetail,
     CollectionGenerator,
     CollectionGroupDelete,
@@ -38,7 +37,7 @@ lazy from overture.schemas.collections import (
     CollectionRuleWrite,
     CollectionSetEntry,
     CollectionSetPreview,
-    CollectionUpdate,
+    CollectionWrite,
 )
 lazy from overture.schemas.criteria import TmdbChartSource
 lazy from overture.services.collections.display import saved_identity
@@ -92,7 +91,7 @@ async def save(
 ) -> CollectionDetail:
     """Save a new collection in Overture, of every fixture movie without a *rule*."""
     return await manager.service.editor.create(
-        CollectionCreate(
+        CollectionWrite(
             title=title,
             collection_group=group,
             tmdb_collection_id=tmdb_collection_id,
@@ -147,7 +146,7 @@ async def edit(
     identity = saved_identity(await stored(manager, collection_id))
     return await manager.service.editor.update(
         collection_id,
-        CollectionUpdate.model_validate(
+        CollectionWrite.model_validate(
             {
                 "title": identity.title,
                 "collection_group": identity.collection_group,
@@ -343,7 +342,7 @@ async def separators(manager: Manager) -> list[MediaCollection]:
     async with manager.database.read_session() as session:
         return [
             row
-            for row in await CollectionRepository(session).list_listed()
+            for row in await CollectionRepository(session).list_all()
             if row.kind is CollectionKind.SEPARATOR
         ]
 

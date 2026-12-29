@@ -18,7 +18,7 @@
 
   let collections = $derived(uiState.sidebarMode === "collections");
   let library = $derived(uiState.sidebarSource === "library");
-  let collectionsButton = $derived(!library || settingsState.current.collections_supported);
+  let collectionsButton = $derived(!library || settingsState.hasServers);
   let groups = $derived(library && uiState.collectionListing === "groups");
   /** The open collections tab of the library toggles between its two views. */
   let toggles = $derived(library && collections);

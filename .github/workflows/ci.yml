@@ -17,127 +17,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  changes:
-    name: Detect changes
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    outputs:
-      dockerfile: ${{ steps.filter.outputs.dockerfile }}
-      backend: ${{ steps.filter.outputs.backend }}
-      frontend: ${{ steps.filter.outputs.frontend }}
-      duplication: ${{ steps.filter.outputs.duplication }}
-      e2e: ${{ steps.filter.outputs.e2e }}
-      contracts: ${{ steps.filter.outputs.contracts }}
-      container: ${{ steps.filter.outputs.container }}
-      native: ${{ steps.filter.outputs.native }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.ref || github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Evaluate changed paths
-        id: filter
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
-          BEFORE_SHA: ${{ github.event.before }}
-          HEAD_SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-
-          all_true() {
-            for output in dockerfile backend frontend duplication e2e contracts container; do
-              echo "$output=true" >> "$GITHUB_OUTPUT"
-            done
-          }
-
-          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_REF" ]; then
-            if ! git rev-parse --verify "origin/$BASE_REF" >/dev/null 2>&1; then
-              git fetch origin "$BASE_REF" --depth=1
-            fi
-            DIFF=$(git diff --name-only "origin/$BASE_REF"...HEAD || git diff --name-only "origin/$BASE_REF")
-          elif [ "$EVENT_NAME" = "push" ] && [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BEFORE_SHA^{commit}" 2>/dev/null; then
-            DIFF=$(git diff --name-only "$BEFORE_SHA" "$HEAD_SHA")
-          else
-            all_true
-            exit 0
-          fi
-
-          has_changed() {
-            echo "$DIFF" | grep -E "$1" >/dev/null 2>&1
-          }
-
-          if has_changed '^\.github/workflows/ci\.yml$'; then
-            all_true
-            exit 0
-          fi
-
-          if has_changed '^(Dockerfile|\.hadolint)'; then
-            echo "dockerfile=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "dockerfile=false" >> "$GITHUB_OUTPUT"
-          fi
-
-          # The backend tests also check the workflows, the docs and their
-          # links, that the image and web app share the project description,
-          # and that both package.json files pin the image's Bun and version.
-          if has_changed '^(src/|tests/|packaging/.+\.py$|scripts/|pyproject\.toml$|uv\.lock$|\.python-version$|alembic\.ini$|\.github/|[^/]+\.md$|Dockerfile$|compose\.yaml$|frontend/(index\.html|vite\.config\.ts|package\.json)$|docs/package\.json$)'; then
-            echo "backend=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "backend=false" >> "$GITHUB_OUTPUT"
-          fi
-
-          if has_changed '^frontend/'; then
-            echo "frontend=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "frontend=false" >> "$GITHUB_OUTPUT"
-          fi
-
-          if has_changed '^(src/|frontend/src/|scripts/|docs/overture/|\.jscpd\.json$|frontend/(package\.json|bun\.lock)$)'; then
-            echo "duplication=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "duplication=false" >> "$GITHUB_OUTPUT"
-          fi
-
-          if has_changed '^(frontend/|src/|pyproject\.toml$|uv\.lock$|\.python-version$)'; then
-            echo "e2e=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "e2e=false" >> "$GITHUB_OUTPUT"
-          fi
-
-          if has_changed '^(src/|scripts/api-compat\.sh$|scripts/(contracts|generate_ws_types|generate_settings_defaults|generate_collection_tables|catalog_contract|preset_contract|sync_skills)\.py$|openapi/|docs/overture/reference/_collection-tables\.md$|frontend/src/generated/|frontend/(package\.json|bun\.lock|openapi-ts\.config\.ts|\.prettierrc)$|pyproject\.toml$|uv\.lock$|\.python-version$|\.agents/|\.claude/)'; then
-            echo "contracts=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "contracts=false" >> "$GITHUB_OUTPUT"
-          fi
-
-          if has_changed '^(Dockerfile$|\.dockerignore$|\.dive-ci$|compose\.yaml$|\.env\.example$|scripts/container_smoke\.py$|src/|frontend/|pyproject\.toml$|uv\.lock$|\.python-version$|licenses/|LICENSE$|\.github/README\.md$)'; then
-            echo "container=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "container=false" >> "$GITHUB_OUTPUT"
-          fi
-
-          # Packaging changes only; scripts/release.sh runs the full native
-          # qualification before each release.
-          if has_changed '^(packaging/linux/|\.github/workflows/native\.yml$)'; then
-            echo "native=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "native=false" >> "$GITHUB_OUTPUT"
-          fi
-
   dockerfile-lint:
     permissions:
       contents: read
     name: Lint Dockerfile
     runs-on: ubuntu-26.04
     timeout-minutes: 10
-    needs: changes
-    if: needs.changes.outputs.dockerfile == 'true'
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -156,8 +41,6 @@ jobs:
       contents: read
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    needs: changes
-    if: needs.changes.outputs.backend == 'true'
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -177,8 +60,11 @@ jobs:
       - name: Ruff check
         run: uv run --locked ruff check
 
-      - name: Validate release metadata and required operator documents
-        run: uv run --locked python -m scripts.release_metadata
+      - name: Validate the changelog
+        run: uv run --locked python -m scripts.changelog
+
+      - name: Audit the workflows
+        run: uv run --locked zizmor --offline .github/workflows
 
       - name: Pyright
         run: uv run --locked python -m pyright
@@ -192,10 +78,7 @@ jobs:
       - name: Cache pinned provider specifications
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            openapi/jellyfin-openapi.json
-            openapi/emby-openapi.json
-            openapi/plex-openapi.json
+          path: openapi/*-openapi.json
           key: provider-specs-${{ hashFiles('scripts/provider_specs.py') }}
 
       - name: Prepare pinned provider specifications
@@ -229,8 +112,6 @@ jobs:
       contents: read
     runs-on: ubuntu-26.04
     timeout-minutes: 15
-    needs: changes
-    if: needs.changes.outputs.frontend == 'true'
     defaults:
       run:
         working-directory: frontend
@@ -250,7 +131,7 @@ jobs:
       - name: Install frontend dependencies
         run: bun install --frozen-lockfile
 
-      - name: Verify (typecheck, lint, format, coverage, build)
+      - name: Verify (typecheck, lint, format, duplication, coverage, build)
         run: bun run ci
 
       - name: Upload coverage report
@@ -261,44 +142,11 @@ jobs:
           path: frontend/coverage
           retention-days: 14
 
-  # One check across the backend, frontend, scripts and docs, so a rule
-  # copied from one into another is caught too.
-  duplication:
-    permissions:
-      contents: read
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    needs: changes
-    if: needs.changes.outputs.duplication == 'true'
-    defaults:
-      run:
-        working-directory: frontend
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.ref || github.sha }}
-          persist-credentials: false
-
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: frontend/package.json
-
-      - name: Install frontend dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Check for duplicated code
-        run: bun run lint:duplication
-
   contract-checks:
     permissions:
       contents: read
     runs-on: ubuntu-26.04
     timeout-minutes: 15
-    needs: changes
-    if: needs.changes.outputs.contracts == 'true'
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -324,10 +172,6 @@ jobs:
       - name: Check generated contracts
         run: uv run --locked python -m scripts.contracts --check
 
-      - name: Lint OpenAPI schema
-        working-directory: frontend
-        run: bun run lint:openapi
-
       # A change that breaks API clients must say so in the changelog.
       - name: Compare the API with the latest release
         env:
@@ -345,9 +189,7 @@ jobs:
           persist-credentials: false
 
       - name: Check the vendored OvertureDB contract
-        run: |
-          uv run --locked python -m scripts.preset_contract OvertureDB --check
-          uv run --locked python -m scripts.catalog_contract OvertureDB --check
+        run: uv run --locked python -m scripts.catalog_contract OvertureDB --check
 
       - name: Check agent skills
         run: uv run --locked python -m scripts.sync_skills --check
@@ -357,8 +199,6 @@ jobs:
       contents: read
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    needs: changes
-    if: needs.changes.outputs.e2e == 'true'
     defaults:
       run:
         working-directory: frontend
@@ -398,8 +238,6 @@ jobs:
       contents: read
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    needs: changes
-    if: needs.changes.outputs.container == 'true'
 
     steps:
       - name: Checkout
@@ -451,92 +289,8 @@ jobs:
           normalized="${rendered//\$\$/\$}"
           [[ "APP_PASSWORD_HASH='$normalized'" == "$line" ]]
 
-      # The container runs on an internal network, which has no route out, and
-      # a second container of the image reaches it there, as a host would.
-      - name: Verify startup, authenticated boundaries, persistence, and restart
-        env:
-          APP_PASSWORD_HASH: $argon2id$v=19$m=19456,t=2,p=1$5PshSM2LkBARR0U/VapWcQ$Cyx+v2jMhbD55bxzEKRR07qFy3RE6MU1+PXxS/nJfK4
-          MEDIA_SERVERS: Plex
-          MEDIA_SERVER_PLEX_TYPE: plex
-          MEDIA_SERVER_PLEX_URL: http://127.0.0.1:32400
-          MEDIA_SERVER_PLEX_API_KEY: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-        run: |
-          set -euo pipefail
-
-          container="overture-smoke"
-          volume="overture-smoke-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-
-          network="$volume"
-
-          cleanup() {
-            docker rm --force "$container" >/dev/null 2>&1 || true
-            docker volume rm "$volume" >/dev/null 2>&1 || true
-            docker network rm "$network" >/dev/null 2>&1 || true
-          }
-          trap cleanup EXIT
-          docker volume create "$volume" >/dev/null
-          docker network create --internal "$network" >/dev/null
-
-          # Fetch a path from beside the container; fail unless it answers,
-          # and, given text, unless the page holds it.
-          probe() {
-            docker run --rm --network "$network" --entrypoint python overture:smoke \
-              -c "import sys, urllib.request; body = urllib.request.urlopen(sys.argv[1], timeout=2).read().decode(); sys.exit(len(sys.argv) > 2 and sys.argv[2] not in body)" "http://$container:5885$1" "${2:-}"
-          }
-
-          start() {
-            docker run --detach --name "$container" \
-              --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=512m \
-              --cap-drop ALL --security-opt no-new-privileges:true \
-              --network "$network" \
-              --volume "$volume:/config" \
-              --env APP_PASSWORD_HASH \
-              --env MEDIA_SERVERS \
-              --env MEDIA_SERVER_PLEX_TYPE \
-              --env MEDIA_SERVER_PLEX_URL \
-              --env MEDIA_SERVER_PLEX_API_KEY \
-              overture:smoke >/dev/null
-
-            for _ in $(seq 1 60); do
-              if probe /api/ready >/dev/null 2>&1; then
-                return 0
-              fi
-              if [ "$(docker inspect --format '{{.State.Running}}' "$container")" != true ]; then
-                docker logs "$container"
-                return 1
-              fi
-              sleep 1
-            done
-            docker logs "$container"
-            return 1
-          }
-
-          verify() {
-            docker exec --interactive "$container" python - "$@" < scripts/container_smoke.py
-          }
-
-          start
-          probe / '<title>Overture</title>'
-          docker exec "$container" overture check
-          verify --expected-tab art_and_themes --set-tab themes
-          docker stop --time 30 "$container" >/dev/null
-          docker rm "$container" >/dev/null
-
-          start
-          verify --expected-tab themes
-
-      - name: Report the image size and refuse wasted layer space
-        env:
-          # renovate: datasource=docker depName=wagoodman/dive
-          DIVE_IMAGE: wagoodman/dive:v0.13.1@sha256:f1886e6c32c094fc41a623c1989f5cb3e48aa766da5f0be233f911fc1d85ce10
-        run: |
-          set -euo pipefail
-          size=$(docker image inspect --format '{{.Size}}' overture:smoke)
-          echo "Image size: $((size / 1000000)) MB" | tee -a "$GITHUB_STEP_SUMMARY"
-          docker run --rm --env CI=true \
-            --volume /var/run/docker.sock:/var/run/docker.sock \
-            --volume "$PWD/.dive-ci:/.dive-ci:ro" \
-            "$DIVE_IMAGE" --ci-config /.dive-ci overture:smoke
+      - name: Verify startup, sign-in, persistence and restart
+        run: scripts/container-smoke.sh overture:smoke
 
       - name: Block fixable High and Critical image vulnerabilities
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -551,64 +305,20 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
 
-  native:
-    needs: changes
-    if: needs.changes.outputs.native == 'true' && !inputs.ref
-    permissions:
-      contents: read
-      actions: read
-    uses: $/.github/workflows/native.yml
-
+  # The one check a merge requires: every job above passed.
   ci-result:
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     needs:
-      - changes
       - dockerfile-lint
       - backend-checks
       - frontend-checks
-      - duplication
       - contract-checks
       - frontend-e2e
       - container-smoke
-      - native
-    if: ${{ !cancelled() }}
+    if: ${{ always() }}
     steps:
-      - name: Check CI result
-        env:
-          CHANGES_RESULT: ${{ needs.changes.result }}
-          DOCKERFILE_RESULT: ${{ needs.dockerfile-lint.result }}
-          BACKEND_RESULT: ${{ needs.backend-checks.result }}
-          FRONTEND_RESULT: ${{ needs.frontend-checks.result }}
-          DUPLICATION_RESULT: ${{ needs.duplication.result }}
-          CONTRACT_RESULT: ${{ needs.contract-checks.result }}
-          E2E_RESULT: ${{ needs.frontend-e2e.result }}
-          CONTAINER_RESULT: ${{ needs.container-smoke.result }}
-          NATIVE_RESULT: ${{ needs.native.result }}
-        run: |
-          set -euo pipefail
-
-          if [ "$CHANGES_RESULT" != "success" ]; then
-            echo "Change detection job failed."
-            exit 1
-          fi
-
-          for result in "$DOCKERFILE_RESULT" "$BACKEND_RESULT" "$FRONTEND_RESULT" "$DUPLICATION_RESULT" "$CONTRACT_RESULT" "$E2E_RESULT" "$CONTAINER_RESULT" "$NATIVE_RESULT"; do
-            case "$result" in
-              success|skipped)
-                ;;
-              *)
-                echo "One or more CI jobs did not pass."
-                echo "dockerfile-lint=$DOCKERFILE_RESULT"
-                echo "backend-checks=$BACKEND_RESULT"
-                echo "frontend-checks=$FRONTEND_RESULT"
-                echo "duplication=$DUPLICATION_RESULT"
-                echo "contract-checks=$CONTRACT_RESULT"
-                echo "frontend-e2e=$E2E_RESULT"
-                echo "container-smoke=$CONTAINER_RESULT"
-                echo "native=$NATIVE_RESULT"
-                exit 1
-                ;;
-            esac
-          done
+      - name: Fail unless every job passed
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1

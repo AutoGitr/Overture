@@ -11,8 +11,6 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-from overture.migrations.sqltypes import auto_string
-
 revision: str = "c2f9a7d4e815"
 down_revision: str | Sequence[str] | None = "b8e3f5a0c612"
 branch_labels: str | Sequence[str] | None = None
@@ -64,21 +62,4 @@ def upgrade() -> None:
             ["group_id"],
             ["id"],
             ondelete="RESTRICT",
-        )
-
-
-def downgrade() -> None:
-    """Name each collection's group again; group rows without defaults stay."""
-    with op.batch_alter_table("media_collections") as batch:
-        batch.add_column(sa.Column("collection_group", auto_string(), nullable=True))
-    op.execute(
-        "UPDATE media_collections SET collection_group = (SELECT g.name FROM "
-        "collection_groups AS g WHERE g.id = media_collections.group_id)"
-    )
-    with op.batch_alter_table("media_collections") as batch:
-        batch.drop_constraint("fk_media_collections_group", type_="foreignkey")
-        batch.drop_index("ix_media_collections_group_id")
-        batch.drop_column("group_id")
-        batch.create_index(
-            "ix_media_collections_collection_group", ["collection_group"]
         )

@@ -12,9 +12,8 @@
     CollectionOrder,
   } from "../../../generated/rest/types.gen";
   import { ORDER_LABELS, TEXT_LIMITS } from "../../../generated/settings";
-  import { bulkSetCollectionMonitoredInCache } from "../../rest/cache";
   import { sidebarGroup } from "../../router/routes";
-  import type { FilterState } from "../../utils/sidebar/sidebarFilters";
+  import type { ListFilter } from "../../features/sidebar/listFilter.svelte";
   import {
     chooseAction,
     confirmAction,
@@ -22,13 +21,17 @@
   } from "../../stores/notificationState.svelte";
   import { settingsState } from "../../stores/settingsState.svelte";
   import { uiState } from "../../stores/uiState.svelte";
-  import { reportBulk, runBulkCollections, type BulkRequest } from "../../features/bulkOperations";
-  import { sortedOrders } from "../../utils/collections/collectionCriteria";
+  import type { AssetRemover } from "../../features/assetRemoval";
+  import {
+    reportOutcome,
+    runBulkCollections,
+    type BulkRequest,
+  } from "../../features/bulkOperations";
+  import { onPlex, sortedOrders } from "../../utils/collections/collectionCriteria";
   import { CollectionExport } from "../../features/collections/collectionExport.svelte";
-  import { groupOptions } from "../../features/collections/collectionGroups.svelte";
+  import { groupOptions } from "../../features/collectionGroups.svelte";
   import { countOf } from "../../utils/plural";
   import type { SelectOption } from "../../utils/selectOptions";
-  import { filterSidebarCollections } from "../../utils/sidebar/sidebarDomain";
   import { inCollectionGroup } from "../../utils/sidebar/sidebarShared";
   import BulkActions from "./BulkActions.svelte";
   import DataStatus from "../ui/DataStatus.svelte";
@@ -39,14 +42,14 @@
 
   /** Operations on every collection the filters, search and open group match. */
   let {
-    filters,
-    catalogEnabled,
+    filter,
     request,
+    remover,
   }: {
     /** The filters being edited, not yet applied to the sidebar. */
-    filters: FilterState;
-    catalogEnabled: boolean;
+    filter: ListFilter;
     request: BulkRequest<BulkCollectionOperation, BulkCollectionOperationResult>;
+    remover: AssetRemover;
   } = $props();
 
   const query = createQuery(() => listCollectionsOptions());
@@ -58,15 +61,7 @@
   const exporter = new CollectionExport();
 
   let matched = $derived(
-    filterSidebarCollections({
-      collections: query.data ?? [],
-      filters,
-      catalogEnabled,
-      searchQuery: uiState.searchQuery,
-      searchField: uiState.searchField,
-      sortField: "title",
-      sortDir: "asc",
-    }).filter((collection) => {
+    filter.keep("collections", query.data ?? []).filter((collection) => {
       const group = sidebarGroup();
       return group === null || inCollectionGroup(collection, group);
     }),
@@ -75,7 +70,7 @@
   let collections = $derived(matched.filter((collection) => collection.managed));
   let unmanagedCollections = $derived(matched.filter((collection) => !collection.managed));
   let ready = $derived(query.isSuccess);
-  let busy = $derived(request.isPending || exporter.busy);
+  let busy = $derived(request.isPending || !!remover.removing || exporter.busy);
   let progress = $derived.by(() => {
     const body = request.isPending ? request.variables?.body : undefined;
     return body ? `Updating ${countOf(body.collection_ids.length, "collection")}` : null;
@@ -130,7 +125,7 @@
         label: "Format sort titles",
         disabled: collections.length === 0,
       },
-      ...(capabilities.data?.visibility
+      ...(onPlex(capabilities.data)
         ? [
             {
               value: "set_visibility" as const,
@@ -216,7 +211,7 @@
     const operation = collectionOperation;
     const ids = operationTargets.map((collection) => collection.id);
     if (operation === "export") return exporter.run({ collection_ids: ids }, "collections");
-    await reportBulk(feedback, operationTargets, "Collection operation failed", async () => {
+    await reportOutcome(feedback, operationTargets, "Collection operation failed", async () => {
       const answer = await confirmCollectionOperation(operation, ids.length);
       if (!answer) return null;
       const changed = await change({
@@ -240,18 +235,10 @@
   {ready}
   {busy}
   {progress}
+  {remover}
   {feedback}
-  onmonitor={async (monitored, ids) => {
-    const changed = await change({ collection_ids: ids, operation: "set_monitored", monitored });
-    bulkSetCollectionMonitoredInCache(changed.ids, monitored);
-    return changed;
-  }}
-  onremove={async (asset, removal, ids) =>
-    change({
-      collection_ids: ids,
-      operation: asset === "art" ? "remove_artwork" : "remove_themes",
-      removal,
-    })}
+  onmonitor={async (monitored, ids) =>
+    change({ collection_ids: ids, operation: "set_monitored", monitored })}
 />
 
 <PopupSection
@@ -299,7 +286,7 @@
     <FieldRow
       label="Sort"
       for="{id}-order"
-      hint={capabilities.data?.smart ? "Smart collections cannot use a custom order." : undefined}
+      hint={onPlex(capabilities.data) ? "Smart collections cannot use a custom order." : undefined}
     >
       <Select id="{id}-order" disabled={busy} options={orderOptions} bind:value={order} />
     </FieldRow>

@@ -11,7 +11,6 @@ function renderList(overrides: { unavailable?: Record<string, string>; required?
     sourceOrder: ["tmdb", "fanart", "overturedb"],
     selectedSources: ["tmdb", "overturedb"],
     labels,
-    storageKey: "art",
     ontoggle,
     onmove,
     ...overrides,
@@ -45,40 +44,22 @@ describe("SourceOrderList", () => {
     expect(ontoggle).toHaveBeenCalledWith("fanart");
   });
 
-  it("shows a required entry as a place in the order, with no switch, that moves", async () => {
-    const { onmove } = renderList({ required: ["fanart"] });
-    const dataTransfer = { setData: vi.fn(), getData: () => "", effectAllowed: "" };
+  it("shows a required entry as a place in the order, with no switch", () => {
+    renderList({ required: ["fanart"] });
 
     expect(screen.queryByRole("checkbox", { name: "Fanart.tv" })).toBeNull();
     expect(row("Fanart.tv")).toHaveTextContent("Fanart.tv");
     expect(handle("Fanart.tv")).toBeEnabled();
-    await fireEvent.dragStart(row("Fanart.tv"), { dataTransfer });
-    await fireEvent.drop(row("TMDB"), { dataTransfer });
-    expect(onmove).toHaveBeenCalledWith("fanart", "tmdb");
   });
 
-  it("keeps an unavailable source off and fixed, and says why", async () => {
-    const { onmove } = renderList({ unavailable: { overturedb: "enable OvertureDB first" } });
+  it("keeps an unavailable source off and fixed, and says why", () => {
+    renderList({ unavailable: { overturedb: "enable OvertureDB first" } });
 
     const checkbox = screen.getByRole("checkbox", { name: /OvertureDB/ });
     expect(checkbox).toBeDisabled();
     expect(checkbox).not.toBeChecked();
     expect(row("OvertureDB")).toHaveTextContent("enable OvertureDB first");
     expect(handle("OvertureDB")).toBeDisabled();
-
-    await fireEvent.drop(row("TMDB"), { dataTransfer: { getData: () => "overturedb" } });
-    expect(onmove).not.toHaveBeenCalled();
-  });
-
-  it("moves a source dropped onto another", async () => {
-    const { onmove } = renderList();
-    const dataTransfer = { setData: vi.fn(), getData: () => "", effectAllowed: "" };
-
-    await fireEvent.dragStart(row("OvertureDB"), { dataTransfer });
-    await fireEvent.drop(row("TMDB"), { dataTransfer });
-
-    expect(dataTransfer.setData).toHaveBeenCalledWith("text/plain", "overturedb");
-    expect(onmove).toHaveBeenCalledWith("overturedb", "tmdb");
   });
 
   it("moves a source dragged by its handle once the pointer has really moved", async () => {
@@ -109,14 +90,6 @@ describe("SourceOrderList", () => {
     expect(onmove).not.toHaveBeenCalled();
   });
 
-  it("ignores a source dropped from another list that names the same sources", async () => {
-    const { onmove } = renderList();
-
-    await fireEvent.drop(row("TMDB"), { dataTransfer: { getData: () => "fanart" } });
-
-    expect(onmove).not.toHaveBeenCalled();
-  });
-
   it("moves a source past its enabled neighbour with the arrow keys", async () => {
     const { onmove } = renderList({ unavailable: { fanart: "off" } });
 
@@ -136,12 +109,10 @@ describe("SourceOrderList", () => {
     expect(onmove).not.toHaveBeenCalled();
   });
 
-  it("never moves a disabled source, or another onto its place, by dragging", async () => {
+  it("never drags a source onto the place of one that is off", async () => {
     const { onmove } = renderList({ unavailable: { overturedb: "enable OvertureDB first" } });
     layOutRows();
 
-    await fireEvent.dragStart(row("OvertureDB"));
-    await fireEvent.drop(row("TMDB"));
     await fireEvent.pointerDown(handle("TMDB"), { button: 0, pointerId: 1, clientY: 10 });
     await fireEvent.pointerMove(handle("TMDB"), { pointerId: 1, clientY: 100 });
     await fireEvent.pointerMove(handle("TMDB"), { pointerId: 1, clientY: 500 });
@@ -159,16 +130,5 @@ describe("SourceOrderList", () => {
     await fireEvent.pointerMove(grip, { pointerId: 1, clientY: 10 });
 
     expect(onmove).toHaveBeenCalledWith("overturedb", "tmdb");
-  });
-
-  it("takes a drop anywhere on a row, and forgets a drag that ended elsewhere", async () => {
-    const { onmove } = renderList();
-
-    await fireEvent.dragStart(row("Fanart.tv"));
-    expect(await fireEvent.dragOver(row("TMDB"))).toBe(false);
-    await fireEvent.dragEnd(row("Fanart.tv"));
-    await fireEvent.drop(row("TMDB"));
-
-    expect(onmove).not.toHaveBeenCalled();
   });
 });

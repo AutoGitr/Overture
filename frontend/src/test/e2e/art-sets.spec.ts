@@ -1,5 +1,5 @@
 import { artCandidate } from "../helpers/fixtures";
-import { expect, logIn, test } from "./fixtures";
+import { expect, logIn, test, expectNoOverflow, IMAGE } from "./fixtures";
 
 const SETS = "**/api/library/items/2/art-sets";
 
@@ -32,12 +32,7 @@ test("every Set is shown in full, and applied without what is left out", async (
   }));
   const read: string[] = [];
   let slots = 0;
-  await page.route("https://img.mediux.io/**", async (route) =>
-    route.fulfill({
-      contentType: "image/svg+xml",
-      body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 3"><rect width="2" height="3" fill="teal"/></svg>',
-    }),
-  );
+  await page.route("https://img.mediux.io/**", async (route) => route.fulfill(IMAGE));
   await page.route("**/api/library/items/2/art/poster/sources*", async (route) =>
     route.fulfill({ json: { sources: { mediux: [piece("Twin Peaks", "poster", 1).art] } } }),
   );
@@ -78,9 +73,7 @@ test("every Set is shown in full, and applied without what is left out", async (
   // A Set far below is read only once scrolled to.
   expect(read.some((url) => url.endsWith("/28"))).toBe(false);
   const body = page.locator(".detail-scroll");
-  expect(
-    await body.evaluate((element) => element.scrollWidth - element.clientWidth),
-  ).toBeLessThanOrEqual(0);
+  await expectNoOverflow(body);
 
   await page.getByRole("checkbox", { name: "Backgrounds" }).uncheck();
   await first.getByRole("button", { name: "Twin Peaks S02 season poster" }).click();

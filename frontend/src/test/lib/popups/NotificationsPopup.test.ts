@@ -5,7 +5,7 @@ import type { NotificationSettingsRead } from "../../../generated/rest/types.gen
 import NotificationsPopup from "../../../lib/popups/NotificationsPopup.svelte";
 import { queryClient } from "../../../lib/rest/queryClient";
 import { notificationState } from "../../../lib/stores/notificationState.svelte";
-import { mockFetchRoutes, mockOutage, type FetchCall } from "../../helpers/fetch";
+import { mockFetchRoutes, mockOutage, type FetchCall, sent } from "../../helpers/fetch";
 import { chooseOption, renderWithQueryClient, retryEach } from "../../helpers/render";
 
 const RULE = { failed: true, stopped: false, completed: "never", scheduled_only: false } as const;
@@ -37,7 +37,7 @@ it("saves each kind's rule and says so", async () => {
   await fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
   await waitFor(() => expect(calls.some((call) => call.init.method === "PUT")).toBe(true));
-  const body = JSON.parse(String(calls.find((call) => call.init.method === "PUT")?.init.body));
+  const body = sent(calls, "PUT");
   expect(body.rules[0]).toEqual({
     kind: "sync",
     failed: true,
@@ -88,7 +88,7 @@ it("keeps the rules as edited when they cannot be saved", async () => {
   await fireEvent.click(screen.getByRole("button", { name: "Save" }));
   expect(await screen.findByText("The disk is full")).toBeInTheDocument();
   expect(sync.getByLabelText("Failed")).not.toBeChecked();
-  const body = JSON.parse(String(calls.find((call) => call.init.method === "PUT")?.init.body));
+  const body = sent(calls, "PUT");
   expect(body.rules[0]).toMatchObject({ failed: false, scheduled_only: true });
 });
 

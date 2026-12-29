@@ -18,7 +18,6 @@ lazy from overture.db.stored import stored_id
 lazy from overture.domain import MediaType, ServerAsset
 lazy from overture.repositories.media_items import MediaItemRepository
 lazy from overture.repositories.seasons import SeasonRepository
-lazy from overture.schemas.library import LibraryChangeSource
 lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.items.library import (
     emit_library_item_upserted,
@@ -144,7 +143,6 @@ class LocalAssets:
         self,
         item_id: int,
         *,
-        source: LibraryChangeSource,
         kinds: Collection[ServerAsset],
     ) -> bool:
         """Refresh one item under its asset lock and publish a visible change."""
@@ -152,14 +150,13 @@ class LocalAssets:
             changed = await self.refresh(item_id, kinds=kinds)
         if changed:
             await emit_library_item_upserted(
-                item_id, source, self._publisher, database=self._database
+                item_id, self._publisher, database=self._database
             )
         return changed
 
     async def reconcile(
         self,
         *,
-        source: LibraryChangeSource,
         kinds: Collection[ServerAsset] = ALL_KINDS,
         item_ids: Collection[int] | None = None,
         roots_by_media_type: Mapping[MediaType, Collection[str | Path]] | None = None,
@@ -201,7 +198,7 @@ class LocalAssets:
             ) as refreshed:
                 changed = [item_id async for item_id in refreshed if item_id]
             await emit_library_items_upserted(
-                changed, source, self._publisher, database=self._database
+                changed, self._publisher, database=self._database
             )
             if read is not None:
                 await read(len(work))
@@ -234,6 +231,6 @@ class LocalAssets:
         ]
         if show_ids:
             async with self._database.read_session() as session:
-                for season in await SeasonRepository(session).list_for_items(show_ids):
+                for season in await SeasonRepository(session).of_items(show_ids):
                     seasons_by_item[season.media_item_id].append(season)
         return seasons_by_item

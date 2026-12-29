@@ -3,19 +3,23 @@
   import CircleAlert from "@lucide/svelte/icons/circle-alert";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import type { Snippet } from "svelte";
-  import type { ArtType } from "../../../generated/rest/types.gen";
-  import type { ArtMatch } from "../../utils/artwork/artMatch.svelte";
+  import type { ArtMatchResponse, ArtType } from "../../../generated/rest/types.gen";
+  import { saveMatchThreshold } from "../../utils/artwork/matchDistance";
+  import { errorMessage } from "../../utils/errors";
   import { ASSET_LABELS, MATCH_THRESHOLD_MAX } from "../../../generated/settings";
 
   let {
     match,
+    threshold = $bindable(),
     artType,
     saving,
     pending,
     onmatch,
     entry,
   }: {
-    match: ArtMatch;
+    /** The last match: what it found, or why it failed. */
+    match: { data: ArtMatchResponse | undefined; error: unknown };
+    threshold: number;
     artType: ArtType;
     saving: boolean;
     /** A match runs, or is about to run on its own. */
@@ -39,13 +43,15 @@
     {:else if pending}
       <LoaderCircle size={14} class="animate-spin" />
       <span class="text-muted">Matching...</span>
-    {:else if match.ran && match.status}
-      {#if match.settled}
+    {:else if match.error}
+      <span>Error - {errorMessage(match.error, "unknown error")}</span>
+    {:else if match.data}
+      {#if match.data.matches.length > 0}
         <Check size={14} class="text-success" />
-      {:else if match.results !== null}
+      {:else}
         <CircleAlert size={14} class="text-warning" />
       {/if}
-      <span>{match.status}</span>
+      <span>{match.data.status}</span>
     {:else}
       <span class="text-muted">Run match to find candidates</span>
     {/if}
@@ -67,8 +73,8 @@
           min={0}
           max={MATCH_THRESHOLD_MAX}
           step="1"
-          bind:value={match.threshold}
-          onchange={() => match.saveThreshold()}
+          bind:value={threshold}
+          onchange={() => (threshold = saveMatchThreshold(threshold))}
         />
       </div>
       <button

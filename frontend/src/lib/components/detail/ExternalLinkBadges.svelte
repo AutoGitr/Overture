@@ -5,11 +5,10 @@
   import tpdbIcon from "../../../assets/icons/tpdb.svg";
   import tvdbIcon from "../../../assets/icons/tvdb.png";
   import youtubeIcon from "../../../assets/icons/youtube.svg";
-  import type { ArtType } from "../../../generated/rest/types.gen";
-  import type { ItemView } from "../../router/routes";
   import { settingsState } from "../../stores/settingsState.svelte";
+  import type { Slot } from "../../utils/artTypes";
   import {
-    type DetailSubject,
+    type LinkedRecord,
     buildImdbUrl,
     buildMediuxUrl,
     buildPosterDbUrl,
@@ -25,25 +24,20 @@
 
   /**
    * Links to the subject on the sites its identifiers name, and to where the
-   * open section's art or theme can be searched for.
+   * open slot's art or theme can be searched for.
    */
   let {
     subject,
-    mode,
-    artType,
-    season,
+    view,
   }: {
-    subject: DetailSubject | null;
-    mode: ItemView["mode"];
-    artType: ArtType;
-    /** The season drilled into, whose page the TMDB link opens. */
-    season: { season_num: number } | null;
+    subject: LinkedRecord | null;
+    view: Slot;
   } = $props();
 
-  let tmdbUrl = $derived(buildTmdbUrl(subject, mode, artType, season));
+  let tmdbUrl = $derived(buildTmdbUrl(subject, view));
   let tvdbUrl = $derived(buildTvdbUrl(subject));
   let youtubeUrl = $derived(
-    subject && mode === "themes"
+    subject && view === "theme"
       ? youtubeSearchUrl(
           subject.media_type === "collection"
             ? buildCollectionThemeSearchQuery(subject.title)
@@ -51,8 +45,8 @@
         )
       : null,
   );
-  let posterDbUrl = $derived(mode === "art" ? buildPosterDbUrl(subject) : null);
-  let mediuxUrl = $derived(mode === "art" ? buildMediuxUrl(subject) : null);
+  let posterDbUrl = $derived(view === "theme" ? null : buildPosterDbUrl(subject));
+  let mediuxUrl = $derived(view === "theme" ? null : buildMediuxUrl(subject));
 </script>
 
 {#if tmdbUrl}

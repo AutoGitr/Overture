@@ -2,8 +2,9 @@
 
 lazy from collections.abc import Sequence
 lazy from dataclasses import dataclass
-lazy from typing import Any, Protocol
+lazy from typing import Any
 
+lazy from overture.catalog_contract.contract import Entry, entry_file_stem
 lazy from overture.db.ledger import (
     HoldsAssets,
     art_source,
@@ -21,6 +22,7 @@ lazy from overture.domain import (
     MetadataIssue,
     ServerAsset,
 )
+lazy from overture.repositories.copies import ListedCopy
 lazy from overture.schemas.catalog import CatalogSelections
 lazy from overture.schemas.library import (
     ItemCopyRead,
@@ -36,39 +38,10 @@ lazy from overture.services.asset_reads import (
 )
 
 
-class CopyFacts(Protocol):
-    """What a view of a title shows of a copy: the stored copy, or its columns."""
-
-    @property
-    def server_id(self) -> int:
-        """The server that holds the copy."""
-        ...
-
-    @property
-    def server_item_id(self) -> str:
-        """The server's ID for the copy."""
-        ...
-
-    @property
-    def library_id(self) -> str:
-        """The library the server lists the copy in."""
-        ...
-
-    @property
-    def poster_version(self) -> str | None:
-        """The server's current poster, as its link names it."""
-        ...
-
-    @property
-    def background_version(self) -> str | None:
-        """The server's current background, as its link names it."""
-        ...
-
-
 def item_metadata_issues(
     item: MediaItem,
     catalog_ids: IdAgreement | None,
-    copies: Sequence[CopyFacts],
+    copies: Sequence[object],
 ) -> list[MetadataIssue]:
     """The gaps and conflicts in a title's metadata, in the enum's order."""
     found = {
@@ -94,20 +67,21 @@ class ItemFacts:
     #: The tracked seasons, which a show's artwork status depends on.
     seasons: Sequence[Season]
     catalog_complete: bool = False
-    catalog_themerrdb: bool = False
     #: A movie's directors.
     directors: Sequence[str] = ()
     has_incorrect_aspect_ratio: bool = False
-    catalog_entry_key: str | None = None
+    #: The title's own OvertureDB entry.
+    catalog_entry: Entry | None = None
     catalog_ids: IdAgreement | None = None
     catalog_selections: CatalogSelections | None = None
     library_collection_id: int | None = None
     #: The listed copies, the lead first.
-    copies: Sequence[CopyFacts] = ()
+    copies: Sequence[ListedCopy] = ()
 
 
 def _shared_fields(item: MediaItem, facts: ItemFacts) -> dict[str, Any]:
     """The fields a title's detail and its list view share."""
+    entry = facts.catalog_entry
     lead = next(iter(facts.copies), None)
     art = item_art_status(item.media_type, facts.assets, facts.seasons)
     season_posters = [
@@ -132,7 +106,7 @@ def _shared_fields(item: MediaItem, facts: ItemFacts) -> dict[str, Any]:
             default=None,
         ),
         "catalog_complete": facts.catalog_complete,
-        "catalog_themerrdb": facts.catalog_themerrdb,
+        "catalog_themerrdb": bool(entry and entry["youtube_id_themerrdb"]),
         "catalog_selections": facts.catalog_selections,
         "server_poster_version": lead.poster_version if lead else None,
         "server_background_version": lead.background_version if lead else None,
@@ -143,12 +117,15 @@ def _shared_fields(item: MediaItem, facts: ItemFacts) -> dict[str, Any]:
 
 def media_item_read_from_model(item: MediaItem, facts: ItemFacts) -> MediaItemRead:
     """Map a persisted media item to the public library item response."""
+    entry = facts.catalog_entry
     return MediaItemRead.model_validate(
         {
             **_shared_fields(item, facts),
             **item.model_dump(include=set(MediaItemRead.model_fields)),
             "assets": assets_read(item),
-            "catalog_entry_key": facts.catalog_entry_key,
+            "catalog_entry_key": entry_file_stem(entry) if entry else None,
+            "youtube_id_overturedb": entry["youtube_id_overturedb"] if entry else None,
+            "youtube_id_themerrdb": entry["youtube_id_themerrdb"] if entry else None,
             "library_collection_id": facts.library_collection_id,
             "catalog_ids": facts.catalog_ids,
             "copies": [

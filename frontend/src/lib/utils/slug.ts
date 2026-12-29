@@ -2,10 +2,8 @@
  * Shared "id-title" URL slug helpers.
  *
  * Routes identify items and collections with a slug of the form
- * `{id}-{slugified-title}` (e.g. `42-the-matrix`) instead of a bare numeric
- * or opaque id, so links are both stable (the id drives lookups) and
- * readable/shareable. Library item IDs and Plex rating keys use the leading
- * digits; opaque Jellyfin collection IDs are kept intact by the router.
+ * `{id}-{slugified-title}` (e.g. `42-the-matrix`) instead of a bare id, so links are
+ * both stable (the id drives lookups) and readable.
  */
 
 /** Lowercase, hyphenate, and strip a title down to URL-safe characters. */
@@ -38,13 +36,6 @@ export function parseItemSlug(slug: string | undefined): ItemSlug | null {
   if (!match?.[2]) return null;
   const id = Number(match[2]);
   return match[1] ? { kind: "tmdb", tmdbId: id } : { kind: "item", id };
-}
-
-/** Recover the leading numeric id from an `{id}-{title}` slug. */
-export function parseIdFromSlug(slug: string | undefined): string {
-  if (!slug) return "";
-  const match = /^(\d+)/.exec(slug);
-  return match?.[1] ?? slug;
 }
 
 /** Read a catalog identity, independently of the unsaved TMDB item route. */
