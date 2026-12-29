@@ -53,7 +53,8 @@ test("a list opens on the side that holds it, beside its control, and hides with
   const list = page.getByRole("listbox");
   const place = async (block: "start" | "end") => {
     await control.evaluate((element, at) => element.scrollIntoView({ block: at }), block);
-    await control.click();
+    // click() may first scroll a control at the edge to the middle.
+    await control.dispatchEvent("click");
     await expect(list).toBeInViewport({ ratio: 1 });
     const [controlBox, listBox] = [await control.boundingBox(), await list.boundingBox()];
     return { top: controlBox!.y, bottom: controlBox!.y + controlBox!.height, list: listBox! };
