@@ -1,1 +1,1 @@
-"""Release-gate tests for capacity, recovery, and sustained concurrency."""
+"""Tests of capacity, recovery, sustained concurrency and what a release ships."""

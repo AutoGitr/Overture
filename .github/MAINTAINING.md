@@ -13,7 +13,7 @@ it. Overture follows [Semantic Versioning](https://semver.org/):
 - **PATCH** (`1.0.x`): Backward-compatible fixes (`fix:`, `perf:`, `deps:`).
 - **MINOR** (`1.x.0`): Backward-compatible new features or settings (`feat:`).
 - **MAJOR** (`x.0.0`): Breaking database, API, or environment changes
-  (`feat!:`, `BREAKING CHANGE:`).
+  (`feat!:`, `BREAKING CHANGE:`). Before 1.0 they are a **MINOR** release.
 
 ### Cutting a release
 
@@ -23,24 +23,22 @@ Release `main` with one command:
 bash scripts/release.sh patch|minor|major
 ```
 
-It checks that `main` matches `origin` and that every workflow its push
-started passed, and that a ruleset still protects `v*` tags. It then
-starts the **Release check** workflow on that commit: the native Linux
-qualification and the capacity and soak validation, which CI leaves to
-releases. While that runs, it sets the version across `pyproject.toml`,
-`uv.lock`, `frontend/package.json` and `openapi/overture.json`, moves the
-`Unreleased` entries of the changelog under `## X.Y.Z - <date>` and runs
-the full local check. Once the Release check has passed, it pushes a signed
-release commit and `vX.Y.Z` tag together.
+It checks that `main` matches `origin`, that every workflow its push started
+passed, and that a ruleset still protects `v*` tags. It then sets the version
+across `pyproject.toml`, `uv.lock`, `frontend/package.json` and
+`openapi/overture.json`, moves the `Unreleased` entries of the changelog under
+`## X.Y.Z - <date>`, stores a database as this version writes it for later
+upgrade tests, and runs the full local check. Once that has passed, it pushes a
+signed release commit and `vX.Y.Z` tag together.
 
 ### What the workflow does
 
-The workflow runs CI and the native Linux qualification, builds the `x86_64`
-and `arm64` native archives, pushes the `amd64` and `arm64` image by digest,
-scans and signs it, attaches SBOMs and provenance, and smoke-tests both
-platforms. Only then does it add the container tags (`X.Y.Z`, `X.Y`, `X` and
-`latest`) and create the GitHub release, whose notes are the version's
-changelog section followed by the image digest.
+The workflow runs CI on the tag, which also builds and tests the `x86_64` and
+`arm64` native archives. It then pushes the `amd64` and `arm64` image by digest,
+scans and signs it, attaches SBOMs and provenance, smoke-tests both platforms
+and signs the archives. Only then does it add the container tags (`X.Y.Z`,
+`X.Y`, `X` and `latest`) and create the GitHub release, whose notes are the
+version's changelog section followed by the image digest.
 
 If the run fails before that, fix the workflow on `main` and run **Release**
 from `main` with the tag as input; it rebuilds the tagged source. Never move
@@ -70,9 +68,9 @@ index is tagged.
 ## Repository settings
 
 Protect `main` and `v*` tags, require only the `ci-result` check, which passes
-once every CI job has passed, and keep Actions permissions
-read-only by default. CodeQL runs only when analysed code changes, so it is
-not a required check.
+once every CI job has passed, and keep Actions permissions read-only by default.
+On a pull request, CodeQL runs only when analysed code changes, so it is not a
+required check.
 
 Repository labels are defined in `.github/labels.json`. Preview changes with
 `uv run --locked python -m scripts.sync_labels`; `--apply` makes them match.

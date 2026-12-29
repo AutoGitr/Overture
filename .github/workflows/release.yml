@@ -25,20 +25,13 @@ jobs:
   quality:
     permissions:
       contents: read
+      actions: read
     uses: $/.github/workflows/ci.yml
     with:
       ref: refs/tags/${{ inputs.tag || github.ref_name }}
 
-  native:
-    permissions:
-      contents: read
-      actions: read
-    uses: $/.github/workflows/native.yml
-    with:
-      ref: refs/tags/${{ inputs.tag || github.ref_name }}
-
   publish:
-    needs: [quality, native]
+    needs: quality
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     environment: release

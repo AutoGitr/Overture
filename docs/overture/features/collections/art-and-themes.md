@@ -61,8 +61,7 @@ still takes its OvertureDB background.
 
 ### Which style a chosen poster is
 
-Every chosen poster remembers its style, which exports and **Contribute
-issue** use:
+Every chosen poster remembers its style, which exports and contributions use:
 
 - **Contribute to OvertureDB as**, on the **Poster** tab, sets the style of the
   poster you choose next.
@@ -71,7 +70,7 @@ issue** use:
   one for its collection. Paste its link instead to give it the style set above.
 - Any other poster is **Individual**.
 
-Matte and Overlay posters must be hosted on TMDB, ThePosterDB or Mediux to be
+Matte and Overlay posters must be hosted on TMDB or ThePosterDB to be
 contributed. See the
 [consistent collection posters](/overturedb/contributing/selection-guidelines#consistent-collection-posters)
 guideline.

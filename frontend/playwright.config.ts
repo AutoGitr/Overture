@@ -44,5 +44,12 @@ export default defineConfig({
       fullyParallel: false,
       dependencies: ["chromium", "mobile-chrome"],
     },
+    {
+      name: "mobile-performance",
+      use: { ...devices["Pixel 7"] },
+      testMatch: "performance.spec.ts",
+      fullyParallel: false,
+      dependencies: ["performance"],
+    },
   ],
 });

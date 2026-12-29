@@ -69,7 +69,8 @@ upgrading), formats and regenerates contracts. The Git hook runs the quick part 
 | Lint and format Python                         | `uv run ruff check --fix` and `uv run ruff format`            |
 | Type-check Python                              | `uv run python -m pyright` and `uv run ty check`              |
 | Declared Python dependencies                   | `uv run deptry src`                                           |
-| Backend tests and coverage                     | `uv run python -m pytest`                                     |
+| Backend tests                                  | `uv run python -m pytest -n auto -m "not serial" --cov`       |
+| Speed, memory and concurrency tests            | `uv run python -m pytest -m serial`                           |
 | Frontend checks, in `frontend/`                | `bun run format:fix`, `typecheck`, `lint`, `test:unit`        |
 | End-to-end tests, in `frontend/`               | `bun run test:e2e`, and `test:oidc` for sign-in               |
 | Import rules and bundle budget, in `frontend/` | `bun run lint:deps`, and `bun run check:bundle` after a build |

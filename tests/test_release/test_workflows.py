@@ -51,6 +51,12 @@ def test_each_job_names_its_permissions_and_runs_the_locked_dependencies() -> No
         assert not re.search(r"uv run (?!--locked)", path.read_text()), path.name
 
 
+def test_the_check_a_merge_requires_waits_for_every_ci_job() -> None:
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+    required = jobs.pop("ci-result")["needs"]
+    assert sorted(required) == sorted(jobs)
+
+
 def test_labels_in_templates_and_renovate_exist_in_manifest() -> None:
     labels = json.loads((ROOT / ".github/labels.json").read_text())
     names = {label["name"] for label in labels}

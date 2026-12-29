@@ -65,30 +65,6 @@ if [ "$ci_passed" -eq 0 ] || [ "$unfinished" -ne 0 ]; then
     exit 1
 fi
 
-# The native qualification and capacity checks run only for releases. They
-# run remotely while the local check runs, and must pass before tagging.
-check_run="$(
-    gh run list --workflow release-check.yml --commit "$sha" --status success \
-        --limit 1 --json databaseId --jq '.[0].databaseId // empty'
-)"
-if [ -z "$check_run" ]; then
-    started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    gh workflow run release-check.yml --ref main
-    for _ in $(seq 1 30); do
-        check_run="$(
-            gh run list --workflow release-check.yml --commit "$sha" --limit 1 \
-                --json databaseId,createdAt \
-                --jq ".[] | select(.createdAt >= \"$started\") | .databaseId"
-        )"
-        [ -n "$check_run" ] && break
-        sleep 2
-    done
-    if [ -z "$check_run" ]; then
-        echo "The Release check workflow did not start." >&2
-        exit 1
-    fi
-fi
-
 # The tree was clean, so a failed or interrupted check leaves nothing to keep.
 databases="tests/fixtures/databases/$TAG"
 trap 'git checkout -- .; rm -f "$databases".*.sql' EXIT
@@ -99,11 +75,6 @@ uv run --locked python -m scripts.contracts
 # Later releases test upgrading the database this one writes.
 uv run --locked python -m scripts.release_database
 bash scripts/pre-commit-check.sh
-echo "Waiting for the Release check: $(gh run view "$check_run" --json url --jq .url)"
-if ! gh run watch "$check_run" --exit-status >/dev/null; then
-    echo "The Release check failed; fix main and release again." >&2
-    exit 1
-fi
 trap - EXIT
 
 git add "$databases".*.sql

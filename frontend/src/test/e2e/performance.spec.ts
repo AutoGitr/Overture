@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { epoch, expect, logIn, test } from "./fixtures";
-import { mediaSummary } from "../helpers/fixtures";
+import { mediaItem, mediaSummary } from "../helpers/fixtures";
 
 const TITLES = 10_000;
 /** The longest the page may stop responding; a frame every 50 ms feels instant. */
@@ -62,10 +62,16 @@ test("a large library loads without freezing the page", async ({ page }) => {
   expect(await longestTask(page)).toBeLessThan(LOAD_BUDGET_MS);
 });
 
-test("searching a large library stays responsive", async ({ page }) => {
+test("searching a large library and opening the result stays responsive", async ({ page }) => {
+  const found = mediaItem({ id: TITLES, title: "Movie 09999" });
+  await page.route(`**/api/library/items/${TITLES}`, async (route) =>
+    route.fulfill({ json: found }),
+  );
   await resetLongestTask(page);
   await page.getByLabel("Search sidebar").pressSequentially("Movie 09999", { delay: 20 });
   await expect(page.locator(".sidebar-item")).toHaveCount(1);
+  await page.locator(".sidebar-item").click();
+  await expect(page.getByRole("heading", { name: found.title })).toBeVisible();
   await settle(page);
   expect(await longestTask(page)).toBeLessThan(INTERACTION_BUDGET_MS);
 });

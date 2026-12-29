@@ -31,5 +31,6 @@ description: What is generated, from what, and the command that regenerates it.
   from it and git-ignored, so run it again after a dependency update.
 - **Native archive.** Build it with
   `docker buildx build --platform linux/amd64 --target native-artifact --output type=local,dest=dist .`
-  (or `--platform linux/arm64` for `linux-arm64`). The `native.yml` workflow
-  qualifies both architectures with `packaging/linux/test.sh`.
+  (or `--platform linux/arm64` for `linux-arm64`). CI builds both
+  architectures and tests each on the oldest and newest supported Ubuntu and
+  Debian with `packaging/linux/test.sh`.

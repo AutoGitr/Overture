@@ -38,8 +38,8 @@ this page describes how the parts work.
   `items/`, `collection_policy/` and `storage/`.
 - Features queue and cancel downloads through `DownloadQueue`, which lives in
   memory: what a stop interrupts, the next Assets run finds missing.
-  `DownloadRunner` runs them, uploading collection art through the
-  `CollectionArtPlacer` it declares.
+  `DownloadRunner` runs them, writing a title's files to its folder and sending
+  a collection's to its servers.
 - `repositories/` run queries against the session they are given; they never
   commit.
 - `db/models/` hold the tables, `schemas/` the API contracts and
@@ -106,7 +106,7 @@ Each layer imports only the layers below it, lowest first:
   `raise … from exc`, so nothing above it knows which library was used.
 - Catch only what can be acted on. Anything that is not an expected failure is
   a defect: it is logged with its traceback where the request
-  (`RequestLogging`) or the run (`run_managed_job`) ends, and shown only as an
+  (`RequestLogging`) or the run (`JobSlot`) ends, and shown only as an
   unexpected error.
 - A run goes on past a step that fails by awaiting it through
   `attempt` in `utils/failures.py`. Cancellation always goes through.
@@ -166,7 +166,7 @@ These tests fail when a change costs more or reaches across a layer:
   that feature folders import each other in one direction;
   `frontend/scripts/check-bundle.ts` its download budget, and
   `src/test/e2e/performance.spec.ts` how long a large library may block the
-  page.
+  page, on a computer and a phone.
 
 ## Database migrations
 

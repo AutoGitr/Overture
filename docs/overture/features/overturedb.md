@@ -41,8 +41,8 @@ theme** drafts that a title has no theme music.
 
 Filter **OvertureDB Status** by **Incomplete** to find gaps, then:
 
-- **Contribute issue** on a title, collection or draft opens its GitHub form
-  filled in, and says what the form still needs.
+- The GitHub badge on a title, collection or draft opens its GitHub form filled
+  in, and its tooltip says what the form still needs.
 - **OvertureDB → Export selections** packs drafts, library selections and
   matched collection themes into a ZIP for a
   [bulk contribution](https://github.com/AutoGitr/OvertureDB/issues/new?template=bulk.yml),

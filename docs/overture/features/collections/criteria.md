@@ -73,6 +73,3 @@ smart collection filters on the label; labels refresh on each sync.
 **In the last** counts days back from the moment of testing, as Plex does.
 Plex cannot match an apostrophe exactly, so in a smart collection **is**
 matches text that starts and ends with the value.
-
-Imported smart collections keep their Plex filter until you choose **Replace
-the Plex filter with these criteria**.

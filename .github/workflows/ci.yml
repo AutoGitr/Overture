@@ -95,9 +95,9 @@ jobs:
         env:
           OVERTUREDB_DIR: OvertureDB
           OVERTURE_REQUIRE_SIBLING: "1"
-        run: |
-          uv run --locked python -m pytest -n auto --dist=worksteal -m "not serial" --cov --cov-report= --cov-fail-under=0
-          uv run --locked python -m pytest -m serial --cov --cov-append --cov-report=term-missing --cov-report=html
+        run: >-
+          uv run --locked python -m pytest -n auto --dist=worksteal -m "not serial"
+          --cov --cov-report=term-missing --cov-report=html
 
       - name: Upload coverage report
         if: ${{ !cancelled() }}
@@ -105,9 +105,29 @@ jobs:
         with:
           name: backend-coverage
           path: htmlcov
-          # The second test run writes the report; a failure in the first skips it.
-          if-no-files-found: ignore
           retention-days: 14
+
+  # Budgets measure the code, so these tests run one at a time on their own runner.
+  capacity:
+    permissions:
+      contents: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Install backend dependencies
+        run: uv sync --locked --group dev
+
+      - name: Run the capacity and concurrency tests
+        run: uv run --locked python -m pytest -m serial --durations=0
 
   frontend-checks:
     permissions:
@@ -271,7 +291,9 @@ jobs:
           tags: overture:smoke
           build-args: APT_UPGRADE_DAY=${{ steps.day.outputs.day }}
           cache-from: type=gha,scope=container-smoke
-          cache-to: type=gha,scope=container-smoke,mode=max,ignore-error=true
+          # Only main's cache reaches other branches and releases, and the
+          # repository's cache is too small to keep one for each pull request.
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,scope=container-smoke,mode=max,ignore-error=true' || '' }}
 
       - name: Verify hash generation and literal Compose hash handling
         run: |
@@ -307,6 +329,14 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
 
+  native:
+    permissions:
+      contents: read
+      actions: read
+    uses: $/.github/workflows/native.yml
+    with:
+      ref: ${{ inputs.ref }}
+
   # The one check a merge requires: every job above passed.
   ci-result:
     permissions: {}
@@ -315,10 +345,12 @@ jobs:
     needs:
       - dockerfile-lint
       - backend-checks
+      - capacity
       - frontend-checks
       - contract-checks
       - frontend-e2e
       - container-smoke
+      - native
     if: ${{ always() }}
     steps:
       - name: Fail unless every job passed

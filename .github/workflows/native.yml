@@ -1,17 +1,13 @@
 name: Native Linux qualification
 
-# Qualifies packaging changes, and every release before and after it is tagged.
+# Called by CI. A release publishes the archives its own CI run built and tested.
 on:
-  pull_request:
-    paths:
-      - packaging/linux/**
-      - .github/workflows/native.yml
   workflow_call:
     inputs:
       ref:
+        description: Git ref to build
         required: false
         type: string
-  workflow_dispatch:
 
 jobs:
   build:
@@ -32,18 +28,17 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build the self-contained archive
         env:
-          ARCH: ${{ matrix.arch }}
           PLATFORM: ${{ matrix.platform }}
         run: |
           docker buildx build --platform "$PLATFORM" --target native-artifact \
-            --output type=local,dest=dist --provenance=false \
-            --cache-from type=gha,scope="native-$ARCH" \
-            --cache-to type=gha,scope="native-$ARCH",mode=max,ignore-error=true .
+            --output type=local,dest=dist --provenance=false .
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-archive-${{ matrix.arch }}
           path: dist/
           if-no-files-found: error
+          # As long as a release may wait for approval before it publishes them.
+          retention-days: 30
 
   systemd:
     permissions:

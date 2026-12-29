@@ -85,7 +85,7 @@ if [ -d "$OVERTUREDB_DIR/schema" ]; then
     echo "=== Checking the OvertureDB Contract Copy ==="
     uv run python -m scripts.catalog_contract "$OVERTUREDB_DIR" --check
 else
-    echo "No OvertureDB checkout at $OVERTUREDB_DIR; skipping the contract drift check."
+    echo "No OvertureDB checkout at $OVERTUREDB_DIR; skipping the contract check, which CI runs."
 fi
 
 if [ "$BACKEND_CHANGED" = true ]; then
@@ -155,8 +155,8 @@ fi
 if [ "$BACKEND_CHANGED" = true ]; then
     echo "=== Running Backend Tests ==="
     uv run python -m scripts.provider_specs
-    uv run python -m pytest -n auto --dist=worksteal -m "not serial" --cov --cov-report= --cov-fail-under=0
-    uv run python -m pytest -m serial --cov --cov-append
+    uv run python -m pytest -n auto --dist=worksteal -m "not serial" --cov
+    uv run python -m pytest -m serial
 fi
 
 if [ "$FRONTEND_CHANGED" = true ]; then

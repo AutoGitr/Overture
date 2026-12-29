@@ -1,7 +1,6 @@
 """Sustained concurrency checks for shared runtime resources."""
 
 lazy import asyncio
-lazy import os
 lazy import sqlite3
 lazy import time
 lazy from pathlib import Path
@@ -32,17 +31,12 @@ lazy from tests.helpers.runtime_helpers import (
 pytestmark = pytest.mark.serial
 
 
-def _rounds(default: int) -> int:
-    rounds = int(os.environ.get("OVERTURE_SOAK_ROUNDS", default))
-    if rounds < 1:
-        raise ValueError("OVERTURE_SOAK_ROUNDS must be positive")
-    return rounds
+ROUNDS = 250
 
 
 async def test_concurrent_writes_reads_and_live_backups_remain_consistent(
     tmp_path: Path,
 ) -> None:
-    rounds = _rounds(25)
     workers = 8
     db_path = tmp_path / "overture.db"
     engine = configure_sqlite(create_async_engine(f"sqlite+aiosqlite:///{db_path}"))
@@ -60,7 +54,7 @@ async def test_concurrent_writes_reads_and_live_backups_remain_consistent(
     observed_counts: list[int] = []
 
     async def write(worker: int) -> None:
-        for iteration in range(rounds):
+        for iteration in range(ROUNDS):
             async with database.write_session() as session:
                 session.add(
                     served_item(
@@ -103,7 +97,7 @@ async def test_concurrent_writes_reads_and_live_backups_remain_consistent(
             final_count = (
                 await session.exec(select(func.count()).select_from(MediaItem))
             ).one()
-        assert final_count == workers * rounds
+        assert final_count == workers * ROUNDS
         assert observed_counts == sorted(observed_counts)
         assert time.perf_counter() - started <= 20
 
@@ -122,7 +116,7 @@ async def test_concurrent_writes_reads_and_live_backups_remain_consistent(
 async def test_managed_jobs_release_their_slots_through_repeated_cancellation(
     database: Database,
 ) -> None:
-    for _ in range(_rounds(50)):
+    for _ in range(ROUNDS):
         publisher = RecordingPublisher()
         slot = JobSlot(JobKind.SYNC, publisher, database=database)
         running = asyncio.Event()
@@ -170,13 +164,12 @@ async def test_broadcast_and_reconnect_soak_drops_only_failed_clients() -> None:
     for client in clients:
         await join(manager, cast("ClientConnection", client))
 
-    broadcasts = _rounds(100)
-    for sequence in range(broadcasts):
+    for sequence in range(ROUNDS):
         manager.publish("job", job_payload("sync.progress", {"done": sequence}))
         await asyncio.sleep(0)
 
     healthy = [client for client in clients if client.fail_after is None]
-    assert all(len(client.messages) == broadcasts + 1 for client in healthy)
+    assert all(len(client.messages) == ROUNDS + 1 for client in healthy)
     assert all(len(client.messages) == 5 for client in clients if client.fail_after)
 
     reconnected = _Client()
