@@ -39,6 +39,39 @@ def _boxsets(server: MediaBrowser, *boxsets: dict[str, Any], **members: Any) -> 
     server.routes["/Items"] = listed
 
 
+def _editable_members(
+    server: MediaBrowser, *held: str, undone: int = 0, unlisted: str = ""
+) -> list[str]:
+    """Have the server hold *held* in one BoxSet and take changes of its members.
+
+    It undoes the first *undone* removals, and never lists *unlisted*. Returns
+    the members, as they stand.
+    """
+    members = list(held)
+    undoing = iter(range(undone))
+
+    def change(request: httpx2.Request) -> httpx2.Response:
+        ids = query(request)["ids"].split(",")
+        if request.method == "POST":
+            members.extend(key for key in ids if key not in {*members, unlisted})
+        elif next(undoing, None) is None:
+            members[:] = [key for key in members if key not in ids]
+        return httpx2.Response(204)
+
+    _boxsets(server, box=members)
+    server.routes[_MEMBERS] = change
+    return members
+
+
+def _member_writes(server: MediaBrowser) -> list[tuple[str, str]]:
+    """The method and members of each membership write sent."""
+    return [
+        (request.method, query(request)["ids"])
+        for request in server.requests
+        if server.path(request) == _MEMBERS
+    ]
+
+
 async def test_boxsets_are_listed_with_their_folder_and_members(
     media_browser: MediaBrowser,
 ) -> None:
@@ -157,28 +190,57 @@ async def test_members_change_by_what_differs(
     added: int,
     removed: int,
 ) -> None:
-    _boxsets(media_browser, box=["m1", "m2"])
-    media_browser.routes[_MEMBERS] = answer(status=204)
+    _editable_members(media_browser, "m1", "m2")
 
     write = await media_browser.provider.collections.set_members(
         "box", ["m2", "m3"], order=CollectionOrder.TITLE_ASC, append=append
     )
 
     assert (write.added, write.removed) == (added, removed)
-    assert [
-        (request.method, query(request)["ids"])
-        for request in media_browser.requests
-        if media_browser.path(request) == _MEMBERS
-    ] == writes
+    assert _member_writes(media_browser) == writes
+
+
+async def test_a_member_change_the_server_undoes_is_written_again(
+    media_browser: MediaBrowser,
+) -> None:
+    members = _editable_members(media_browser, "m1", "m2", undone=1)
+
+    write = await media_browser.provider.collections.set_members(
+        "box", ["m2", "m3"], order=CollectionOrder.TITLE_ASC
+    )
+
+    assert members == ["m2", "m3"]
+    # What was undone is sent again, and counted once.
+    assert _member_writes(media_browser) == [
+        ("POST", "m3"),
+        ("DELETE", "m1"),
+        ("DELETE", "m1"),
+    ]
+    assert (write.added, write.removed) == (1, 1)
+
+
+async def test_a_member_the_server_never_lists_is_not_sent_forever(
+    media_browser: MediaBrowser,
+) -> None:
+    _editable_members(media_browser, "m1", unlisted="m2")
+
+    await media_browser.provider.collections.set_members(
+        "box", ["m1", "m2"], order=CollectionOrder.TITLE_ASC
+    )
+
+    assert _member_writes(media_browser) == [("POST", "m2")] * 3
 
 
 async def test_many_members_go_in_several_requests_each_sent_again_on_failure(
     media_browser: MediaBrowser,
 ) -> None:
-    _boxsets(media_browser, box=[])
+    _editable_members(media_browser)
+    change = media_browser.routes[_MEMBERS]
     ids = [f"{index:032x}" for index in range(450)]
-    answers = [503, 204, 204, 204]
-    media_browser.routes[_MEMBERS] = lambda _: httpx2.Response(answers.pop(0))
+    failures = [httpx2.Response(503)]
+    media_browser.routes[_MEMBERS] = lambda request: (
+        failures.pop() if failures else change(request)
+    )
 
     await media_browser.provider.collections.set_members(
         "box", ids, order=CollectionOrder.TITLE_ASC
@@ -200,15 +262,17 @@ async def test_a_refresh_emby_starts_does_not_undo_the_texts_written_after_it(
     emby: MediaBrowser,
 ) -> None:
     boxset = {"Id": "box", "Overview": "", "LockData": True, "Etag": "0"}
+    members: list[str] = []
     refreshes: list[dict[str, str | bool]] = []
 
-    def membership(_: httpx2.Request) -> httpx2.Response:
+    def membership(request: httpx2.Request) -> httpx2.Response:
+        members.append(query(request)["ids"])
         refreshes.append({"Overview": boxset["Overview"]})
         return httpx2.Response(200, json={"Id": "box"})
 
     def read(request: httpx2.Request) -> httpx2.Response:
         if "parentId" in query(request):
-            return items({"Id": "m1"})(request)
+            return items(*({"Id": key} for key in members))(request)
         answered = items(dict(boxset))(request)
         # A refresh saves the texts it began with, a while after its start.
         if refreshes:

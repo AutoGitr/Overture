@@ -31,6 +31,9 @@ lazy from overture.utils.time import parse_utc_datetime
 #: the 8 KiB request line Kestrel accepts by default; more fail with 414.
 MEMBER_BATCH = 200
 
+#: How often a membership change is written before what the server holds stands.
+_WRITE_ROUNDS = 3
+
 
 class JellyfinCollections(ServerCollections):
     """BoxSets, which the server keeps outside its libraries.
@@ -147,12 +150,30 @@ class JellyfinCollections(ServerCollections):
         order: CollectionOrder,
         append: bool = False,
     ) -> MemberWrite:
-        """Apply only additions and removals to a BoxSet."""
-        change = MemberChange.between(
+        """Apply only additions and removals to a BoxSet, until it holds them.
+
+        A library scan or a refresh saves the whole BoxSet as it was when the
+        server read it, which undoes a change made meanwhile. The members are
+        read back, and what was undone is written again. A few rounds are
+        enough, and end for a member the server never lists.
+        """
+        change = remaining = MemberChange.between(
             await self.member_ids(server_collection_id), server_item_ids, append=append
         )
-        await self._change_members("POST", server_collection_id, change.additions)
-        await self._change_members("DELETE", server_collection_id, change.removals)
+        for _ in range(_WRITE_ROUNDS):
+            if not remaining.additions and not remaining.removals:
+                break
+            await self._change_members(
+                "POST", server_collection_id, remaining.additions
+            )
+            await self._change_members(
+                "DELETE", server_collection_id, remaining.removals
+            )
+            remaining = MemberChange.between(
+                await self.member_ids(server_collection_id),
+                server_item_ids,
+                append=append,
+            )
         return change.write
 
     async def _change_members(

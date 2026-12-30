@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 🐛 Bug fixes
+
+- **Collections:** A title that a sync adds to or takes out of a collection on Jellyfin or Emby stays so when the server scans its libraries at the same time. Jellyfin could undo the change until the next sync.
+
 ## 0.10.0 - 2026-12-29
 
 ### 🚨 Breaking Changes
