@@ -167,6 +167,12 @@ class Listed:
     async def list_all(self) -> list[ServerCollection]:
         return self._server.listed
 
+    async def exists(self, server_collection_id: str) -> bool:
+        self._server.asked.append(server_collection_id)
+        if self._server.failing:
+            raise MediaServerError("Plex is not answering")
+        return server_collection_id in self._server.unlisted
+
 
 class Down(Listed):
     """The collections of a server that does not answer."""
@@ -183,6 +189,12 @@ class Server:
 
     def __init__(self, *collections: ServerCollection) -> None:
         self.listed = list(collections)
+        #: Collections it holds and leaves out of its list.
+        self.unlisted: set[str] = set()
+        #: The collections it was asked about one by one.
+        self.asked: list[str] = []
+        #: Whether it stops answering once it has listed them.
+        self.failing = False
         #: The fingerprint of the image at each URL; one missing is unreadable.
         self.images: dict[str, str] = {}
         self.collections = Listed(self)
@@ -1010,6 +1022,72 @@ async def test_a_server_that_cannot_list_its_collections_keeps_them(
     assert terminal.status is LifecycleStatus.COMPLETED
     assert terminal.model_dump(mode="json")["log_targets"]["Error"] == 1
     assert set(await _rows(database)) == {"loose"}
+
+
+async def test_only_a_collection_its_server_says_is_gone_is_forgotten(
+    *, run: RunSync, database: Database
+) -> None:
+    await _seed_movies(database)
+    server = Server(*(_collection(name, "m0") for name in ("mine", "loose", "deleted")))
+    await run(server)
+    mine = (await _rows(database))["mine"]
+    async with database.write_session() as session:
+        session.add(managing_rule(mine.id or 0))
+
+    # A server still starting lists none of what it holds.
+    server.listed, server.unlisted = [], {"mine", "loose"}
+    probe = await run(server)
+
+    assert set(await _rows(database)) == {"mine", "loose"}
+    assert (await _rows(database))["mine"].child_count == 1
+    assert len(_logged(probe, JobOutcome.REMOVED)) == 1
+
+
+async def test_a_server_that_stops_answering_after_its_list_keeps_its_collections(
+    *, run: RunSync, database: Database
+) -> None:
+    await _seed_movies(database)
+    server = Server(_collection("one", "m0"), _collection("two", "m0"))
+    await run(server)
+
+    server.listed, server.failing = [], True
+    probe = await run(server)
+
+    assert set(await _rows(database)) == {"one", "two"}
+    # Each question waits for its retries, so the first failure is the last.
+    assert len(server.asked) == 1
+    [failed] = _logged(probe, JobOutcome.ERROR)
+    assert failed.reason == "Plex is not answering"
+
+
+@pytest.mark.parametrize("provider_type", [JellyfinProvider, EmbyProvider])
+async def test_a_boxset_left_out_of_the_list_stays_while_its_server_finds_it(
+    provider_type: type[JellyfinProvider],
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    run: RunSync,
+    app_config: Settings,
+    database: Database,
+) -> None:
+    await _seed_movies(database)
+    provider = provider_type(
+        server=server_of(app_config, provider_type.server_type),
+        server_id=TEST_SERVER_ID,
+        app_config=app_config,
+    )
+    listed = [_collection(name, "m0") for name in ("held", "deleted")]
+    provider.collections = BoxSets(provider.api, listed)
+    await run(provider)
+    assert set(await _rows(database)) == {"held", "deleted"}
+
+    async def find(item_id: str) -> dict[str, str] | None:
+        return {"Id": item_id} if item_id == "held" else None
+
+    monkeypatch.setattr(provider.api, "find", find)
+    listed.clear()
+    await run(provider)
+
+    assert set(await _rows(database)) == {"held"}
 
 
 async def test_a_sync_of_one_server_keeps_the_members_another_servers_copy_holds(

@@ -5,6 +5,9 @@
 ### 🐛 Bug fixes
 
 - **Collections:** A title that a sync adds to or takes out of a collection on Jellyfin or Emby stays so when the server scans its libraries at the same time. Jellyfin could undo the change until the next sync.
+- **Collections:** A sync keeps the collections Plex, Jellyfin or Emby leaves out of its list, as it can while it starts, unless the server says it does not hold them. It took them for deleted.
+- **Collections:** A group's separator takes over an empty Plex collection of its title that Overture does not manage, such as its own from before. Its sync failed with "One of its libraries already has a collection titled ...".
+- **Operations:** The popup keeps up with a fast run. It drew every log line one by one, so a Renamer scan, sync, assets run or audit looked several times slower than it was unless its lines were hidden, and the time stood still or counted on after the run had ended. A finished run now shows the time it took on the server.
 
 ## 0.10.0 - 2026-12-29
 

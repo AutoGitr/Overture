@@ -4,7 +4,7 @@ import { reportUnauthorized } from "../rest/transport";
 import { realtimeConnectionState } from "../stores/realtimeConnectionState.svelte";
 import { errorMessage } from "../utils/errors";
 import { loadRealtimeSnapshot } from "./bootstrap";
-import { isServerMessage } from "./events";
+import { isServerMessage, type LiveEvent } from "./events";
 import { realtimeStream } from "./stream";
 
 const MIN_RECONNECT_DELAY = 1000;
@@ -13,6 +13,11 @@ const IDLE_TIMEOUT = 45_000;
 const FALLBACK_INTERVAL = 5000;
 /** How long a new connection may take to bring its snapshot. */
 const SNAPSHOT_TIMEOUT = 15_000;
+/**
+ * The least time between two updates of the page. A run reports every target
+ * it is done with, far faster than a page can draw them one by one.
+ */
+const APPLY_INTERVAL = 100;
 
 class RealtimeTransport {
   private socket: WebSocket | null = null;
@@ -22,6 +27,10 @@ class RealtimeTransport {
   private reconnectId: ReturnType<typeof setTimeout> | null = null;
   private snapshotController: AbortController | null = null;
   private lastMessage = 0;
+  /** Events received and not applied yet, in order. */
+  private pending: LiveEvent[] = [];
+  private appliedAt = -Infinity;
+  private applyId: ReturnType<typeof setTimeout> | null = null;
   private running = false;
 
   connect(): void {
@@ -50,16 +59,18 @@ class RealtimeTransport {
         if (!isServerMessage(message)) return;
         this.lastMessage = Date.now();
         if (message.event === "ping") return;
-        if (message.event === "realtime.snapshot") this.applySnapshot(message.data);
-        else realtimeStream.applyEvent(message);
+        if (message.event === "realtime.snapshot") {
+          this.applyPending();
+          this.applySnapshot(message.data);
+        } else this.receive(message);
       } catch {
-        realtimeConnectionState.error = "Could not read a live update. Reconnecting...";
-        socket.close();
+        this.rejectUpdate();
       }
     });
 
     socket.addEventListener("close", (event: CloseEvent) => {
       if (this.socket !== socket) return;
+      this.applyPending();
       this.socket = null;
       this.stopTimeout();
       realtimeConnectionState.connected = false;
@@ -87,6 +98,8 @@ class RealtimeTransport {
     this.snapshotController?.abort();
     this.snapshotController = null;
     this.reconnectDelay = MIN_RECONNECT_DELAY;
+    this.takePending();
+    this.appliedAt = -Infinity;
     realtimeStream.reset();
     realtimeConnectionState.reset();
   }
@@ -123,6 +136,43 @@ class RealtimeTransport {
         realtimeConnectionState.refreshing = false;
       }
     }
+  }
+
+  /**
+   * Apply an event at once when the page has been still, and otherwise with
+   * those that follow it, so a burst is drawn in a few steps. The time is
+   * checked on every event too, as a burst or a hidden tab holds timers back.
+   */
+  private receive(event: LiveEvent): void {
+    this.pending.push(event);
+    if (performance.now() - this.appliedAt >= APPLY_INTERVAL) this.applyPending();
+    else this.applyId ??= setTimeout(() => this.applyPending(), APPLY_INTERVAL);
+  }
+
+  /** Apply the events that wait, which the page then draws together. */
+  private applyPending(): void {
+    const events = this.takePending();
+    if (events.length === 0) return;
+    this.appliedAt = performance.now();
+    try {
+      for (const event of events) realtimeStream.applyEvent(event);
+    } catch {
+      this.rejectUpdate();
+    }
+  }
+
+  private takePending(): LiveEvent[] {
+    if (this.applyId) clearTimeout(this.applyId);
+    this.applyId = null;
+    const events = this.pending;
+    this.pending = [];
+    return events;
+  }
+
+  /** Start over from a new snapshot after an update that could not be read. */
+  private rejectUpdate(): void {
+    realtimeConnectionState.error = "Could not read a live update. Reconnecting...";
+    this.socket?.close();
   }
 
   /** Follow the server from the snapshot that starts every connection. */

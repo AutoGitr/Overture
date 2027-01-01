@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { epoch, expect, logIn, test } from "./fixtures";
-import { mediaItem, mediaSummary } from "../helpers/fixtures";
+import { logEntry, mediaItem, mediaSummary, renamerEvent } from "../helpers/fixtures";
 
 const TITLES = 10_000;
 /** The longest the page may stop responding; a frame every 50 ms feels instant. */
@@ -102,4 +102,35 @@ test("choosing from a dropdown keeps a large library responsive", async ({ page 
   await page.getByRole("option").nth(1).click();
   await settle(page);
   expect(await longestTask(page)).toBeLessThan(INTERACTION_BUDGET_MS);
+});
+
+test("a fast run is shown as it happens, with every line of its log", async ({
+  page,
+  realtime,
+}) => {
+  const TARGETS = 5000;
+  const run = (done: number) =>
+    realtime.emit({
+      epoch,
+      sequence: done + 1,
+      event: "job",
+      data: renamerEvent("progress", {
+        done,
+        total: TARGETS,
+        log: done ? logEntry("Checked", `Movie ${done}`, "no issues found") : null,
+        log_outcomes: { Checked: done },
+        log_targets: { Checked: done },
+      }),
+    });
+  run(0);
+  await page.getByRole("button", { name: "Assets", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Operations", exact: true });
+  await dialog.getByRole("tab", { name: "Renamer" }).click();
+  await expect(dialog.getByRole("log")).toBeVisible();
+
+  const started = Date.now();
+  for (let done = 1; done <= TARGETS; done += 1) run(done);
+  await expect(dialog.getByText(`Movie ${TARGETS}`, { exact: true })).toBeVisible();
+
+  expect(Date.now() - started).toBeLessThan(BURST_BUDGET_MS);
 });

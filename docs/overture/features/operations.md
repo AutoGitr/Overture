@@ -41,7 +41,9 @@ a group runs its set and syncs its collections. Only Sync changes collections
 on the servers: see [Saving and syncing](collections/index.md#saving-and-syncing).
 
 With several servers, one that does not answer gets an **Error** line and
-keeps its titles and collections as they were; the others sync as usual.
+keeps its titles and collections as they were; the others sync as usual. A
+collection missing from a server's list, as while the server starts, counts as
+gone only once the server says it does not hold it.
 
 ## Assets
 

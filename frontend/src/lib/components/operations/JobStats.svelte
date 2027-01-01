@@ -40,17 +40,12 @@
     stats: JobStat[];
   } = $props();
 
-  // The shown time never runs backwards: a finished_at stamped a little
-  // before the live clock read it keeps what was already counted. Not state:
-  // only the derived below reads and raises it, once per run.
-  let counted: { run: string | null; seconds: number } = { run: null, seconds: 0 };
-  let elapsed = $derived.by(() => {
-    if (!job.started_at) return "-";
-    if (counted.run !== job.started_at) counted = { run: job.started_at, seconds: 0 };
-    const seconds = elapsedSeconds(job.started_at, job.finished_at || serverClock.now);
-    counted.seconds = Math.max(counted.seconds, seconds);
-    return formatDuration(counted.seconds);
-  });
+  // A finished run took what the server says it did, whatever was shown live.
+  let elapsed = $derived(
+    job.started_at
+      ? formatDuration(elapsedSeconds(job.started_at, job.finished_at ?? serverClock.now))
+      : "-",
+  );
 </script>
 
 <!-- Each figure sits under its label and keeps room for as many digits as

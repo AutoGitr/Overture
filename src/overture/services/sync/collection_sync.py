@@ -365,22 +365,30 @@ class CollectionSync:
         seen: set[CopyKey],
         library_ids: list[str] | None,
     ) -> None:
-        """Forget managed copies missing from synced servers and drop unmanaged rows."""
+        """Forget managed copies gone from synced servers and drop unmanaged rows."""
         async with self._database.read_session() as session:
-            rows = {
-                row.id: (row, missing)
+            rows = [
+                row
                 for row in await CollectionRepository(session).list_all()
-                if row.id is not None
-                and (
-                    missing := [
-                        copy
-                        for copy in row.placed
-                        if copy.server_id in by_server and CopyKey.of(copy) not in seen
-                    ]
-                )
-                and (not library_ids or set(row.library_ids) & set(library_ids))
-            }
-        for collection_id, (row, missing) in rows.items():
+                if not library_ids or set(row.library_ids) & set(library_ids)
+            ]
+        unlisted = [
+            copy for row in rows for copy in row.placed if CopyKey.of(copy) not in seen
+        ]
+        gone = {
+            stored_id(copy)
+            for provider in by_server.values()
+            for copy in await _gone(
+                job,
+                provider,
+                [copy for copy in unlisted if copy.server_id == provider.server_id],
+            )
+        }
+        for row in rows:
+            missing = [copy for copy in row.placed if copy.id in gone]
+            if not missing:
+                continue
+            collection_id = stored_id(row)
             async with (
                 self._asset_locks.acquire(collection_lock(collection_id)),
                 self._database.write_session() as session,
@@ -583,6 +591,31 @@ async def _list_copies(
             finished=False,
         )
     return listed, answered
+
+
+async def _gone(
+    job: ManagedJob, provider: Provider, unlisted: Sequence[CollectionCopy]
+) -> list[CollectionCopy]:
+    """The copies a server left out of its list that it says it does not hold.
+
+    A server still starting can list only some of its collections, or none, so
+    it is asked about each one. When it stops answering, none counts as gone.
+    """
+    try:
+        return [
+            copy
+            for copy in unlisted
+            if not await provider.collections.exists(copy.held_id)
+        ]
+    except MediaServerError as exc:
+        await job.report(
+            JobOutcome.ERROR,
+            provider.server.title,
+            str(exc),
+            finished=False,
+            server=log_server(provider),
+        )
+        return []
 
 
 def _store_choices(row: MediaCollection, collection: ServerCollection) -> None:

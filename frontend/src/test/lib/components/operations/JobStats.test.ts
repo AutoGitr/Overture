@@ -62,7 +62,7 @@ describe("JobStats", () => {
     expect(screen.queryByText("time")).toBeNull();
   });
 
-  it("keeps the counted time when finished_at is behind the live clock", async () => {
+  it("shows how long the server says a finished run took, whatever it counted live", async () => {
     vi.useFakeTimers({ toFake: ["performance"] });
     serverClock.restart("2026-06-02T10:00:10Z");
     const job: JobProgressView = {
@@ -84,8 +84,8 @@ describe("JobStats", () => {
       stats: [],
     });
 
-    expect(screen.getByText("10s")).toBeInTheDocument();
-    expect(screen.queryByText("8s")).not.toBeInTheDocument();
+    expect(screen.getByText("8s")).toBeInTheDocument();
+    expect(screen.queryByText("10s")).not.toBeInTheDocument();
   });
 
   it("shows no time for a run that has not started", () => {

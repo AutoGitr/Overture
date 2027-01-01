@@ -34,6 +34,13 @@ lazy from overture.services.collections.sync_outcome import SyncOutcome
 _NOTHING = FilterGroup()
 
 
+def _takes_over(row: MediaCollection) -> bool:
+    """Whether a separator of its title can make *row* its own, losing nothing."""
+    return (
+        row.rule is None and row.kind is CollectionKind.REGULAR and row.child_count == 0
+    )
+
+
 class CollectionSeparators:
     """Keep a group's separator as its setting and collections say.
 
@@ -104,6 +111,9 @@ class CollectionSeparators:
     async def refuse_taken(self, session: AsyncSession, group: CollectionGroup) -> None:
         """Refuse a separator whose title a collection in its libraries already has.
 
+        An empty one Overture does not manage is what a separator is on the
+        server, such as one a library sync listed, so its sync takes it over.
+
         Raises:
             ConflictError: When the group's name is taken.
         """
@@ -116,7 +126,7 @@ class CollectionSeparators:
             [
                 row
                 for row in await repo.list_all()
-                if row.kind is not CollectionKind.SEPARATOR
+                if row.kind is not CollectionKind.SEPARATOR and not _takes_over(row)
             ],
         )
 

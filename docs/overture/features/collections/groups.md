@@ -52,6 +52,10 @@ sorts as `Sagas Matrix`. The separator follows its group: renaming the group
 renames it, and turning it off or deleting the group removes it. It is not
 listed among the collections.
 
+An empty collection under **Unmanaged** with the group's name becomes the
+separator. Any other collection with that name in the group's Plex libraries
+stops the separator: rename or delete it, or rename the group.
+
 ## Deleting a group
 
 **Delete group** asks what happens to its collections: move them to another

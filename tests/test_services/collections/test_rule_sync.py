@@ -45,6 +45,7 @@ lazy from overture.utils.errors import (
     NotFoundError,
     UpstreamError,
 )
+lazy from overture.utils.time import local_now
 lazy from tests.helpers.collection_fakes import (
     FakeArrClient,
     Manager,
@@ -602,6 +603,7 @@ async def test_a_day_starts_when_it_does_on_overtures_clock(
         "overture.utils.time.utc_now",
         lambda: datetime(2026, 12, 31, 15, 30, tzinfo=UTC),
     )
+    monkeypatch.setattr("overture.services.collections.rule_sync.local_now", local_now)
     async with manager.database.write_session() as session:
         copies = await session.exec(
             select(MediaItemCopy).order_by(col(MediaItemCopy.server_item_id))

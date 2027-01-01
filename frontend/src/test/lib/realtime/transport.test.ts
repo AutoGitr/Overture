@@ -214,6 +214,94 @@ describe("realtimeTransport", () => {
     expect(loggedLines(syncState.log)).toEqual([logEntry("Added", "Fresh", "new")]);
   });
 
+  it("draws a burst in steps, its first event at once and the rest together", async () => {
+    vi.useFakeTimers();
+    const transport = await loadTransport();
+    transport.connect();
+    const socket = FakeWebSocket.instances[0]!;
+    socket.receive(snapshot());
+    await vi.advanceTimersByTimeAsync(1000);
+    const apply = vi.spyOn(syncState, "apply");
+
+    for (let done = 1; done <= 50; done++) socket.receive(progress(done, { done, total: 50 }));
+    expect(syncState.done).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(100);
+    expect(syncState.done).toBe(50);
+    expect(apply).toHaveBeenCalledTimes(50);
+
+    // The page has been still since, so the next one does not wait.
+    await vi.advanceTimersByTimeAsync(100);
+    socket.receive(progress(51, { done: 51, total: 51 }));
+    expect(syncState.done).toBe(51);
+  });
+
+  it("applies what waits with the next event when its timer is held back", async () => {
+    vi.useFakeTimers({ toFake: ["performance", "setTimeout"] });
+    const transport = await loadTransport();
+    transport.connect();
+    const socket = FakeWebSocket.instances[0]!;
+    socket.receive(snapshot());
+    socket.receive(progress(1, { done: 1, total: 3 }));
+    socket.receive(progress(2, { done: 2, total: 3 }));
+    expect(syncState.done).toBe(1);
+
+    const now = performance.now();
+    vi.spyOn(performance, "now").mockReturnValue(now + 100);
+    socket.receive(progress(3, { done: 3, total: 3 }));
+
+    expect(syncState.done).toBe(3);
+  });
+
+  it("applies what waits before a snapshot or the end of its connection", async () => {
+    vi.useFakeTimers();
+    const transport = await loadTransport();
+    transport.connect();
+    const socket = FakeWebSocket.instances[0]!;
+    socket.receive(snapshot());
+    const lines = ["First", "Second", "Third"].map((name) => logEntry("Added", name, "new"));
+    const event = (sequence: number) =>
+      progress(sequence, {
+        done: sequence,
+        total: 3,
+        log: lines[sequence - 1]!,
+        log_outcomes: { Added: sequence },
+      });
+    socket.receive(event(1));
+    socket.receive(event(2));
+
+    socket.receive(
+      snapshot({
+        sequence: 2,
+        jobs: [
+          syncEvent("progress", { done: 2, total: 3, log: lines[1]!, log_outcomes: { Added: 2 } }),
+        ],
+      }),
+    );
+    expect(loggedLines(syncState.log)).toEqual(lines.slice(0, 2));
+
+    socket.receive(event(3));
+    socket.close();
+    expect(loggedLines(syncState.log)).toEqual(lines);
+  });
+
+  it("reconnects for a fresh snapshot when an update cannot be applied", async () => {
+    vi.useFakeTimers();
+    const transport = await loadTransport();
+    transport.connect();
+    const socket = FakeWebSocket.instances[0]!;
+    socket.receive(snapshot());
+    vi.spyOn(syncState, "apply").mockImplementationOnce(() => {
+      throw new TypeError("unreadable");
+    });
+
+    socket.receive(progress(1, { done: 1, total: 2 }));
+
+    expect(realtimeConnectionState.error).toContain("Could not read a live update");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+  });
+
   it("ignores malformed envelopes", async () => {
     const transport = await loadTransport();
     transport.connect();
@@ -226,6 +314,7 @@ describe("realtimeTransport", () => {
   });
 
   it("replaces projected state when the backend epoch changes", async () => {
+    vi.useFakeTimers();
     const transport = await loadTransport();
     transport.connect();
     const socket = FakeWebSocket.instances[0]!;
@@ -236,6 +325,7 @@ describe("realtimeTransport", () => {
     socket.receive(
       progress(1, { done: 2, total: 2, log: logEntry("Added", "New", "new") }, "epoch-2"),
     );
+    await vi.advanceTimersByTimeAsync(100);
 
     expect(syncState.done).toBe(2);
     expect(loggedLines(syncState.log)).toEqual([logEntry("Added", "New", "new")]);

@@ -5,6 +5,7 @@ lazy import asyncio
 lazy import pytest
 
 lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import (
     ArtType,
     CollectionKind,
@@ -27,6 +28,7 @@ lazy from tests.helpers.collection_fakes import (
 )
 lazy from tests.helpers.collection_helpers import (
     copy_id,
+    server_copy,
 )
 lazy from tests.helpers.collection_workflows import (
     create,
@@ -35,11 +37,13 @@ lazy from tests.helpers.collection_workflows import (
     edit,
     errors,
     group_sync,
+    rewriting,
     run_bulk,
     save_group,
     save_settings,
     separators,
     stored,
+    unmanage,
 )
 lazy from tests.helpers.sync_helpers import RecordedReport
 lazy from tests.helpers.waits import HANG_GUARD, waits_for
@@ -295,6 +299,57 @@ async def test_a_separators_copy_made_on_the_server_before_is_taken_and_kept(
         assert not errors(report)
 
     assert manager.provider.created == ["Saga"]
+
+
+@pytest.mark.parametrize("remembered", [True, False])
+async def test_a_separator_takes_over_its_copy_a_server_sync_listed_as_unmanaged(
+    manager: Manager, *, remembered: bool
+) -> None:
+    """As after a Plex still starting left it out of a listing, or a new database."""
+    await create(manager)
+    await save_group(manager, "Films", separator=True)
+    await group_sync(manager, "Films")
+    [separator] = await separators(manager)
+    identity, held = stored_id(separator), copy_id(separator)
+    async with manager.database.write_session() as session:
+        repo = CollectionRepository(session)
+        if remembered:
+            await repo.forget_copies(identity, {stored_id(c) for c in separator.copies})
+        else:
+            await repo.delete_ids([identity])
+        session.add(
+            MediaCollection(
+                title="Films", copies=[server_copy("1:movies", held, criteria=None)]
+            )
+        )
+
+    report, _ = await group_sync(manager, "Films")
+
+    assert not errors(report)
+    [kept] = await separators(manager)
+    assert copy_id(kept) == held
+    assert (stored_id(kept) == identity) or not remembered
+    assert manager.provider.created == ["Saga", "Films"]
+    async with manager.database.read_session() as session:
+        listed = await CollectionRepository(session).list_all()
+    assert sorted(row.title for row in listed) == ["Films", "Saga"]
+
+
+@pytest.mark.parametrize(
+    "holding", [{"child_count": 1}, {"kind": CollectionKind.SMART}]
+)
+async def test_a_separator_leaves_a_collection_someone_uses(
+    manager: Manager, holding: dict[str, object]
+) -> None:
+    await create(manager)
+    await save_group(manager, "Films", separator=True)
+    theirs = await created(manager, title="Sagas", group="Other")
+    await unmanage(manager, theirs.id)
+    async with rewriting(manager, theirs.id) as row:
+        row.sqlmodel_update({"child_count": 0, "group_id": None} | holding)
+
+    with pytest.raises(ConflictError, match="already has a collection titled Sagas"):
+        await manager.service.groups.rename("Films", "Sagas")
 
 
 async def test_no_separator_is_stored_while_another_save_is_checked(

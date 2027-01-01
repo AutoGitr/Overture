@@ -1,6 +1,6 @@
 """Fixtures of the collections service, with the source keys its sources need."""
 
-lazy from datetime import date
+lazy from datetime import date, datetime, tzinfo
 
 lazy import pytest
 lazy from pydantic import SecretStr
@@ -27,6 +27,16 @@ lazy from tests.helpers.media_servers import (
 )
 lazy from tests.helpers.runtime_helpers import RecordingPublisher, idle_downloads
 lazy from tests.helpers.term_helpers import assign
+
+
+@pytest.fixture(autouse=True)
+def mid_year(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Have collections sync in June, so a season in January is over on any day."""
+
+    def june(timezone: tzinfo) -> datetime:
+        return datetime(2026, 6, 15, 12, tzinfo=timezone)
+
+    monkeypatch.setattr("overture.services.collections.rule_sync.local_now", june)
 
 
 @pytest.fixture
