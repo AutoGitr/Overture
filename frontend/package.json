@@ -34,7 +34,7 @@
   },
   "overrides": {
     "cross-spawn": "7.1.2",
-    "glob": "15.0.10",
+    "glob": "15.0.19",
     "js-yaml": "4.3.3",
     "@hey-api/shared": {
       "semver": "7.8.6"

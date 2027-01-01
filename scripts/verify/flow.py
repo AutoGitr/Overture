@@ -383,6 +383,8 @@ class FlowCheck(Steps):
     async def delete(self, case: Case, collection_id: int) -> None:
         """Delete the collection in Overture and on every server."""
         copies = await self.copies(collection_id)
+        for kind, key, _ in copies:
+            await self.servers[kind][0].settled(key)
         await self.overture.change("DELETE", f"/api/collections/{collection_id}")
         left = [
             kind

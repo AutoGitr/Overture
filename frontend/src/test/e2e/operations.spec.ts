@@ -52,23 +52,29 @@ test("assets keeps every part of its results in place while downloads come and g
   const rows = downloads.locator(".download-title");
   await expect(rows).toHaveText(["Alien", "Brazil"]);
   // The popup grows with its log and stays centred, so places are measured
-  // from the panel's top.
-  const offset = async (box: { y: number } | null) => box!.y - (await art.boundingBox())!.y;
+  // from the panel's top, both read at once: a log line arriving between two
+  // reads moves the panel.
+  const places = async () =>
+    art.evaluate((panel) => {
+      const { top } = panel.getBoundingClientRect();
+      const [, second] = panel.querySelectorAll(".download-title");
+      return [second, panel.querySelector("[role=log]")].map(
+        (part) => part!.getBoundingClientRect().top - top,
+      );
+    });
   const dialogBox = await dialog.locator(".popup-content").boundingBox();
-  const logTop = await offset(await log.boundingBox());
-  const brazil = await offset(await rows.nth(1).boundingBox());
+  const before = await places();
 
   // A finished download leaves its row idle; the next one takes that row.
   emitDownload("first", "Alien", "completed");
   emitRun("progress", 1, "Alien");
   await expect(rows).toHaveText(["Idle", "Brazil"]);
-  expect(await offset(await rows.nth(1).boundingBox())).toBe(brazil);
-  expect(await offset(await log.boundingBox())).toBe(logTop);
+  await expect(log).toContainText("Alien");
+  expect(await places()).toEqual(before);
 
   emitDownload("third", "Casablanca", "started");
   await expect(rows).toHaveText(["Casablanca", "Brazil"]);
-  expect(await offset(await rows.nth(1).boundingBox())).toBe(brazil);
-  expect(await offset(await log.boundingBox())).toBe(logTop);
+  expect(await places()).toEqual(before);
   await expect(art.getByTitle("Downloads waiting or still running")).toHaveText(/^queued\s*2$/);
 
   emitDownload("second", "Brazil", "completed");
