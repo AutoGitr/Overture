@@ -79,7 +79,8 @@ test("searching a large library and opening the result stays responsive", async 
 test("a burst of live updates keeps a large library responsive", async ({ page, realtime }) => {
   await resetLongestTask(page);
   const started = Date.now();
-  for (let sequence = 1; sequence <= 300; sequence += 1) {
+  // Enough titles to show an update whose cost grows with those before it.
+  for (let sequence = 1; sequence <= 1000; sequence += 1) {
     realtime.emit({
       epoch,
       sequence,

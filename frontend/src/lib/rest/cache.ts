@@ -1,3 +1,4 @@
+import type { QueryKey } from "@tanstack/svelte-query";
 import {
   getItemOptions,
   getCollectionOptions,
@@ -43,6 +44,16 @@ function cachedResponses<T>(id: string) {
   return queryClient.getQueriesData<T>({
     predicate: ({ queryKey }) => isTaggedQuery(queryKey, id),
   });
+}
+
+/**
+ * Mark the one query *queryKey* names stale; a mounted view refetches it. The
+ * client hashes the key once for every query it holds to find this one, so a
+ * burst of updates asks only for what is cached.
+ */
+async function invalidateQuery(queryKey: QueryKey): Promise<void> {
+  if (!queryClient.getQueryState(queryKey)) return;
+  await queryClient.invalidateQueries({ queryKey, exact: true });
 }
 
 /** Whether a patch added an item to some cached library list, and whether it took one out. */
@@ -93,27 +104,19 @@ export function upsertLibraryItem(item: MediaItemRead): void {
   }
 
   const { added } = patchLibraryQueries((response, queryKey) => {
-    const existing = response.items.some((current) => current.id === item.id);
+    const index = response.items.findIndex((current) => current.id === item.id);
     const listType = queryKey[0].query?.media_type;
     const belongs = !listType || listType === item.media_type;
-    if (existing) {
-      if (!belongs) {
-        return { items: response.items.filter((current) => current.id !== item.id) };
-      }
-      return {
-        items: response.items.map((current) => (current.id === item.id ? item : current)),
-      };
-    }
-    return belongs ? { items: [...response.items, item] } : response;
+    if (index === -1) return belongs ? { items: [...response.items, item] } : response;
+    return {
+      items: belongs ? response.items.with(index, item) : response.items.toSpliced(index, 1),
+    };
   });
 
   // The open item follows this query, so its detail view updates from here too.
   queryClient.setQueryData(getItemOptions({ path: { item_id: item.id } }).queryKey, item);
   // The issue contributing the item carries its selections.
-  void queryClient.invalidateQueries({
-    queryKey: getCatalogItemIssueQueryKey({ path: { item_id: item.id } }),
-    exact: true,
-  });
+  void invalidateQuery(getCatalogItemIssueQueryKey({ path: { item_id: item.id } }));
   if (added) outdateTmdbMatches();
 }
 
@@ -161,10 +164,7 @@ export function findCachedCollection(collectionId: number): CollectionRead | und
 
 /** Mark an item's seasons stale; mounted views refetch themselves. */
 export async function invalidateSeasons(itemId: number | string): Promise<void> {
-  return queryClient.invalidateQueries({
-    queryKey: getSeasonsOptions({ path: { item_id: Number(itemId) } }).queryKey,
-    exact: true,
-  });
+  await invalidateQuery(getSeasonsOptions({ path: { item_id: Number(itemId) } }).queryKey);
 }
 
 /** Re-read which images each Set shown has selected; Sets overlap in the slots they fill. */
