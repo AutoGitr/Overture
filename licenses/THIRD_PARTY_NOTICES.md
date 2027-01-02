@@ -76,5 +76,5 @@ affiliated with those services.
 OvertureDB is not embedded in the application image. When a user opts in, its
 catalog and applicable notices are downloaded from the separately maintained
 OvertureDB publication. Those notices govern the catalog data. Its ThemerrDB
-themes come from [LizardByte/ThemerrDB](https://github.com/LizardByte/ThemerrDB),
+themes come from [Themerr/ThemerrDB](https://github.com/Themerr/ThemerrDB),
 a separate project that Overture is not endorsed by or affiliated with.

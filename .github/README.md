@@ -30,7 +30,7 @@ community catalog of art and themes.
 - **Artwork:** Choose posters, backgrounds and season posters from your media
   servers, TMDB, Mediux and OvertureDB, or upload your own.
 - **Theme music:** Preview and save themes from OvertureDB, LizardByte's
-  [ThemerrDB](https://github.com/LizardByte/ThemerrDB) and YouTube.
+  [ThemerrDB](https://github.com/Themerr/ThemerrDB) and YouTube.
 - **Collections:** Build them from 50+ criteria, lists, franchises and people, or
   create one per decade, genre or studio. Overture keeps them in sync and can
   request missing titles from Radarr and Sonarr.

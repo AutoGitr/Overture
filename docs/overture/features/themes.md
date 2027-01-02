@@ -8,7 +8,7 @@ description: Theme music from OvertureDB, ThemerrDB and YouTube, saved as MP3.
 
 Choose a pick from [OvertureDB](overturedb.md), the community catalog, search
 YouTube, or paste a YouTube link; every candidate has a preview. OvertureDB
-also includes the themes of [ThemerrDB](https://github.com/LizardByte/ThemerrDB),
+also includes the themes of [ThemerrDB](https://github.com/Themerr/ThemerrDB),
 a separate project by LizardByte, marked **ThemerrDB** and a source of their own
 in runs.
 Saving downloads it as `theme.mp3` beside the media, optionally

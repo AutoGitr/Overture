@@ -20,7 +20,7 @@ themes.
 - **[Artwork](features/artwork.md):** Choose posters, backgrounds and season
   posters from your media servers, TMDB, Mediux and OvertureDB, or upload your own.
 - **[Theme music](features/themes.md):** Preview and save themes from
-  OvertureDB, LizardByte's [ThemerrDB](https://github.com/LizardByte/ThemerrDB)
+  OvertureDB, LizardByte's [ThemerrDB](https://github.com/Themerr/ThemerrDB)
   and YouTube.
 - **[Collections](features/collections/index.md):** Build them from 50+
   criteria, lists, franchises and people, or create one per decade, genre or
