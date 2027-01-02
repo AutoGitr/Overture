@@ -16,7 +16,7 @@ lazy from overture.jobs.runner import ManagedJob
 lazy from overture.schemas.base import StrictBaseModel
 lazy from overture.schemas.job_log import LogServer
 lazy from overture.utils.errors import NotFoundError
-lazy from tests.helpers.runtime_helpers import JobProbe, job_event
+lazy from tests.helpers.runtime_helpers import JobProbe, job_event, scan_issue
 
 
 class _Row(StrictBaseModel):
@@ -107,7 +107,7 @@ async def test_log_lines_are_written_in_batches(
 
     monkeypatch.setattr(runner.job_results, "persist", counting)
     # Only full batches and the terminal event write, however long the run takes.
-    monkeypatch.setattr(runner, "_PROGRESS_SUMMARY_INTERVAL", float("inf"))
+    monkeypatch.setattr(runner, "_WRITE_INTERVAL", float("inf"))
     probe = JobProbe(JobKind.ASSETS_ART, database)
 
     await probe.run(_queue, CHUNK_SIZE + 10)
@@ -124,7 +124,7 @@ async def test_a_running_jobs_log_can_be_written_up_to_its_last_line(
     monkeypatch: pytest.MonkeyPatch, database: Database
 ) -> None:
     # The batch waits for an event that a quiet run does not send.
-    monkeypatch.setattr(runner, "_PROGRESS_SUMMARY_INTERVAL", float("inf"))
+    monkeypatch.setattr(runner, "_WRITE_INTERVAL", float("inf"))
     probe = JobProbe(JobKind.ASSETS_ART, database)
     pages: list[list[str]] = []
 
@@ -133,11 +133,11 @@ async def test_a_running_jobs_log_can_be_written_up_to_its_last_line(
             page = await job_results.log_page(database, job.run_id, 0, 10)
             pages.append([entry.target for entry in page.items])
 
-        await job.write_log()
+        await job.flush()
         for title in ("Alien", "Heat"):
             await job.report(JobOutcome.QUEUED, title, "reason")
         await read()
-        await job.write_log()
+        await job.flush()
         await read()
         await job.report(JobOutcome.QUEUED, "Ran", "reason")
 
@@ -146,6 +146,31 @@ async def test_a_running_jobs_log_can_be_written_up_to_its_last_line(
     assert pages == [[], ["Alien", "Heat"]]
     page = await job_results.log_page(database, probe.terminal().run_id, 0, 10)
     assert [entry.target for entry in page.items] == ["Alien", "Heat", "Ran"]
+
+
+async def test_findings_are_announced_at_once_and_written_in_batches(
+    monkeypatch: pytest.MonkeyPatch, database: Database
+) -> None:
+    written: list[int] = []
+    persist = job_results.persist
+
+    async def counting(*args: Any, **kwargs: Any) -> None:
+        written.append(len(kwargs["results"]))
+        await persist(*args, **kwargs)
+
+    monkeypatch.setattr(runner.job_results, "persist", counting)
+    monkeypatch.setattr(runner, "_WRITE_INTERVAL", float("inf"))
+    probe = JobProbe(JobKind.RENAMER, database)
+
+    async def body(job: ManagedJob) -> None:
+        for number in range(CHUNK_SIZE + 2):
+            job.collect(scan_issue(f"/{number}.jpg", "/poster.jpg"))
+            await job.progress()
+
+    await probe.run(body)
+
+    # Started, then a full batch, then the rest with the terminal event.
+    assert written == [0, CHUNK_SIZE, 2]
 
 
 async def test_a_new_run_replaces_the_earlier_runs_of_its_kind(

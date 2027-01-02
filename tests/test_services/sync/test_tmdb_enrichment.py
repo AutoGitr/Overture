@@ -31,7 +31,9 @@ lazy from overture.services.sync import tmdb_enrichment
 lazy from overture.services.sync.tmdb_enrichment import REFRESH_AFTER, TmdbEnrichment
 lazy from overture.utils.errors import UpstreamError
 lazy from overture.utils.time import utc_now
+lazy from tests.helpers.asset_run_helpers import enable_catalog
 lazy from tests.helpers.factories import (
+    catalog_entry,
     seed_asset,
 )
 lazy from tests.helpers.media_servers import (
@@ -202,6 +204,21 @@ async def test_a_show_no_server_holds_has_its_seasons_from_tmdb(
     assert read_asset(seasons[1], ServerAsset.SEASON_POSTER).url == chosen
     # A server's own seasons are its sync's.
     assert served == {}
+
+
+async def test_an_id_tmdb_fills_in_finds_the_titles_overturedb_entry(
+    *, enrichment: TmdbEnrichment, database: Database
+) -> None:
+    async with database.write_session() as session:
+        await enable_catalog(session)
+        session.add(catalog_entry(imdb_id="tt0000001", no_theme=True))
+        session.add(MediaItem(id=1, media_type=MediaType.MOVIE, title="A", tmdb_id=1))
+
+    assert await enrichment.read_new([1]) == 1
+
+    async with database.read_session() as session:
+        item = await session.get_one(MediaItem, 1)
+    assert read_asset(item, ServerAsset.THEME).needed is False
 
 
 async def test_enrichment_reports_titles_tmdb_could_not_read(

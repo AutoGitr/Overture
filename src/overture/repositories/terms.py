@@ -11,6 +11,19 @@ lazy from overture.domain import TermKind
 lazy from overture.utils.present import present
 
 
+def differing(
+    held: Mapping[TermKind, list[str]], values: Mapping[TermKind, Iterable[str]]
+) -> dict[TermKind, list[str]]:
+    """Return those of *values* a title holding *held* does not have exactly so."""
+    wanted = {
+        kind: list(dict.fromkeys(name for name in names if name))
+        for kind, names in values.items()
+    }
+    return {
+        kind: names for kind, names in wanted.items() if held.get(kind, []) != names
+    }
+
+
 class TermRepository:
     """Give titles their values and read them back by title."""
 
@@ -30,24 +43,23 @@ class TermRepository:
         self, values: Mapping[int, Mapping[TermKind, Iterable[str]]]
     ) -> dict[int, frozenset[TermKind]]:
         """Give at most a chunk of stored titles their values; return what changed."""
-        wanted = {
-            (item_id, kind): list(dict.fromkeys(name for name in names if name))
-            for item_id, kinds in values.items()
-            for kind, names in kinds.items()
-        }
-        held = await self.held(values, {kind for _, kind in wanted})
+        held = await self.held(
+            values, {kind for kinds in values.values() for kind in kinds}
+        )
         stale = {
-            (item_id, kind): names
-            for (item_id, kind), names in wanted.items()
-            if held.get(item_id, {}).get(kind, []) != names
+            item_id: changes
+            for item_id, wanted in values.items()
+            if (changes := differing(held.get(item_id, {}), wanted))
         }
         if stale:
-            await self._replace(stale)
-        changed: dict[int, set[TermKind]] = {}
-        for key in stale:
-            item_id, kind = key
-            changed.setdefault(item_id, set()).add(kind)
-        return {item_id: frozenset(kinds) for item_id, kinds in changed.items()}
+            await self._replace(
+                {
+                    (item_id, kind): names
+                    for item_id, changes in stale.items()
+                    for kind, names in changes.items()
+                }
+            )
+        return {item_id: frozenset(changes) for item_id, changes in stale.items()}
 
     async def held(
         self, item_ids: Collection[int], kinds: Collection[TermKind] | None = None

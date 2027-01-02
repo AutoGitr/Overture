@@ -1,20 +1,15 @@
-"""Season upsert reconciliation for TV show media items."""
-
-lazy from sqlmodel.ext.asyncio.session import AsyncSession
+"""Season reconciliation for TV show media items."""
 
 lazy from overture.db.ledger import place_local
 lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.media_item_copy import SeasonCopy
 lazy from overture.db.models.season import Season
-lazy from overture.db.stored import stored_id
 lazy from overture.domain import ArtType, ServerAsset
 lazy from overture.media_servers.adapters import ServerSeason, image_version
-lazy from overture.repositories.copies import CopyRepository
-lazy from overture.repositories.seasons import SeasonRepository
 lazy from overture.services.sync.art_urls import ResolvedArtUrls, apply_provider_art_url
 
 
-async def upsert_seasons(
-    session: AsyncSession,
+def record_seasons(
     item: MediaItem,
     season_data: list[ServerSeason],
     resolved: ResolvedArtUrls,
@@ -24,60 +19,62 @@ async def upsert_seasons(
     only_missing_art: bool,
     moved: bool = False,
 ) -> None:
-    """Record one server's seasons of a show.
+    """Record one server's seasons of a show loaded with its own.
 
     The lead server describes the seasons: their titles, file counts and
     artwork. Any server adds a season the title lacks, and records its own
     ID of each. Each season's poster goes in the show's folder; *moved*
     says the show's folder changed.
     """
-    item_id = stored_id(item)
-    seasons = await SeasonRepository(session).map_by_number_for_item(item_id)
+    seasons = {season.season_num: season for season in item.seasons}
     found_by_num = {found.num: found for found in season_data}
     for num, found in found_by_num.items():
         title = found.title or (f"Season {num}" if num > 0 else "Specials")
         season = seasons.get(num)
         if season is None:
             seasons[num] = Season(
-                media_item_id=item_id,
                 season_num=num,
                 title=title,
                 episode_count=found.episode_count,
+                copies=[],
             )
-            session.add(seasons[num])
+            item.seasons.append(seasons[num])
         elif lead:
             season.title = title
             season.episode_count = found.episode_count
-    if lead:
-        for num in seasons.keys() - found_by_num.keys():
-            seasons[num].episode_count = 0
-
-    await session.flush()
-    for season in seasons.values():
+    for num, season in seasons.items():
+        found = found_by_num.get(num)
+        if lead and found is None:
+            season.episode_count = 0
         place_local(
             season,
             (ServerAsset.SEASON_POSTER,),
             folder=item.folder_path is not None,
             moved=moved,
         )
+        _record_copy(season, server_id, found)
+        if lead and found is not None:
+            apply_provider_art_url(
+                season,
+                ArtType.SEASON_POSTER,
+                found.poster_url,
+                resolved,
+                only_missing=only_missing_art,
+            )
 
-    await CopyRepository(session).set_season_copies(
-        server_id,
-        {
-            stored_id(season): (listed.server_item_id, image_version(listed.poster_url))
-            if (listed := found_by_num.get(num)) and listed.server_item_id
-            else None
-            for num, season in seasons.items()
-        },
-    )
 
-    if not lead:
+def _record_copy(season: Season, server_id: int, found: ServerSeason | None) -> None:
+    """Record a server's ID of a season and the version of the poster it shows.
+
+    A season it does not list, or lists without an ID, is one it does not hold.
+    """
+    copy = next((each for each in season.copies if each.server_id == server_id), None)
+    if found is None or not found.server_item_id:
+        if copy is not None:
+            season.copies.remove(copy)
         return
-    for num, found in found_by_num.items():
-        apply_provider_art_url(
-            seasons[num],
-            ArtType.SEASON_POSTER,
-            found.poster_url,
-            resolved,
-            only_missing=only_missing_art,
-        )
+    if copy is None:
+        copy = SeasonCopy(server_id=server_id, server_item_id=found.server_item_id)
+        season.copies.append(copy)
+    copy.server_item_id = found.server_item_id
+    copy.poster_version = image_version(found.poster_url)

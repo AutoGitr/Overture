@@ -1,6 +1,6 @@
 """Media servers' copies of titles and seasons."""
 
-lazy from collections.abc import Collection, Mapping, Sequence
+lazy from collections.abc import Collection, Sequence
 lazy from datetime import datetime
 lazy from typing import Any, NamedTuple
 
@@ -292,31 +292,6 @@ class CopyRepository:
         )
         return server_item_id
 
-    async def set_season_copies(
-        self, server_id: int, shown: Mapping[int, tuple[str, str | None] | None]
-    ) -> None:
-        """Record a server's ID of each season and the version of the poster it shows.
-
-        A season without them is one the server does not hold.
-        """
-        held = await self.season_copies_on(shown, server_id)
-        for season_id, facts in shown.items():
-            copy = held.get(season_id)
-            if facts is None:
-                if copy is not None:
-                    await self.session.delete(copy)
-                continue
-            server_item_id, poster_version = facts
-            if copy is None:
-                copy = SeasonCopy(
-                    season_id=season_id,
-                    server_id=server_id,
-                    server_item_id=server_item_id,
-                )
-            copy.server_item_id = server_item_id
-            copy.poster_version = poster_version
-            self.session.add(copy)
-
     async def relabel(
         self,
         library_id: str,
@@ -400,7 +375,7 @@ class CopyRepository:
         server_item_id: str,
         *,
         media_type: MediaType,
-        keep: int,
+        keep: int | None,
         now: datetime,
     ) -> None:
         """Take a server's item from the title that holds it, unless that is *keep*.

@@ -2,6 +2,7 @@
 
 lazy import asyncio
 lazy import logging
+lazy from collections.abc import Iterable
 lazy from datetime import timedelta
 lazy from itertools import batched
 
@@ -19,6 +20,7 @@ lazy from overture.repositories.copies import CopyRepository
 lazy from overture.repositories.media_items import MediaItemRepository, TmdbTarget
 lazy from overture.repositories.seasons import SeasonRepository
 lazy from overture.repositories.terms import TermRepository
+lazy from overture.services.needs import apply_needs
 lazy from overture.utils.failures import Failure, attempt
 lazy from overture.utils.security import sanitise_error
 lazy from overture.utils.time import utc_now
@@ -33,24 +35,14 @@ _REPORT_EVERY = 100
 REFRESH_AFTER = timedelta(days=7)
 
 
-async def record_tmdb_facts(
-    session: AsyncSession, item: MediaItem, facts: TmdbFacts | None
-) -> None:
-    """Store a title's TMDB facts; ``None`` clears them for a title TMDB lacks.
+def describe_from_tmdb(
+    item: MediaItem, facts: TmdbFacts | None
+) -> dict[TermKind, Iterable[str]]:
+    """Give a title its TMDB facts; return the values it holds with them, by kind.
 
-    The item is stored.
+    ``None`` clears them, for a title TMDB lacks.
     """
     show = facts if item.media_type is MediaType.SHOW else None
-    await TermRepository(session).assign(
-        stored_id(item),
-        {
-            TermKind.ORIGIN_COUNTRY: facts.origin_countries if facts else (),
-            TermKind.TMDB_KEYWORD: facts.keywords if facts else (),
-            TermKind.COMPANY: facts.companies if facts else (),
-            TermKind.STREAMING: facts.streaming if facts else (),
-            TermKind.NETWORK: show.networks if show else (),
-        },
-    )
     item.original_language = facts.original_language if facts else None
     item.tmdb_rating = facts.rating if facts else None
     item.tmdb_votes = facts.votes if facts else None
@@ -66,6 +58,13 @@ async def record_tmdb_facts(
     if facts is not None:
         item.imdb_id = item.imdb_id or facts.imdb_id
         item.tvdb_id = item.tvdb_id or facts.tvdb_id
+    return {
+        TermKind.ORIGIN_COUNTRY: facts.origin_countries if facts else (),
+        TermKind.TMDB_KEYWORD: facts.keywords if facts else (),
+        TermKind.COMPANY: facts.companies if facts else (),
+        TermKind.STREAMING: facts.streaming if facts else (),
+        TermKind.NETWORK: show.networks if show else (),
+    }
 
 
 async def _name_seasons(
@@ -148,6 +147,7 @@ class TmdbEnrichment:
                 )
             )
             now = utc_now()
+            described: list[MediaItem] = []
             async with self._database.write_session() as session:
                 for target, result in zip(chunk, results, strict=True):
                     if isinstance(result, Failure):
@@ -157,12 +157,17 @@ class TmdbEnrichment:
                     # The title may have been rematched while TMDB answered.
                     if item is None or item.tmdb_id != target.tmdb_id:
                         continue
-                    await record_tmdb_facts(session, item, result)
+                    await TermRepository(session).assign(
+                        target.item_id, describe_from_tmdb(item, result)
+                    )
                     await _name_seasons(session, item, result)
                     item.tmdb_checked_id = target.tmdb_id
                     item.tmdb_checked_at = now
                     session.add(item)
-                    checked += 1
+                    described.append(item)
+                # An ID TMDB filled in can name the title's OvertureDB entry.
+                await apply_needs(session, items=described)
+            checked += len(described)
         if failures:
             # Unread titles keep no facts, so criteria cannot match them yet.
             message = (

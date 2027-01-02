@@ -380,6 +380,21 @@ async def test_listed_sync_skips_rows_it_already_claimed(
     ]
 
 
+async def test_an_item_a_poll_lists_twice_stays_one_title(
+    *, app_config: Settings, database: Database
+) -> None:
+    [movie] = normalized_items()
+    reconciler = make_reconciler(app_config, database)
+    await sync_full(reconciler, [movie])
+    report = RecordedReport()
+
+    await reconciler.reconcile([movie, movie], ServerRun(TEST_SERVER_ID, report))
+
+    assert report[JobOutcome.UNCHANGED] == 2
+    async with database.read_session() as session:
+        assert len((await session.exec(select(MediaItem))).all()) == 1
+
+
 async def test_sync_records_the_versions_of_the_images_each_copy_shows(
     *,
     app_config: Settings,
@@ -1579,6 +1594,74 @@ async def test_a_new_titles_folder_is_read_as_it_is_added(
     async with database.read_session() as session:
         [row] = (await session.exec(select(MediaItem))).all()
     assert theme_file_hash(row) is not None
+
+
+async def test_a_title_whose_files_cannot_be_read_is_reported_beside_the_others(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    app_config: Settings,
+    database: Database,
+) -> None:
+    movies: list[ServerItem] = []
+    for name in ("first", "broken", "last"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "theme.mp3").write_bytes(MP3)
+        movies.append(
+            replace(
+                normalized_items()[0],
+                id=name,
+                title=name,
+                guids={},
+                folder_path=str(tmp_path / name),
+            )
+        )
+    reconciler = make_reconciler(app_config, database)
+    await sync_full(reconciler, movies)
+    (tmp_path / "last" / "theme.mp3").unlink()
+    read = reconciler.local_assets.refresh_rows
+
+    async def refresh_rows(item: MediaItem, *args: Any) -> bool:
+        if item.title == "broken":
+            raise OSError("The disk is gone")
+        return await read(item, *args)
+
+    monkeypatch.setattr(reconciler.local_assets, "refresh_rows", refresh_rows)
+
+    run, report = await sync_full(reconciler, movies)
+
+    assert len(run.claimed) == 3
+    assert [
+        (title in line, reason in line)
+        for line, title, reason in zip(
+            report.lines,
+            ("first", "broken", "last"),
+            ("matches the media server", "The disk is gone", "changed: local files"),
+            strict=True,
+        )
+    ] == [(True, True)] * 3
+
+
+async def test_a_new_policy_unmonitors_a_complete_title_its_server_lists_unchanged(
+    *, app_config: Settings, database: Database
+) -> None:
+    reconciler = make_reconciler(app_config, database)
+    async with database.write_session() as session:
+        await enable_catalog(session)
+        session.add(catalog_entry(tmdb_id=42, no_theme=True))
+    await sync_full(reconciler, normalized_items())
+    async with database.write_session() as session:
+        settings = await get_app_settings(session)
+        settings.auto_unmonitor = AutoUnmonitor.THEME
+        session.add(settings)
+
+    for outcome in (JobOutcome.UPDATED, JobOutcome.UNCHANGED):
+        _, report = await sync_full(reconciler, normalized_items())
+        assert report[outcome] == 1
+
+    async with database.read_session() as session:
+        item = (await session.exec(select(MediaItem))).one()
+    assert item.monitored is False
 
 
 async def test_every_page_of_a_listing_is_stored_and_what_it_leaves_out_is_removed(

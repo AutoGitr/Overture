@@ -57,7 +57,7 @@ async def test_concurrent_progress_keeps_every_line_and_persists_before_completi
 
         async def body(job: ManagedJob) -> None:
             # Force this progress batch to flush while another publisher arrives.
-            monkeypatch.setattr(runner, "_PROGRESS_SUMMARY_INTERVAL", 0)
+            monkeypatch.setattr(runner, "_WRITE_INTERVAL", 0)
             first = asyncio.create_task(job.report(JobOutcome.ADOPTED, "A", "kept"))
             await writing.wait()
             second = asyncio.create_task(
@@ -333,7 +333,7 @@ def _issue() -> AssetIssue:
     )
 
 
-async def test_progress_without_new_results_is_persisted_at_most_once_a_second(
+async def test_progress_is_persisted_at_most_once_a_second(
     monkeypatch: pytest.MonkeyPatch,
     database: Database,
 ) -> None:
@@ -362,7 +362,6 @@ async def test_progress_without_new_results_is_persisted_at_most_once_a_second(
     assert persisted == [
         ("started", 0),
         ("progress", 1),
-        ("progress", 0),
         ("completed", 0),
     ]
 
@@ -381,6 +380,7 @@ async def test_results_whose_event_failed_to_publish_are_published_with_the_next
         await persist(*args, **kwargs)
 
     monkeypatch.setattr(runner.job_results, "persist", flaky)
+    monkeypatch.setattr(runner, "_WRITE_INTERVAL", 0)
     first, second = _issue(), _issue().model_copy(update={"folder": "/b"})
     probe = JobProbe(JobKind.RENAMER, database)
 
@@ -394,3 +394,4 @@ async def test_results_whose_event_failed_to_publish_are_published_with_the_next
     await probe.run(body)
 
     assert kept[-1] == [first, second]
+    assert probe.terminal().results == [first, second]

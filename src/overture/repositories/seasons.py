@@ -21,6 +21,15 @@ TRACKED_SEASON = or_(
 )
 
 
+def tracked_seasons(item: MediaItem) -> list[Season]:
+    """The :data:`TRACKED_SEASON` ones of an item loaded with its seasons."""
+    return [
+        season
+        for season in item.seasons
+        if season.episode_count > 0 or item.folder_path is None
+    ]
+
+
 class SeasonRepository:
     """Centralize recurring season persistence operations."""
 

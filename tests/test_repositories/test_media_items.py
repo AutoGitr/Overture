@@ -25,11 +25,10 @@ lazy from overture.repositories.media_items import MediaItemRepository
 lazy from overture.utils.art_urls import PublicArtUrl
 lazy from overture.utils.time import utc_now
 lazy from tests.helpers.factories import (
-    make_season,
     seed_asset,
     seed_theme,
 )
-lazy from tests.helpers.media_servers import TEST_SERVER_ID, make_item, served_item
+lazy from tests.helpers.media_servers import TEST_SERVER_ID, served_item
 lazy from tests.helpers.runtime_helpers import row_id
 lazy from tests.helpers.term_helpers import assign
 
@@ -101,11 +100,11 @@ async def test_lookups_list_present_titles_before_removed_ones(
     populated_repository: MediaItemRepository, tmp_path: Path
 ) -> None:
     repo = populated_repository
-    found = await repo.find_by_copy(TEST_SERVER_ID, "one", MediaType.MOVIE)
-    assert found is not None
-    assert found.id == 1
-    assert await repo.find_by_copy(TEST_SERVER_ID, "one", MediaType.SHOW) is None
-    assert await repo.find_by_copy(2, "one", MediaType.MOVIE) is None
+    found = await repo.find_by_copies(TEST_SERVER_ID, ["one", "unknown"])
+    assert {key: item.id for key, item in found.items()} == {
+        ("one", MediaType.MOVIE): 1
+    }
+    assert await repo.find_by_copies(2, ["one"]) == {}
 
     async def named(ids: dict[str, int | str], **by: Any) -> list[int | None]:
         items = await repo.find_by_external_ids(ids, MediaType.MOVIE, **by)
@@ -361,21 +360,6 @@ async def test_a_title_another_copy_still_holds_is_not_marked_removed(
 
     assert await copies.mark_removed([row_id(gone)], datetime.now(UTC)) == []
     assert await copies.mark_removed([row_id(kept)], datetime.now(UTC)) == [1]
-
-
-async def test_a_season_the_server_dropped_loses_its_copy(
-    db_session: AsyncSession,
-) -> None:
-    db_session.add(make_item(id=1, media_type=MediaType.SHOW))
-    db_session.add(make_season(id=10))
-    await db_session.flush()
-    copies = CopyRepository(db_session)
-
-    await copies.set_season_copies(TEST_SERVER_ID, {10: ("s1", "v1")})
-    await copies.set_season_copies(TEST_SERVER_ID, {10: ("s2", "v2")})
-    assert await copies.season_copies(10) == {TEST_SERVER_ID: "s2"}
-    await copies.set_season_copies(TEST_SERVER_ID, {10: None})
-    assert await copies.season_copies(10) == {}
 
 
 async def test_no_identities_and_no_ids_select_nothing(

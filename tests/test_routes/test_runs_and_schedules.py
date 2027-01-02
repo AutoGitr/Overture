@@ -10,7 +10,7 @@ lazy from httpx2 import AsyncClient
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.db.session import Database
-lazy from overture.domain import JobKind
+lazy from overture.domain import JobKind, JobOutcome
 lazy from overture.jobs.runner import ManagedJob
 lazy from overture.runtime import RuntimeServices
 lazy from overture.services.auth.credentials import CSRF_COOKIE, SESSION_COOKIE
@@ -111,6 +111,33 @@ async def test_a_scans_findings_are_renamed_and_deleted_and_its_result_cleared(
     snapshot = f"/api/job-snapshots/{scan.run_id}"
     assert (await signed_in.delete(snapshot)).json() == {"status": "cleared"}
     assert (await signed_in.delete(snapshot)).status_code == 404
+
+
+async def test_a_scan_still_going_serves_every_finding_and_line_so_far(
+    signed_in: AsyncClient, test_app: FastAPI
+) -> None:
+    runtime: RuntimeServices = test_app.state.runtime
+    slot = runtime.jobs[JobKind.RENAMER]
+    reported = asyncio.Event()
+
+    async def scanning(job: ManagedJob) -> None:
+        for name in ("one", "two"):
+            job.collect(scan_issue(f"/{name}.jpg", "/poster.jpg"))
+            await job.report(JobOutcome.CHECKED, name, "1 issue found")
+        reported.set()
+        await asyncio.Event().wait()
+
+    slot.start(scanning)
+    await reported.wait()
+    assert slot.job is not None
+    run = f"/api/job-snapshots/{{}}/{slot.job.run_id}"
+
+    findings = (await signed_in.get(run.format("results"))).json()["items"]
+    lines = (await signed_in.get(run.format("log"))).json()["items"]
+
+    await slot.shutdown()
+    assert [finding["current_path"] for finding in findings] == ["/one.jpg", "/two.jpg"]
+    assert [line["target"] for line in lines] == ["one", "two"]
 
 
 async def test_a_job_that_does_not_run_has_nothing_to_stop(

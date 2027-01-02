@@ -14,6 +14,7 @@ lazy from sqlmodel import (
 lazy from overture.db.columns import typed_columns
 lazy from overture.db.models.asset import Asset
 lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.media_item_copy import SeasonCopy
 
 
 class Season(SQLModel, table=True):
@@ -32,7 +33,10 @@ class Season(SQLModel, table=True):
     )
 
     id: int | None = Field(default=None, primary_key=True)
-    media_item_id: int = Field(foreign_key="media_items.id", ondelete="CASCADE")
+    #: Set on flush from the title that holds the season, as :attr:`id` is.
+    media_item_id: int = Field(
+        default=None, foreign_key="media_items.id", ondelete="CASCADE", nullable=False
+    )
     season_num: int = Field(nullable=False)  # 0 = specials
     title: str | None = None
 
@@ -51,6 +55,9 @@ class Season(SQLModel, table=True):
         back_populates="season",
         cascade_delete=True,
         sa_relationship_kwargs={"lazy": "selectin"},
+    )
+    copies: list["SeasonCopy"] = Relationship(
+        cascade_delete=True, sa_relationship_kwargs={"lazy": "raise"}
     )
 
     def __init__(self, **data: object) -> None:

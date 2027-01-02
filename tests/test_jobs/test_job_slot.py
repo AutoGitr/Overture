@@ -54,7 +54,7 @@ async def test_every_kind_recovers_one_durable_terminal_summary(
     async def body(job: ManagedJob) -> None:
         job.done = 3
         await job.planned(9)
-        await job.write_log()
+        await job.flush()
         running.set()
         await asyncio.Event().wait()
 

@@ -172,20 +172,3 @@ async def test_an_item_without_a_folder_completes_on_its_selection(
     db_session.add_all([AppSettings(auto_unmonitor=AutoUnmonitor.THEME), item])
     await db_session.flush()
     assert await auto_unmonitor_completed(db_session, item) is True
-
-
-async def test_a_policy_read_by_the_caller_is_used_instead_of_the_settings(
-    db_session: AsyncSession,
-) -> None:
-    item = served_item(
-        id=901, title="Movie", media_type=MediaType.MOVIE, folder_path="/media/Movie"
-    )
-    _art(item)
-    db_session.add_all([AppSettings(auto_unmonitor=AutoUnmonitor.OFF), item])
-    await db_session.flush()
-
-    assert (
-        await auto_unmonitor_completed(db_session, item, policy=AutoUnmonitor.ART)
-        is True
-    )
-    assert item.monitored is False

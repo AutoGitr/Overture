@@ -8,6 +8,8 @@
 - **Collections:** A sync keeps the collections Plex, Jellyfin or Emby leaves out of its list, as it can while it starts, unless the server says it does not hold them. It took them for deleted.
 - **Collections:** A group's separator takes over an empty Plex collection of its title that Overture does not manage, such as its own from before. Its sync failed with "One of its libraries already has a collection titled ...".
 - **Operations:** The popup keeps up with a fast run. It drew every log line one by one, so a Renamer scan, sync, assets run or audit looked several times slower than it was unless its lines were hidden, and the time stood still or counted on after the run had ended. A finished run now shows the time it took on the server.
+- **Operations:** A Renamer scan or audit that finds a lot runs faster, as its findings are saved together instead of one by one.
+- **Sync:** Syncing a library that changed little is several times faster, as it reads titles and their files many at a time and saves only those that changed.
 
 ## 0.10.0 - 2026-12-29
 

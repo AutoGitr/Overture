@@ -35,7 +35,7 @@ lazy from overture.ws.events import EventPublisher
 #: Items refreshed at once. A refresh mostly waits on the filesystem (a
 #: listing and a stat per file), which overlaps well; database writes happen
 #: only for changes and queue on the writer lock.
-_REFRESH_CONCURRENCY = 8
+REFRESH_CONCURRENCY = 8
 
 #: Everything a refresh can read. A caller that relies on some kinds names
 #: them, as every kind costs reads: season posters list each season's folder.
@@ -101,32 +101,26 @@ class LocalAssets:
             item = await session.get(MediaItem, item_id)
         if item is None:
             return False
-        return await self.refresh_row(item, kinds=kinds)
-
-    async def refresh_row(
-        self, item: MediaItem, *, kinds: Collection[ServerAsset] = ALL_KINDS
-    ) -> bool:
-        """Refresh one item from its row, while the caller holds its asset lock.
-
-        For a caller that has just read or written the row, so it is not read
-        again; only a show's seasons are.
-
-        Returns:
-            Whether anything the library shows for the item changed.
-        """
         seasons_by_item = await self._seasons_by_item([item], kinds)
-        return await self._refresh_rows(
+        return await self.refresh_rows(
             item, seasons_by_item[stored_id(item)], kinds=kinds
         )
 
-    async def _refresh_rows(
-        self, item: MediaItem, seasons: list[Season], *, kinds: Collection[ServerAsset]
+    async def refresh_rows(
+        self,
+        item: MediaItem,
+        seasons: list[Season],
+        *,
+        kinds: Collection[ServerAsset] = ALL_KINDS,
     ) -> bool:
-        """Refresh one item from rows read before its files.
+        """Refresh one item from its rows, while the caller holds its asset lock.
 
-        The rows may be older than the caller's asset lock: every write first
-        checks that the row still holds what was inspected, so a download or
-        refresh that finished in between is never overwritten.
+        The rows may be older than the lock: every write first checks that the
+        row still holds what was inspected, so a download or refresh that
+        finished in between is never overwritten.
+
+        Returns:
+            Whether anything the library shows for the item changed.
         """
         # One listing serves the item's artwork, theme and season lookups.
         listing = FolderListing()
@@ -193,7 +187,7 @@ class LocalAssets:
                 in_order(
                     work,
                     lambda row: self._refresh_batch_item(*row, kinds=kinds),
-                    limit=_REFRESH_CONCURRENCY,
+                    limit=REFRESH_CONCURRENCY,
                 )
             ) as refreshed:
                 changed = [item_id async for item_id in refreshed if item_id]
@@ -216,7 +210,7 @@ class LocalAssets:
     ) -> int | None:
         """Refresh one batch item under its asset lock; return its ID if it changed."""
         async with self.asset_storage.asset_locks.acquire(item_id):
-            changed = await self._refresh_rows(item, seasons, kinds=kinds)
+            changed = await self.refresh_rows(item, seasons, kinds=kinds)
         return item_id if changed else None
 
     async def _seasons_by_item(

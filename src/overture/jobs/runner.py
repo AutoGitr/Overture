@@ -18,11 +18,10 @@ lazy from overture.utils.threads import finish
 lazy from overture.utils.time import utc_now
 lazy from overture.ws.events import EventPublisher
 
-#: Seconds between stored summaries of progress that brings no new findings.
-#: Findings are written as they arrive; the counters and log lines wait for the
-#: first event after this, as a write per visited target would cost more than
-#: the visit itself.
-_PROGRESS_SUMMARY_INTERVAL = 1.0
+#: Seconds between the writes of a run's progress. Its counters, log lines and
+#: findings wait for the first event after this, as a write per visited target
+#: would cost more than the visit itself.
+_WRITE_INTERVAL = 1.0
 
 
 class ManagedJob:
@@ -60,10 +59,13 @@ class ManagedJob:
         self._database = database
         self._remember = remember
         self._counts = OutcomeCounts()
+        #: Findings and log lines not yet written.
         self._findings: list[StrictBaseModel] = []
-        self._findings_written = 0
-        #: Log lines announced but not yet written.
         self._lines: list[JobLogEntry] = []
+        #: How many of the run's findings are written, and how many its events
+        #: have carried.
+        self._written = 0
+        self._announced = 0
         self._latest: JobEvent | None = None
         self._written_at = time.monotonic()
         # Matching and download settlement share one numbered, buffered log.
@@ -88,7 +90,8 @@ class ManagedJob:
             if log is not None:
                 self._counts.add(log)
                 self._lines.append(log)
-            findings = list(self._findings)
+            found = self._written + len(self._findings)
+            announced = max(0, self._announced - self._written)
             event = JobEvent.model_validate(
                 {
                     "kind": self.kind,
@@ -102,38 +105,38 @@ class ManagedJob:
                     "total": self.total,
                     "read": self._read,
                     "settled": self.settled,
-                    "results_total": self._findings_written + len(findings),
+                    "results_total": found,
                     "log": log,
-                    "results": findings,
+                    "results": self._findings[announced:],
                     **self._counts.payload(),
                 }
             )
             if (
                 status is not LifecycleStatus.PROGRESS
-                or findings
-                or len(self._lines) >= CHUNK_SIZE
-                or time.monotonic() - self._written_at >= _PROGRESS_SUMMARY_INTERVAL
+                or max(len(self._lines), len(self._findings)) >= CHUNK_SIZE
+                or time.monotonic() - self._written_at >= _WRITE_INTERVAL
             ):
-                await finish(self._write(event, findings))
+                await finish(self._write(event))
             self._latest = event
             self._remember(event)
             self.publisher.publish("job", event)
+            self._announced = found
             log_job_event(event)
             return event
 
-    async def write_log(self) -> None:
-        """Write the log lines that wait, so every line announced can be read."""
+    async def flush(self) -> None:
+        """Write the findings and log lines that wait, so all announced can be read."""
         async with self._publishing:
-            if self._lines and self._latest is not None:
-                await finish(self._write(self._latest, []))
+            if (self._findings or self._lines) and self._latest is not None:
+                await finish(self._write(self._latest))
 
-    async def _write(self, event: JobEvent, findings: list[StrictBaseModel]) -> None:
-        """Store the run as *event* leaves it, with *findings* and the waiting lines."""
-        lines = list(self._lines)
+    async def _write(self, event: JobEvent) -> None:
+        """Store the run as *event* leaves it, with the findings and lines that wait."""
+        findings, lines = list(self._findings), list(self._lines)
         await job_results.persist(self._database, event, results=findings, log=lines)
         del self._lines[: len(lines)]
         del self._findings[: len(findings)]
-        self._findings_written += len(findings)
+        self._written += len(findings)
         self._written_at = time.monotonic()
 
     async def read(self, count: int) -> None:

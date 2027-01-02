@@ -47,8 +47,13 @@ class MediaItemCopy(SQLModel, table=True):
     # Its own index beside the unique one: SQLite settles a tie by the index made
     # last, and through ix_media_item_copies_library it reads a whole library to
     # find a few titles' copies.
+    #: Set on flush from the title that holds the copy, as :attr:`id` is.
     media_item_id: int = Field(
-        foreign_key="media_items.id", ondelete="CASCADE", index=True
+        default=None,
+        foreign_key="media_items.id",
+        ondelete="CASCADE",
+        nullable=False,
+        index=True,
     )
     server_id: int = Field(foreign_key="media_servers.id", ondelete="RESTRICT")
     media_type: MediaType = Field(sa_type=enum_type(MediaType))
@@ -83,8 +88,9 @@ class SeasonCopy(SQLModel, table=True):
 
     __tablename__: ClassVar[Any] = "season_copies"
 
+    #: Set on flush from the season that holds the copy.
     season_id: int = Field(
-        foreign_key="seasons.id", ondelete="CASCADE", primary_key=True
+        default=None, foreign_key="seasons.id", ondelete="CASCADE", primary_key=True
     )
     server_id: int = Field(
         foreign_key="media_servers.id", ondelete="RESTRICT", primary_key=True

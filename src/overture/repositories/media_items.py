@@ -6,7 +6,7 @@ lazy from pathlib import Path
 lazy from typing import Any, NamedTuple
 
 lazy from sqlalchemy import ColumnElement
-lazy from sqlalchemy.orm import raiseload
+lazy from sqlalchemy.orm import raiseload, selectinload
 lazy from sqlalchemy.sql.base import ExecutableOption
 lazy from sqlmodel import and_, case, col, delete, exists, or_, select, update
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
@@ -33,6 +33,14 @@ lazy from overture.utils.present import present
 def _without_assets() -> ExecutableOption:
     """Leave a title's assets unloaded: reading them raises rather than finds none."""
     return raiseload(related(MediaItem.assets))
+
+
+def _as_synced() -> tuple[ExecutableOption, ...]:
+    """Load a title with what a sync compares: its copies, its seasons and theirs."""
+    return (
+        selectinload(related(MediaItem.copies)),
+        selectinload(related(MediaItem.seasons)).selectinload(related(Season.copies)),
+    )
 
 
 def _folder_variants(path: str) -> set[str]:
@@ -65,35 +73,18 @@ class MediaItemRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def find_by_copy(
-        self,
-        server_id: int,
-        server_item_id: str,
-        media_type: MediaType,
-    ) -> MediaItem | None:
-        """Return the title a server keeps as *server_item_id*."""
-        stmt = (
-            select(MediaItem)
-            .join(MediaItemCopy, col(MediaItemCopy.media_item_id) == MediaItem.id)
-            .where(
-                col(MediaItemCopy.server_id) == server_id,
-                col(MediaItemCopy.media_type) == media_type,
-                col(MediaItemCopy.server_item_id) == server_item_id,
-            )
-        )
-        return (await self.session.exec(stmt)).first()
-
     async def find_by_copies(
         self, server_id: int, server_item_ids: Collection[str]
     ) -> dict[tuple[str, MediaType], MediaItem]:
         """Return the titles a server keeps as *server_item_ids*, by ID and type.
 
-        The titles are only identified: their assets are not loaded.
+        Each is loaded with its copies and seasons, as the other finders of a
+        server's item load it.
         """
         found: dict[tuple[str, MediaType], MediaItem] = {}
         rows = await self.session.exec(
             select(MediaItem, col(MediaItemCopy.server_item_id))
-            .options(_without_assets())
+            .options(*_as_synced())
             .join(
                 MediaItemCopy,
                 col(MediaItemCopy.media_item_id) == col(MediaItem.id),
@@ -136,9 +127,13 @@ class MediaItemRepository:
             return []
 
         priority = case(*((clause, rank) for rank, clause in matches), else_=None)
-        stmt = select(MediaItem).where(
-            col(MediaItem.media_type) == media_type,
-            or_(*(clause for _rank, clause in matches)),
+        stmt = (
+            select(MediaItem)
+            .options(*_as_synced())
+            .where(
+                col(MediaItem.media_type) == media_type,
+                or_(*(clause for _rank, clause in matches)),
+            )
         )
 
         order_clauses: list[ColumnElement[Any]] = []
@@ -156,7 +151,7 @@ class MediaItemRepository:
             )
         if server_id is not None:
             order_clauses.append(on_server(server_id).asc())
-        order_clauses.extend((not_removed().desc(), priority))
+        order_clauses.extend((not_removed().desc(), priority, col(MediaItem.id).asc()))
 
         return list((await self.session.exec(stmt.order_by(*order_clauses))).all())
 
@@ -210,11 +205,12 @@ class MediaItemRepository:
         """Return the titles in a folder, those still on a server first."""
         stmt = (
             select(MediaItem)
+            .options(*_as_synced())
             .where(
                 col(MediaItem.folder_path).in_(_folder_variants(folder_path)),
                 col(MediaItem.media_type) == media_type,
             )
-            .order_by(not_removed().desc())
+            .order_by(not_removed().desc(), col(MediaItem.id))
         )
         return list((await self.session.exec(stmt)).all())
 

@@ -1,9 +1,8 @@
 """Application-owned media-server reconciliation."""
 
 lazy from collections import Counter
-lazy from collections.abc import (
-    Sequence,
-)
+lazy from collections.abc import Mapping, Sequence
+lazy from contextlib import aclosing
 lazy from dataclasses import dataclass, field
 lazy from typing import Any
 
@@ -14,11 +13,13 @@ lazy from overture.db.ledger import read_asset
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.settings import get_app_settings
 lazy from overture.db.session import PAGE_SIZE, Database
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import (
     AutoUnmonitor,
     JobOutcome,
     MediaType,
     ServerAsset,
+    TermKind,
 )
 lazy from overture.jobs.progress_log import Report
 lazy from overture.media_servers.adapters import (
@@ -31,17 +32,20 @@ lazy from overture.repositories.copies import CopyRepository
 lazy from overture.repositories.libraries import LibraryRepository
 lazy from overture.repositories.media_items import MediaItemRepository
 lazy from overture.repositories.saved_schedules import SavedScheduleRepository
+lazy from overture.repositories.terms import TermRepository
 lazy from overture.services.downloads.queue import DownloadQueue
 lazy from overture.services.downloads.selections import queue_saved_selection_downloads
-lazy from overture.services.local_assets.service import LocalAssets
+lazy from overture.services.local_assets.service import REFRESH_CONCURRENCY, LocalAssets
 lazy from overture.services.sync.art_urls import resolve_provider_art_urls
 lazy from overture.services.sync.item_sync import (
     SyncItemResult,
     find_existing_item,
     find_kept_items,
+    is_stored,
     sync_item,
 )
 lazy from overture.services.sync.staging import StagedListing
+lazy from overture.utils.concurrency import in_order
 lazy from overture.utils.errors import ConflictError
 lazy from overture.utils.failures import Failure, attempt
 lazy from overture.utils.locks import KeyedLock
@@ -49,8 +53,10 @@ lazy from overture.utils.time import utc_now
 lazy from overture.ws.events import EventPublisher
 
 
-def _sync_outcome(result: SyncItemResult) -> tuple[JobOutcome, str]:
+def _sync_outcome(result: SyncItemResult | Failure) -> tuple[JobOutcome, str]:
     """Say what the sync did with one server item, and why."""
+    if isinstance(result, Failure):
+        return JobOutcome.ERROR, result.reason
     if result.created:
         return JobOutcome.ADDED, "new library item"
     if result.changes:
@@ -78,9 +84,10 @@ class ServerRun:
 
     def store(self, server_item: ServerItem, result: SyncItemResult) -> None:
         """Count one item as stored."""
-        self.claimed.add(result.item_id)
+        item_id = stored_id(result.item)
+        self.claimed.add(item_id)
         if result.created:
-            self.created.append(result.item_id)
+            self.created.append(item_id)
         for left in result.left_libraries:
             self.moves[left, server_item.media_type, server_item.library_id] += 1
 
@@ -196,34 +203,45 @@ class LibraryReconciler:
         await self._mark_missing(listing, run, library_ids)
 
     async def reconcile(self, server_items: list[ServerItem], run: ServerRun) -> None:
-        """Store server items in order, one transaction each, and report each.
+        """Store a page of server items, then read their files, and report each.
 
-        They are stamped as synced together, so an unchanged item's own
-        transaction stays empty.
+        Both keep the items' order. They are stamped as synced together, so an
+        item that changed nothing writes nothing of its own.
         """
         async with self._database.read_session() as session:
             auto_unmonitor = (await get_app_settings(session)).auto_unmonitor
             kept = await find_kept_items(session, run.server_id, server_items)
-        synced: list[int] = []
-        for server_item in server_items:
-            stored = await attempt(
-                f"Reconciling {server_item.title} ({server_item.id})",
-                self._reconcile_one(
-                    server_item,
-                    run,
-                    kept=kept.get((server_item.id, server_item.media_type)),
-                    auto_unmonitor=auto_unmonitor,
-                ),
+            held = await TermRepository(session).held(
+                [stored_id(item) for item in kept.values()]
             )
-            if isinstance(stored, Failure):
-                outcome, reason = JobOutcome.ERROR, stored.reason
-            else:
-                synced.append(stored.item_id)
-                run.store(server_item, stored)
-                outcome, reason = _sync_outcome(stored)
-            await run.report(outcome, server_item.title, reason)
+        stored: list[SyncItemResult | Failure] = []
+        for server_item in server_items:
+            item = kept.get((server_item.id, server_item.media_type))
+            stored.append(
+                await attempt(
+                    f"Reconciling {server_item.title} ({server_item.id})",
+                    self._store(
+                        server_item,
+                        run,
+                        kept=item,
+                        held=held.get(stored_id(item), {}) if item else {},
+                        auto_unmonitor=auto_unmonitor,
+                    ),
+                )
+            )
+        synced = [
+            stored_id(result.item)
+            for result in stored
+            if not isinstance(result, Failure)
+        ]
         async with self._database.write_session() as session:
             await MediaItemRepository(session).mark_synced(synced, utc_now())
+        async with aclosing(
+            in_order(stored, self._read_files, limit=REFRESH_CONCURRENCY)
+        ) as finished:
+            for server_item in server_items:
+                outcome, reason = _sync_outcome(await anext(finished))
+                await run.report(outcome, server_item.title, reason)
 
     async def _mark_missing(
         self, listing: StagedListing, run: ServerRun, library_ids: list[str] | None
@@ -269,84 +287,98 @@ class LibraryReconciler:
             if len(current) < PAGE_SIZE:
                 return
 
-    async def _reconcile_one(
+    async def _store(
         self,
         server_item: ServerItem,
         run: ServerRun,
         *,
         kept: MediaItem | None,
+        held: Mapping[TermKind, list[str]],
         auto_unmonitor: AutoUnmonitor,
     ) -> SyncItemResult:
         """Store one server item as the title it matches, or as a new one.
 
-        One item is the unit of work, so it is also the unit of transaction:
-        an item that fails rolls back only itself, and the write lock is held
-        for the rows it touches rather than for its neighbours as well. The
-        match is checked again under the lock before anything is written.
+        *kept* is the title the server keeps the item as, holding the values
+        *held*, both read with the item's page: what a lookup finds first,
+        unless the run has claimed it since. One that already is as the server
+        lists it takes no lock and no transaction.
 
-        *kept* is the title the server keeps the item as, read with its batch:
-        what a lookup finds first, unless the run has claimed it since.
+        Any other is its own transaction: an item that fails rolls back only
+        itself, and the write lock is held for the rows it touches rather than
+        for its neighbours as well. The match is checked again under the lock
+        before anything is written.
 
         Raises:
             ConflictError: The item matches another title once it holds the lock.
         """
-        expected = kept
-        if expected is None or expected.id in run.claimed:
+        resolved = await resolve_provider_art_urls(
+            server_item, app_config=self._app_config
+        )
+        if kept is not None and kept.id not in run.claimed:
+            expected_id = kept.id
+            if is_stored(
+                kept,
+                held,
+                server_item,
+                resolved,
+                server_id=run.server_id,
+                earlier=run.earlier,
+                auto_unmonitor=auto_unmonitor,
+            ):
+                result = SyncItemResult(kept)
+                run.store(server_item, result)
+                return result
+        else:
             async with self._database.read_session() as session:
                 expected = await find_existing_item(
                     session, run.server_id, server_item, run.claimed
                 )
-        resolved = await resolve_provider_art_urls(
-            server_item, app_config=self._app_config
-        )
-        expected_id = expected.id if expected is not None else None
-        # Overture finds the folder of a title it knew without one.
-        gains_folder = (
-            expected is not None
-            and expected.folder_path is None
-            and bool(server_item.folder_path)
-        )
+            expected_id = expected.id if expected is not None else None
         lock_key = expected_id or (
             f"sync:{run.server_id}:{server_item.media_type}:{server_item.id}"
         )
-        async with self._asset_locks.acquire(lock_key):
-            async with self._database.write_session() as session:
-                current = await find_existing_item(
-                    session, run.server_id, server_item, run.claimed
-                )
-                if (current.id if current is not None else None) != expected_id:
-                    raise ConflictError("Media item changed during reconciliation")
-                # The choice saved before this sync, not one the local
-                # refresh below adopts from the file it finds.
-                saved_theme = (
-                    read_asset(current, ServerAsset.THEME).youtube_id
-                    if current is not None
-                    else None
-                )
-                result = await sync_item(
-                    session,
-                    server_item,
-                    resolved,
-                    current,
-                    server_id=run.server_id,
-                    earlier=run.earlier,
-                    auto_unmonitor=auto_unmonitor,
-                )
-            if server_item.folder_path or (
-                expected is not None and expected.folder_path
-            ):
-                if current is None:
-                    async with self._asset_locks.acquire(result.item_id):
-                        changed = await self.local_assets.refresh(result.item_id)
-                else:
-                    # Refreshed directly under the active item lock.
-                    changed = await self.local_assets.refresh_row(current)
-                if changed:
-                    result.changes.append("local files")
-            # A title with a newly discovered folder downloads its saved selections.
-            if gains_folder and await queue_saved_selection_downloads(
-                result.item_id,
-                youtube_id=saved_theme,
+        async with (
+            self._asset_locks.acquire(lock_key),
+            self._database.write_session() as session,
+        ):
+            current = await find_existing_item(
+                session, run.server_id, server_item, run.claimed
+            )
+            if (current.id if current is not None else None) != expected_id:
+                raise ConflictError("Media item changed during reconciliation")
+            result = await sync_item(
+                session,
+                server_item,
+                resolved,
+                current,
+                server_id=run.server_id,
+                earlier=run.earlier,
+                auto_unmonitor=auto_unmonitor,
+            )
+        run.store(server_item, result)
+        return result
+
+    async def _read_files(
+        self, result: SyncItemResult | Failure
+    ) -> SyncItemResult | Failure:
+        """Refresh a stored title's local files, adding what that changed."""
+        if isinstance(result, Failure) or result.item.folder_path is None:
+            return result
+        return await attempt(
+            f"Reading the files of {result.item.title}", self._refresh(result)
+        )
+
+    async def _refresh(self, result: SyncItemResult) -> SyncItemResult:
+        item, item_id = result.item, stored_id(result.item)
+        async with self._asset_locks.acquire(item_id):
+            if await self.local_assets.refresh_rows(item, item.seasons):
+                result.changes.append("local files")
+            # A title with a newly discovered folder downloads its saved
+            # selections: those of the row, not one the refresh adopted from
+            # the file it found.
+            if result.gained_folder and await queue_saved_selection_downloads(
+                item_id,
+                youtube_id=read_asset(item, ServerAsset.THEME).youtube_id,
                 downloads=self._downloads,
                 database=self._database,
             ):

@@ -83,7 +83,7 @@ async def sync(
         auto_unmonitor=AutoUnmonitor.OFF,
     )
     await session.flush()
-    return await session.get_one(MediaItem, result.item_id), result
+    return result.item, result
 
 
 async def test_a_second_server_fills_in_a_show_the_lead_describes(
@@ -336,6 +336,91 @@ async def test_a_title_the_server_added_anew_takes_what_it_shows_now(
     assert len(result.changes) == 2
     [copy] = (await db_session.exec(select(SeasonCopy))).all()
     assert (copy.server_id, copy.server_item_id) == (1, "s2-1")
+
+
+#: A movie with every fact a server lists, and a show with a season.
+STORED_MOVIE = replace(
+    MOVIE,
+    poster_url="https://server.test/1?tag=a",
+    background_url="https://server.test/1?tag=b",
+    server_added_at=datetime(2023, 1, 1, tzinfo=UTC),
+    genres=("Drama", "Action"),
+    countries=("Sweden",),
+    credits={kind: (f"{kind} 1",) for kind in CREDIT_KINDS},
+    labels=("label",),
+    credits_etag="etag",
+    streams=streams(1),
+    **described(1),
+    **played(1),
+)
+SEASON = ServerSeason(num=1, title="Season 1", episode_count=3, server_item_id="s1")
+STORED_SHOW = replace(
+    MOVIE, media_type=MediaType.SHOW, genres=("Drama",), seasons=[SEASON]
+)
+
+
+@pytest.mark.parametrize(
+    "listed",
+    [
+        {},
+        {"seasons": [SEASON]},
+        {"title": "Other"},
+        {"guids": {"tmdb": "6"}},
+        {"guids": {"tmdb": "5", "imdb": "tt5"}},
+        {"id": "m2"},
+        {"library_id": "1:2"},
+        {"poster_url": "https://server.test/1?tag=c"},
+        {"background_url": None},
+        {"server_added_at": datetime(2023, 1, 2, tzinfo=UTC)},
+        {"genres": ("Action", "Drama")},
+        {"countries": ()},
+        {"credits": {}},
+        {"labels": ()},
+        {"credits_etag": "other"},
+        {"streams": None},
+        {"seasons": []},
+        {"seasons": [replace(SEASON, title="Other")]},
+        {"seasons": [replace(SEASON, episode_count=4)]},
+        {"seasons": [replace(SEASON, server_item_id="s2")]},
+        {"seasons": [replace(SEASON, poster_url="/new?tag=d")]},
+        {"seasons": [SEASON, ServerSeason(num=2)]},
+        *({name: value} for name, value in (described(2) | played(2)).items()),
+    ],
+    ids=str,
+)
+async def test_a_title_is_stored_until_its_server_lists_anything_else(
+    db_session: AsyncSession, listed: dict[str, Any]
+) -> None:
+    """Each fact a server lists is noticed, or a sync would never store it."""
+
+    async def read() -> MediaItem:
+        await db_session.commit()
+        db_session.expunge_all()
+        show = await module.find_existing_item(db_session, 1, changed, ())
+        assert show is not None
+        return show
+
+    async def stored() -> bool:
+        show = await read()
+        held = await TermRepository(db_session).held([row_id(show)])
+        db_session.expunge_all()
+        return module.is_stored(
+            show,
+            held[row_id(show)],
+            changed,
+            {},
+            server_id=1,
+            earlier=(),
+            auto_unmonitor=AutoUnmonitor.OFF,
+        )
+
+    before = STORED_SHOW if "seasons" in listed else STORED_MOVIE
+    changed = replace(before, **listed)
+    await sync(db_session, before)
+    assert await stored() is (changed == before)
+
+    await sync(db_session, changed, await read())
+    assert await stored()
 
 
 async def test_an_item_id_the_server_gives_another_title_leaves_the_one_it_was(

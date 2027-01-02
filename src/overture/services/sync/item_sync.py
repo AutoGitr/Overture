@@ -1,8 +1,14 @@
-"""Per-item matching, creation, and update reconciliation."""
+"""Per-item matching, creation, and update reconciliation.
 
-lazy from collections.abc import Collection, Sequence
+What a server's item makes of a title is worked out on the title's loaded
+rows, with no database access, so the one set of rules both tells whether
+anything differs (:func:`is_stored`) and makes it so (:func:`sync_item`).
+"""
+
+lazy from collections.abc import Collection, Iterable, Mapping, Sequence
 lazy from dataclasses import dataclass, field
 
+lazy from sqlmodel import inspect
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.catalog_contract.contract import IDENTITY_FIELDS
@@ -26,15 +32,16 @@ lazy from overture.media_servers.adapters import (
 lazy from overture.repositories.catalog import external_ids, ids_conflict
 lazy from overture.repositories.copies import CopyRepository
 lazy from overture.repositories.media_items import MediaItemRepository
-lazy from overture.repositories.terms import TermRepository
-lazy from overture.services.items.completion import auto_unmonitor_completed
+lazy from overture.repositories.seasons import tracked_seasons
+lazy from overture.repositories.terms import TermRepository, differing
+lazy from overture.services.items.completion import unmonitor_completed
 lazy from overture.services.needs import apply_needs
 lazy from overture.services.sync.art_urls import (
     ResolvedArtUrls,
     apply_provider_art_urls,
 )
-lazy from overture.services.sync.season_sync import upsert_seasons
-lazy from overture.services.sync.tmdb_enrichment import record_tmdb_facts
+lazy from overture.services.sync.season_sync import record_seasons
+lazy from overture.services.sync.tmdb_enrichment import describe_from_tmdb
 lazy from overture.utils.path import folder_key
 lazy from overture.utils.time import utc_now
 
@@ -43,12 +50,15 @@ lazy from overture.utils.time import utc_now
 class SyncItemResult:
     """What storing one server item did."""
 
-    item_id: int
+    #: The title it is stored as, with its copies and seasons.
+    item: MediaItem
     created: bool = False
     #: What changed on a title stored before, in words for the sync log.
     changes: list[str] = field(default_factory=list[str])
     #: Libraries the title was held in before, which its library may succeed.
     left_libraries: tuple[str, ...] = ()
+    #: A title known without a folder was given one.
+    gained_folder: bool = False
 
 
 def visible_item_fields(item: MediaItem) -> tuple[object, ...]:
@@ -78,22 +88,15 @@ async def find_existing_item(
     server_item: ServerItem,
     claimed: Collection[int],
 ) -> MediaItem | None:
-    """Find the title a server's item is a copy of, among those not *claimed*.
+    """Find the title a server's item is a copy of.
 
     The title the server already keeps it as comes first, unless the server
-    now names it another title; then the title in its folder; then one
-    with its IDs.
+    now names it another title; then, among those not *claimed*, the title
+    in its folder; then one with its IDs.
     """
+    if kept := await find_kept_items(session, server_id, [server_item]):
+        return kept[server_item.id, server_item.media_type]
     media_items = MediaItemRepository(session)
-    kept = await media_items.find_by_copy(
-        server_id, server_item.id, server_item.media_type
-    )
-    if (
-        kept is not None
-        and kept.id not in claimed
-        and not _has_metadata_conflict(kept, server_item)
-    ):
-        return kept
     if server_item.folder_path:
         for item in await media_items.find_by_folder_path(
             server_item.folder_path, server_item.media_type
@@ -114,11 +117,7 @@ async def find_existing_item(
 async def find_kept_items(
     session: AsyncSession, server_id: int, server_items: Sequence[ServerItem]
 ) -> dict[tuple[str, MediaType], MediaItem]:
-    """Return the titles the server keeps its items as, where it still names them.
-
-    For each item it is the title :meth:`find_existing_item` finds first,
-    found for many items in one read; the titles are only identified.
-    """
+    """Return the titles the server keeps its items as, where it still names them."""
     kept = await MediaItemRepository(session).find_by_copies(
         server_id, [server_item.id for server_item in server_items]
     )
@@ -128,6 +127,111 @@ async def find_kept_items(
         if (item := kept.get((server_item.id, server_item.media_type))) is not None
         and not _has_metadata_conflict(item, server_item)
     }
+
+
+@dataclass(slots=True, frozen=True)
+class _Recorded:
+    """What a server's item made of a title, beside the rows it changed."""
+
+    #: The values the title is to hold, of each kind named.
+    terms: Mapping[TermKind, Iterable[str]]
+    #: The title took artwork the server shows.
+    art_pulled: bool
+    left_libraries: tuple[str, ...]
+
+
+def _record(
+    item: MediaItem,
+    server_item: ServerItem,
+    resolved: ResolvedArtUrls,
+    *,
+    server_id: int,
+    earlier: Collection[int],
+) -> _Recorded:
+    """Record a server's copy of a title, and let the lead copy describe it.
+
+    The lead server is the first in MEDIA_SERVERS that lists the title: this
+    one unless one of the *earlier* servers does.
+
+    A title chosen from TMDB has never been linked to a server item: its
+    selections are the user's, so the server only fills empty slots. On
+    the sync that first gives it a folder the server fills none, so every
+    selection it holds then is one to download.
+    """
+    if _gains_folder(item, server_item):
+        resolved = {}
+    copy = _record_copy(item, server_id, server_item, earlier)
+    item.server_removed_at = None
+    terms: Mapping[TermKind, Iterable[str]] = {}
+    art_pulled = moved = False
+    if copy.lead or item.folder_path is None:
+        moved = item.folder_path != server_item.folder_path
+        terms = _describe(item, server_item, copy)
+        place_local(item, ITEM_ASSETS, folder=item.folder_path is not None, moved=moved)
+        art_pulled = apply_provider_art_urls(
+            item, server_item, resolved, only_missing=not copy.replaced
+        )
+    if server_item.media_type == MediaType.SHOW:
+        record_seasons(
+            item,
+            server_item.seasons,
+            resolved,
+            server_id=server_id,
+            lead=copy.lead,
+            only_missing_art=not copy.replaced,
+            moved=moved,
+        )
+    return _Recorded(terms, art_pulled, copy.left)
+
+
+def _gains_folder(item: MediaItem, server_item: ServerItem) -> bool:
+    """Whether the server finds the folder of a stored title known without one."""
+    return (
+        item.id is not None
+        and item.folder_path is None
+        and server_item.folder_path is not None
+    )
+
+
+def is_stored(
+    item: MediaItem,
+    held: Mapping[TermKind, list[str]],
+    server_item: ServerItem,
+    resolved: ResolvedArtUrls,
+    *,
+    server_id: int,
+    earlier: Collection[int],
+    auto_unmonitor: AutoUnmonitor,
+) -> bool:
+    """Whether a title, holding the values *held*, is all :func:`sync_item` makes it.
+
+    *item* is a row read for this alone: it takes what would be stored.
+    """
+    recorded = _record(
+        item, server_item, resolved, server_id=server_id, earlier=earlier
+    )
+    return not (
+        differing(held, recorded.terms)
+        or unmonitor_completed(item, tracked_seasons(item), auto_unmonitor)
+        or _edited(item)
+    )
+
+
+def _edited(item: MediaItem) -> bool:
+    """Whether a title or a row it holds differs from what was read."""
+    owners = [item, *item.seasons]
+    assets = [asset for owner in owners for asset in owner.assets]
+    rows = [
+        *owners,
+        *(copy for owner in owners for copy in owner.copies),
+        *assets,
+        *(delivery for asset in assets for delivery in asset.deliveries),
+    ]
+    return any(
+        attribute.history.has_changes()
+        for row in rows
+        for attribute in inspect(row).attrs
+    )
 
 
 async def sync_item(
@@ -140,79 +244,62 @@ async def sync_item(
     earlier: Collection[int],
     auto_unmonitor: AutoUnmonitor,
 ) -> SyncItemResult:
-    """Record a server's copy of a title, and let the lead copy describe it.
+    """Store a server's item as the title *known*, or as a new one.
 
-    The lead server is the first in MEDIA_SERVERS that lists the title: this
-    one unless one of the *earlier* servers does. Only values that differ are
-    written, so an unchanged title commits an empty transaction; the caller
-    stamps it as synced.
-
-    A title chosen from TMDB has never been linked to a server item: its
-    selections are the user's, so the server only fills empty slots. On
-    the sync that first gives it a folder the server fills none, so every
-    selection it holds then is one to download.
+    *known* is loaded as :func:`find_existing_item` loads it. Only values that
+    differ are written; the caller stamps the title as synced.
     """
-    item = known
-    if item is None:
-        item = MediaItem(media_type=server_item.media_type, title=server_item.title)
-        session.add(item)
-        await session.flush()
-    elif item.folder_path is None and server_item.folder_path is not None:
-        resolved = {}
-    before = visible_item_fields(item)
-    copy = await record_copy(session, item, server_id, server_item, earlier)
-    item.server_removed_at = None
-    described = copy.lead or item.folder_path is None
-    changed: frozenset[TermKind] = frozenset()
-    art_pulled = moved = False
-    if described:
-        moved = item.folder_path != server_item.folder_path
-        changed = await _describe(session, item, server_item, copy)
-        place_local(item, ITEM_ASSETS, folder=item.folder_path is not None, moved=moved)
-        art_pulled = apply_provider_art_urls(
-            item, server_item, resolved, only_missing=not copy.replaced
-        )
-    if server_item.media_type == MediaType.SHOW:
-        await upsert_seasons(
-            session,
-            item,
-            server_item.seasons,
-            resolved,
-            server_id=server_id,
-            lead=copy.lead,
-            only_missing_art=not copy.replaced,
-            moved=moved,
-        )
-    if described:
-        await apply_needs(session, items=[item])
-        await auto_unmonitor_completed(session, item, policy=auto_unmonitor)
+    item = known or MediaItem(
+        media_type=server_item.media_type,
+        title=server_item.title,
+        copies=[],
+        seasons=[],
+    )
+    before, named = visible_item_fields(item), external_ids(item)
+    gained_folder = _gains_folder(item, server_item)
+    await CopyRepository(session).release(
+        server_id,
+        server_item.id,
+        media_type=server_item.media_type,
+        keep=item.id,
+        now=utc_now(),
+    )
+    recorded = _record(
+        item, server_item, resolved, server_id=server_id, earlier=earlier
+    )
     session.add(item)
+    await session.flush()
+    changed = await TermRepository(session).assign(stored_id(item), recorded.terms)
+    if known is None or named != external_ids(item):
+        await apply_needs(session, items=[item])
+    unmonitor_completed(item, tracked_seasons(item), auto_unmonitor)
     metadata = TermKind.DIRECTOR in changed or before != visible_item_fields(item)
     return SyncItemResult(
-        item_id=stored_id(item),
+        item=item,
         created=known is None,
         changes=[
             change
             for change, happened in (
                 ("metadata", metadata),
-                ("artwork selection from the server", art_pulled),
+                ("artwork selection from the server", recorded.art_pulled),
             )
             if happened
         ],
-        left_libraries=copy.left,
+        left_libraries=recorded.left_libraries,
+        gained_folder=gained_folder,
     )
 
 
-async def _describe(
-    session: AsyncSession, item: MediaItem, server_item: ServerItem, copy: RecordedCopy
-) -> frozenset[TermKind]:
-    """Give a title the server's name, IDs and facts; the kinds of values changed."""
+def _describe(
+    item: MediaItem, server_item: ServerItem, copy: _RecordedCopy
+) -> dict[TermKind, Iterable[str]]:
+    """Give a title the server's name, IDs and facts; return its values."""
     item.folder_path = server_item.folder_path
     if server_item.title:
         item.title = server_item.title
     if server_item.year is not None and (item.year is None or copy.replaced):
         item.year = server_item.year
-    changed = await apply_server_metadata(session, item, server_item)
+    terms = _describe_from_server(item, server_item)
 
     held, named = external_ids(item), _external_ids(server_item)
     # The lead server names the title, so a Fix Match there rematches
@@ -221,12 +308,20 @@ async def _describe(
     ids = named if rematched else {**named, **held}
     for name in IDENTITY_FIELDS:
         setattr(item, name, ids.get(name))
-    await apply_provider_collection(session, item, server_item)
-    return changed
+    # A rematched title drops the TMDB facts of its previous match.
+    if item.tmdb_checked_id not in {None, item.tmdb_id}:
+        terms |= describe_from_tmdb(item, None)
+        item.tmdb_checked_id = None
+    # Jellyfin's TMDB plugin keeps a movie's TMDB collection among its IDs,
+    # which needs no TMDB token.
+    collection_id = guid_int(server_item.guids, "tmdbcollection")
+    if item.media_type is MediaType.MOVIE and collection_id and item.tmdb_id:
+        item.tmdb_collection_id = collection_id
+    return terms
 
 
 @dataclass(slots=True, frozen=True)
-class RecordedCopy:
+class _RecordedCopy:
     """What recording a server's copy found of the copy it had recorded before."""
 
     #: The server held the title under another item: what it shows for it
@@ -239,44 +334,31 @@ class RecordedCopy:
     lead: bool
 
 
-async def record_copy(
-    session: AsyncSession,
-    item: MediaItem,
-    server_id: int,
-    server_item: ServerItem,
-    earlier: Collection[int],
-) -> RecordedCopy:
+def _record_copy(
+    item: MediaItem, server_id: int, server_item: ServerItem, earlier: Collection[int]
+) -> _RecordedCopy:
     """Record what a server keeps for its copy of *item*.
 
     A copy one of the *earlier* servers lists leads before this one.
     """
-    copies = await CopyRepository(session).of_item(stored_id(item))
-    copy = next((each for each in copies if each.server_id == server_id), None)
+    copy = next((each for each in item.copies if each.server_id == server_id), None)
     replaced = copy is not None and copy.server_item_id != server_item.id
     left = tuple(
         each.library_id
-        for each in (copies if copy is None else [copy])
+        for each in (item.copies if copy is None else [copy])
         if each.library_id != server_item.library_id
     )
     lead = not any(
-        each.server_id in earlier and each.removed_at is None for each in copies
+        each.server_id in earlier and each.removed_at is None for each in item.copies
     )
-    if copy is None or replaced:
-        await CopyRepository(session).release(
-            server_id,
-            server_item.id,
-            media_type=item.media_type,
-            keep=stored_id(item),
-            now=utc_now(),
-        )
     if copy is None:
         copy = MediaItemCopy(
-            media_item_id=stored_id(item),
             server_id=server_id,
             media_type=item.media_type,
             server_item_id=server_item.id,
             library_id=server_item.library_id,
         )
+        item.copies.append(copy)
     copy.server_item_id = server_item.id
     copy.library_id = server_item.library_id
     copy.removed_at = None
@@ -290,37 +372,18 @@ async def record_copy(
     copy.poster_version = image_version(server_item.poster_url)
     copy.background_version = image_version(server_item.background_url)
     copy.credits_etag = server_item.credits_etag
-    session.add(copy)
-    await session.flush()
-    return RecordedCopy(replaced, left, lead)
+    return _RecordedCopy(replaced, left, lead)
 
 
-async def apply_server_metadata(
-    session: AsyncSession, item: MediaItem, server_item: ServerItem
-) -> frozenset[TermKind]:
-    """Copy the lead server's description of a title, which criteria evaluate.
+def _describe_from_server(
+    item: MediaItem, server_item: ServerItem
+) -> dict[TermKind, Iterable[str]]:
+    """Give a title the facts criteria evaluate; return its values by kind.
 
-    Only movies have directors. Returns the kinds of values that changed.
+    Only movies have directors.
     """
     movie = server_item.media_type == MediaType.MOVIE
     streams = server_item.streams
-    changed = await TermRepository(session).assign(
-        stored_id(item),
-        {
-            TermKind.GENRE: server_item.genres,
-            TermKind.COUNTRY: server_item.countries,
-            **{
-                kind: sorted(streams.terms.get(kind, ())) if streams else ()
-                for kind in STREAM_KINDS
-            },
-            **{
-                kind: server_item.credits.get(kind, ())
-                if movie or kind is not TermKind.DIRECTOR
-                else ()
-                for kind in CREDIT_KINDS
-            },
-        },
-    )
     item.server_added_at = server_item.server_added_at
     item.sort_title = server_item.sort_title
     item.studio = server_item.studio
@@ -342,23 +405,20 @@ async def apply_server_metadata(
     item.atmos = streams.atmos if streams else None
     item.file_size_bytes = streams.file_size_bytes if streams else None
     item.bitrate_kbps = streams.bitrate_kbps if streams else None
-    return changed
-
-
-async def apply_provider_collection(
-    session: AsyncSession, item: MediaItem, server_item: ServerItem
-) -> None:
-    """Record the TMDB collection a server names for a movie, without a TMDB token.
-
-    Jellyfin's TMDB plugin stores it among the movie's provider IDs. A
-    rematched title drops the TMDB facts of its previous match.
-    """
-    if item.tmdb_checked_id is not None and item.tmdb_checked_id != item.tmdb_id:
-        await record_tmdb_facts(session, item, None)
-        item.tmdb_checked_id = None
-    collection_id = guid_int(server_item.guids, "tmdbcollection")
-    if item.media_type is MediaType.MOVIE and collection_id and item.tmdb_id:
-        item.tmdb_collection_id = collection_id
+    return {
+        TermKind.GENRE: server_item.genres,
+        TermKind.COUNTRY: server_item.countries,
+        **{
+            kind: sorted(streams.terms.get(kind, ())) if streams else ()
+            for kind in STREAM_KINDS
+        },
+        **{
+            kind: server_item.credits.get(kind, ())
+            if movie or kind is not TermKind.DIRECTOR
+            else ()
+            for kind in CREDIT_KINDS
+        },
+    }
 
 
 def _external_ids(server_item: ServerItem) -> dict[str, int | str]:

@@ -92,6 +92,7 @@ class JobSnapshots:
 
     async def results(self, run_id: str) -> JobResults:
         """Return every retained finding of a run, in the order found."""
+        await self._flush(run_id)
         return await job_results.results(self._database, run_id)
 
     async def log_page(
@@ -104,9 +105,7 @@ class JobSnapshots:
         hidden_servers: frozenset[int] = frozenset(),
     ) -> JobLogPage:
         """Return an ordered, bounded page of a retained run's progress log."""
-        for slot in self._jobs:
-            if slot.job is not None and slot.job.run_id == run_id:
-                await slot.job.write_log()
+        await self._flush(run_id)
         return await job_results.log_page(
             self._database,
             run_id,
@@ -115,3 +114,9 @@ class JobSnapshots:
             outcomes=outcomes,
             hidden_servers=hidden_servers,
         )
+
+    async def _flush(self, run_id: str) -> None:
+        """Have a run still going write what it has announced, before it is read."""
+        for slot in self._jobs:
+            if slot.job is not None and slot.job.run_id == run_id:
+                await slot.job.flush()

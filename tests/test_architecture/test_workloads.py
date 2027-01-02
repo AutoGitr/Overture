@@ -14,17 +14,18 @@ lazy from overture.config import Settings
 lazy from overture.db.models.media_collection import (
     MediaCollection,
 )
-lazy from overture.db.session import Database
+lazy from overture.db.session import PAGE_SIZE, Database
 lazy from overture.domain import (
     CollectionOrder,
     FilterField,
     FilterOperator,
     JobKind,
+    JobOutcome,
     MediaType,
     TermKind,
 )
 lazy from overture.jobs.registry import Jobs
-lazy from overture.media_servers.adapters import ServerItem
+lazy from overture.media_servers.adapters import ServerItem, ServerSeason
 lazy from overture.repositories.libraries import LibraryRepository
 lazy from overture.repositories.terms import TermRepository
 lazy from overture.schemas.collection_additions import NewCollection
@@ -369,40 +370,45 @@ async def test_no_operation_reads_a_large_table_end_to_end(bed: Bed, name: str) 
 
 
 def _listing(count: int) -> list[ServerItem]:
+    """Titles in folders, every fifth a show."""
     return [
         ServerItem(
             id=f"server-{index}",
             title=f"Title {index}",
             year=2000,
             guids={"tmdb": str(index)},
-            media_type=MediaType.MOVIE,
+            media_type=MediaType.SHOW if index % 5 == 0 else MediaType.MOVIE,
             poster_url=None,
             background_url=None,
-            library_id="1:movies",
+            library_id="1:shows" if index % 5 == 0 else "1:movies",
+            folder_path=f"/media/Title {index}",
             credits={
                 TermKind.ACTOR: tuple(f"Actor {index % 40 + n}" for n in range(30))
             },
             genres=("Drama", "Action"),
+            seasons=[
+                ServerSeason(num=n, server_item_id=f"season-{index}-{n}")
+                for n in range(1, 4)
+                if index % 5 == 0
+            ],
         )
         for index in range(1, count + 1)
     ]
 
 
-async def test_resyncing_an_unchanged_title_costs_the_same_at_any_size(
+async def test_resyncing_a_page_of_unchanged_titles_costs_the_same_at_any_size(
     database: Database, isolated_engine: AsyncEngine, app_config: Settings
 ) -> None:
     reconciler = make_reconciler(app_config, database)
-    small, large = _listing(50), _listing(100)
+    small, large = _listing(PAGE_SIZE // 2), _listing(PAGE_SIZE)
     await sync_full(reconciler, large)
 
     with recording(isolated_engine) as few:
         await sync_full(reconciler, small, library_ids=["1:other"])
     with recording(isolated_engine) as many:
-        await sync_full(reconciler, large)
+        _, report = await sync_full(reconciler, large, library_ids=["1:other"])
 
-    # One statement in either direction: batches round differently.
-    per_title = len(few.statements) / len(small)
-    assert len(many.statements) <= per_title * len(large) + 10
-    assert many.entities["MediaItem"] <= 2 * len(large) + few.entities["MediaItem"]
-    assert per_title <= 12, per_title
-    assert many.largest_write <= few.largest_write + 1
+    assert report[JobOutcome.UNCHANGED] == len(large)
+    assert len(many.statements) == len(few.statements)
+    assert many.entities["MediaItem"] == len(large)
+    assert many.largest_write == few.largest_write
