@@ -31,7 +31,7 @@ dependencies = [
     "httpx2==2.18.2",
     "joserfc==1.8.0",
     "jsonschema==4.26.0",
-    "pillow==13.0.0",
+    "pillow==13.1.0",
     "pydantic==2.14.4",
     "pydantic-settings==2.16.4",
     "python-dotenv==1.2.5",
